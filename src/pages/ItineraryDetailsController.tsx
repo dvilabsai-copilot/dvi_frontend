@@ -111,6 +111,7 @@ import { buildItineraryModifyHref } from "./itinerary-details/utils/pageGuards.u
 import { parseItineraryDetailsLocationState } from "./itinerary-details/itinerary-details-route-state";
 import { extractTravelFromToFromText as extractTravelFromToFromTextUtil, extractTravelToFromText as extractTravelToFromTextUtil } from "./itinerary-details/utils/hotspotText.utils";
 import { useItinerarySummaryValues } from "./itinerary-details/hooks/useItinerarySummaryValues";
+import { applyVehicleCostPreview } from "./itinerary-details/utils/vehicleCostPreview.utils";
 import { useParaRecommendations } from "./itinerary-details/hooks/useParaRecommendations";
 import { useItineraryDisplayMode } from "./itinerary-details/hooks/useItineraryDisplayMode";
 import { dedupeItineraryHotelRows } from "./itinerary-details/utils/hotelRows.utils";
@@ -657,11 +658,7 @@ const vehicleTickPreview = vehicleTickParityValid
     }
   : undefined;
 const vehicleTickFinancialTotals = vehicleTickChanged
-  ? {
-      ...financialTotals,
-      totalAmount: Number((financialTotals.totalAmount + vehicleTickDifference).toFixed(2)),
-      netPayable: Number((financialTotals.netPayable + vehicleTickDifference).toFixed(2)),
-    }
+  ? applyVehicleCostPreview(financialTotals, vehicleTickDifference)
   : financialTotals;
 const vehicleTickIncludeByType = vehicleTickParityValid
   ? Object.fromEntries(vehicleTickItems.map((item) => [item.vehicleTypeId, item.included]))
@@ -1795,10 +1792,7 @@ handleDownloadInvoice,
           : Math.round(Number(itinerary.overallCost || 0))
       ).toFixed(2)
     : vehicleTickChanged
-      ? (
-          Number(overallTripCostWithHotels) +
-          vehicleTickDifference
-        ).toFixed(2)
+      ? (vehicleTickFinancialTotals.netPayable + safeProfitAmount).toFixed(2)
       : overallTripCostWithHotels,
 },
      daysContext: {
