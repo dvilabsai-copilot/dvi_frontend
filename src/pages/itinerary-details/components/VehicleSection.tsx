@@ -29,6 +29,7 @@ interface VehicleSectionProps {
   canViewCostBreakdown: boolean;
   showVendorDetails: boolean;
     onRefresh: () => void;
+  confirmedVehicleCostPreview?: { amount: number; quantity: number };
   vehicleCostSelection?: {
     includeByType: Record<number, boolean>;
     onChange: (vehicleTypeId: number, included: boolean) => void;
@@ -62,6 +63,7 @@ export const VehicleSection: React.FC<VehicleSectionProps> = ({
   canViewCostBreakdown,
   showVendorDetails,
   onRefresh,
+  confirmedVehicleCostPreview,
   vehicleCostSelection,
 }) => {
   // V11 Super Admin accordion: one expanded vehicle category at a time.
@@ -243,6 +245,12 @@ const canLoadVehicleUpgradeOptions =
         : "contents"}>
       {/* V24: Super Admin multi-sheet vehicle workbook; category selection does not alter vendor selection. */}
       {isInternalVehicleAccordion && <SuperAdminVehicleExcelPicker />}
+      {confirmedVehicleCostPreview && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 bg-purple-50 px-4 py-2 text-sm text-purple-800" aria-live="polite">
+          <span>Included vehicles: {confirmedVehicleCostPreview.quantity} (preview only)</span>
+          <span className="font-semibold">Vehicle preview total: {confirmedVehicleCostPreview.amount.toLocaleString("en-IN", { style: "currency", currency: "INR" })}</span>
+        </div>
+      )}
       {renderTypeOrder.map((typeId) => {
         const rawVehicles = vehiclesByType.get(typeId) || [];
         const availabilityMessage = availabilityByType.get(typeId);

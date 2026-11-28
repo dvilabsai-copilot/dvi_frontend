@@ -502,8 +502,59 @@ const {
 const [excludedVehicleTypeIds, setExcludedVehicleTypeIds] =
   React.useState<number[]>([]);
 
+const confirmedVehiclePreviewRows = (
+  itinerary as (typeof itinerary & {
+    confirmedVehiclePreviewRows?: Array<{
+      vehicleTypeId: number | string;
+      quantity: number | string;
+      amount: number | string;
+      name?: string;
+    }> | null;
+  })
+)?.confirmedVehiclePreviewRows;
+
 const vehicleTickRows = React.useMemo(() => {
   const vehicles = itinerary?.vehicles ?? [];
+
+  // Confirmed previews must use persisted prices, never draft prices.
+  if (isConfirmedItinerary) {
+    if (!Array.isArray(confirmedVehiclePreviewRows)) return [];
+
+    const seen = new Set<number>();
+    const rows: Array<{
+      vehicleTypeId: number;
+      name: string;
+      amount: number;
+      quantity: number;
+    }> = [];
+
+    for (const saved of confirmedVehiclePreviewRows) {
+      if (!saved || typeof saved !== "object") return [];
+      const vehicleTypeId = Number(saved.vehicleTypeId);
+      const quantity = Number(saved.quantity);
+      const amount = Number(saved.amount);
+      const vehicle = vehicles.find(
+        (item) => Number(item.vehicleTypeId) === vehicleTypeId,
+      );
+
+      if (
+        !Number.isSafeInteger(vehicleTypeId) || vehicleTypeId <= 0 ||
+        seen.has(vehicleTypeId) ||
+        !Number.isSafeInteger(quantity) || quantity <= 0 ||
+        !Number.isFinite(amount) || amount <= 0 || !vehicle
+      ) return [];
+
+      seen.add(vehicleTypeId);
+      rows.push({
+        vehicleTypeId,
+        name: vehicle.vehicleTypeName || saved.name || `Vehicle Type ${vehicleTypeId}`,
+        amount,
+        quantity,
+      });
+    }
+    return rows;
+  }
+
   const selections = itinerary?.vehicleSelections ?? [];
   const typeIds = new Set<number>();
   selections.forEach((selection) => {
@@ -562,12 +613,18 @@ const vehicleTickRows = React.useMemo(() => {
       quantity,
     }];
   });
-}, [itinerary?.vehicles, itinerary?.vehicleSelections]);
+}, [
+  itinerary?.vehicles,
+  itinerary?.vehicleSelections,
+  isConfirmedItinerary,
+  confirmedVehiclePreviewRows,
+]);
 
 // A changed saved quotation must not inherit stale checkbox preferences.
-const vehicleTickStorageKey = quoteId && Number(itinerary?.planId) > 0
-  ? `dvi:vehicle-include-preview:${quoteId}:${itinerary?.planId}`
-  : "";
+const vehicleTickStorageKey =
+  quoteId && Number(itinerary?.planId) > 0
+    ? `dvi:vehicle-include-preview:${quoteId}:${itinerary?.planId}${isConfirmedItinerary ? ":confirmed" : ""}`
+    : "";
 const vehicleTickSignature = vehicleTickRows
   .map(({ vehicleTypeId, amount, quantity }) => `${vehicleTypeId}:${amount}:${quantity}`)
   .sort()
@@ -595,10 +652,24 @@ React.useEffect(() => {
   setExcludedVehicleTypeIds(excluded);
 }, [vehicleTickStorageKey, vehicleTickSignature]);
 
+const canPreviewConfirmedVehicles =
+  isConfirmedItinerary &&
+  !isHistoricalRevision &&
+  !isExpiredItinerary &&
+  !embeddedLeg &&
+  Array.isArray(confirmedVehiclePreviewRows) &&
+  confirmedVehiclePreviewRows.length > 0 &&
+  confirmedVehiclePreviewRows.length === vehicleTickRows.length;
+
 const isSuperAdminVehicleTick =
   shouldShowVehicles &&
-  !effectiveReadOnly &&
-  !isConfirmedItinerary &&
+  (
+    (
+      !effectiveReadOnly &&
+      !isConfirmedItinerary
+    ) ||
+    canPreviewConfirmedVehicles
+  ) &&
   (
     isAdminLogin ||
     isTravelExpertUIAccount() ||
@@ -627,10 +698,16 @@ const originalTickRowTotal = Number(
 const vehicleTickParityValid =
   isSuperAdminVehicleTick &&
   vehicleTickRows.length > 0 &&
-  originalVehicleAmount > 0 &&
-  Math.abs(
-    originalTickRowTotal - originalVehicleAmount
-  ) < 0.02;
+  (
+    isConfirmedItinerary
+      ? canPreviewConfirmedVehicles &&
+        !isExpiredItinerary &&
+        !isHistoricalRevision
+      : originalVehicleAmount > 0 &&
+        Math.abs(
+          originalTickRowTotal - originalVehicleAmount
+        ) < 0.02
+  );
 
 const vehicleTickItems = vehicleTickRows.map((row) => ({
   ...row,
@@ -643,12 +720,17 @@ const selectedVehicleTickAmount = Number(selectedVehicleTickItems.reduce(
 const selectedVehicleTickQty = selectedVehicleTickItems.reduce(
   (sum, row) => sum + row.quantity, 0,
 );
-const vehicleTickChanged = vehicleTickParityValid &&
+const vehicleTickHasExclusions =
+  vehicleTickParityValid &&
   vehicleTickItems.some((item) => !item.included);
+
+const vehicleTickChanged =
+  !isConfirmedItinerary && vehicleTickHasExclusions;
 const vehicleTickDifference = vehicleTickChanged
   ? Number((selectedVehicleTickAmount - originalVehicleAmount).toFixed(2))
   : 0;
-const vehicleTickPreview = vehicleTickParityValid
+const vehicleTickPreview =
+  vehicleTickParityValid && !isConfirmedItinerary
   ? {
       items: vehicleTickItems,
       amount: selectedVehicleTickAmount,
@@ -1872,7 +1954,12 @@ onHotelSelectionsChange: handleHotelSelectionsChange, onTemporarySelectionCostPr
   canViewCostBreakdown,
   showVendorDetails: !isAgentLogin,
   onRefresh: refreshVehicleData,
-  vehicleCostSelection: vehicleTickParityValid ? {
+    confirmedVehicleCostPreview:
+    canPreviewConfirmedVehicles && vehicleTickHasExclusions
+      ? { amount: selectedVehicleTickAmount, quantity: selectedVehicleTickQty }
+      : undefined,
+
+vehicleCostSelection: vehicleTickParityValid ? {
     includeByType: vehicleTickIncludeByType,
     onChange: (vehicleTypeId: number, included: boolean) => {
       const next = included
