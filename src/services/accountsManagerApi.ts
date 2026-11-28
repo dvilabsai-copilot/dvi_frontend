@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, API_BASE_URL, getToken } from "@/lib/api";
 
 const ACCOUNTS_BASE_PATH = "/accounts-manager";
 const AGENTS_BASE_PATH = "/agents";
@@ -224,14 +224,17 @@ export async function exportAccountsManagerExcel(
   filters: AccountsFilters,
 ): Promise<void> {
   const qs = buildQuery(filters);
-  const response = await fetch(`${import.meta.env.VITE_API_DVI_BASE_URL}/accounts-export/manager/excel${qs}`, {
+  const token = getToken();
+  const response = await fetch(`${API_BASE_URL}/accounts-export/manager/excel${qs}`, {
     method: "GET",
-    headers: {
-      Authorization: `Bearer ${localStorage.getItem("token")}`,
-    },
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
 
-  if (!response.ok) {
+  const contentType = response.headers.get("content-type") || "";
+  if (
+    !response.ok ||
+    !contentType.includes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+  ) {
     throw new Error("Failed to export excel");
   }
 
