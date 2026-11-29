@@ -1307,6 +1307,42 @@ initialHotelReset: !embeddedLeg &&
     setSelectedHotspotIds,
   });
 
+  // DVI TE: restore Fit Here after creating a master hotspot, without adding it to the route.
+  const dviFitHereRestoreHandled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isTravelExpertUIAccount() || !itinerary?.planId) return;
+    const returnedState = location.state as { dviFitHereRestore?: {
+      planId?: number; routeId?: number; locationId?: number | null;
+      locationName?: string; anchor?: HotspotAnchor | null;
+      searchQuery?: string; hotspotName?: string;
+    } } | null;
+    const restore = returnedState?.dviFitHereRestore;
+    if (!restore) return;
+    const planId = Number(restore.planId);
+    const routeId = Number(restore.routeId);
+    const locationId = Number(restore.locationId || 0);
+    if (planId !== Number(itinerary.planId) || !Number.isSafeInteger(routeId) || routeId <= 0) return;
+    if (!itinerary.days.some((day) => Number(day.id) === routeId)) return;
+    const key = String(location.key) + ':' + String(planId) + ':' + String(routeId);
+    if (dviFitHereRestoreHandled.current === key) return;
+    dviFitHereRestoreHandled.current = key;
+
+    void openAddHotspotModal(
+      planId, routeId, locationId, String(restore.locationName || ''),
+      restore.anchor ?? null,
+    ).then(() => {
+      hotspotState.setHotspotSearchQuery(String(restore.hotspotName || restore.searchQuery || '').trim());
+    });
+
+    const nextState = { ...returnedState };
+    delete nextState.dviFitHereRestore;
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: Object.keys(nextState).length ? nextState : null,
+    });
+  }, [itinerary, location.key, location.state, location.pathname, location.search,
+      navigate, openAddHotspotModal, hotspotState.setHotspotSearchQuery]);
+
   const fitHereWorkflow = useItineraryFitHereWorkflow({
     hotspotState,
     deletionState,

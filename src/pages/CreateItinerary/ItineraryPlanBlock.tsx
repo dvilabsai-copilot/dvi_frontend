@@ -1,3 +1,4 @@
+import "./helpers/dviLiveRequiredWarnings.css";
 import { useEffect, useMemo, useRef, useState, Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -886,8 +887,29 @@ const {
 
 
 
+  // DVI_LIVE_REQUIRED_FIELDS_20261129: show missing values immediately.
+  // Select values of "0" (No/No Guide) are valid. Keep hotel-only UI unchanged.
+  // DVI_REQUIRED_V4_PARTNER_MEAL_ROUTE_SPACING_20261129: show missing fields after a Partner is selected.
+  const dviLivePartnerSelected = Boolean(agentId || pendingNewAgent || isVehicleAgent);
+  const dviLiveMissingFields = (itineraryPreference === "hotel" || !dviLivePartnerSelected) ? "" : [
+    !isAgentLocked && !isVehicleAgent && !agentId && !pendingNewAgent ? "agentId" : "",
+    !String(arrivalLocation || "").trim() ? "arrivalLocation" : "",
+    !String(departureLocation || "").trim() ? "departureLocation" : "",
+    !String(tripStartDate || "").trim() ? "tripStartDate" : "",
+    !String(tripEndDate || "").trim() ? "tripEndDate" : "",
+    itineraryPreference !== "vehicle" && !(hotelCategory?.length || selectedHotelCategoryIds.length) ? "hotelCategory" : "",
+    itineraryPreference !== "vehicle" && !String(mealPlanCode || "").trim() ? "mealPlanCode" : "",
+    itineraryPreference !== "vehicle" && !String(foodPreference || "").trim() ? "foodPreference" : "",
+    !String(entryTicketRequired || "").trim() ? "entryTicketRequired" : "",
+    !String(guideRequired || "").trim() ? "guideRequired" : "",
+    !String(nationality || "").trim() ? "nationality" : "",
+    !String(itineraryTypeSelect || "").trim() ? "itineraryTypeSelect" : "",
+    !String(arrivalType || "").trim() ? "arrivalType" : "",
+    (budget === "" || !Number.isFinite(Number(budget)) || Number(budget) <= 0) ? "budget" : "",
+    itineraryPreference !== "vehicle" && (!rooms.length || rooms.some((room) => Number(room.adults) < 1)) ? "rooms" : "",
+  ].filter(Boolean).join(" ");
   return (
-    <Card className="border border-[#efdef8] rounded-lg bg-white shadow-none">
+    <Card data-dvi-live-missing-fields={dviLiveMissingFields} className="border border-[#efdef8] rounded-lg bg-white shadow-none">
       <CardHeader className="pb-0" />
 <CardContent className="pt-4 pb-5 space-y-4">
   {defaultRouteOptions.length > 0 && (
@@ -1328,6 +1350,7 @@ const {
           >
             <Label className="text-sm block mb-1">Arrival *</Label>
         <AutoSuggestSelect
+  prioritizeTransportLocations
   mode="single"
   value={arrivalLocation}
   onChange={(val) => setArrivalLocation(val as string)}
@@ -1352,6 +1375,7 @@ const {
           >
             <Label className="text-sm block mb-1">Departure *</Label>
         <AutoSuggestSelect
+  prioritizeTransportLocations
   mode="single"
   value={departureLocation}
   onChange={(val) => setDepartureLocation(val as string)}
@@ -2109,6 +2133,7 @@ day:
         </div>
 
       {/* ROOMS */}
+  <div data-field="rooms">
   <RoomsBlock
   itineraryPreference={itineraryPreference}
   rooms={rooms}
@@ -2118,6 +2143,7 @@ day:
   defaultRoomTemplate={defaultRoomTemplate}
   setDefaultRoomTemplate={setDefaultRoomTemplate}
 />
+  </div>
 
 {/* ROW 6 */}
 <div
@@ -2199,7 +2225,7 @@ day:
 )}
 
   {itineraryPreference !== "vehicle" && (
-  <div>
+  <div data-field="mealPlanCode">
     <Label className="text-sm block mb-1">Meal Plan</Label>
     <Select value={mealPlanCode} onValueChange={setMealPlanCode}>
       <SelectTrigger className="h-9 border-[#e5d7f6]">

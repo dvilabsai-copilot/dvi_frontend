@@ -663,6 +663,40 @@ const saveProgressTimerRef = useRef<number | null>(null);
   };
 
     const [validationErrors, setValidationErrors] = useState<ValidationErrors>({});
+  // DVI_AGENT_LIVE_WARNINGS_V3_20261129: clear stale required-field save errors.
+  useEffect(() => {
+    const valid: Record<string, boolean> = {
+      agentId: isAgentLogin ? Boolean(loggedInAgentId) : Boolean(pendingNewAgent || agentId),
+      arrivalLocation: Boolean(String(arrivalLocation || "").trim()),
+      departureLocation: Boolean(String(departureLocation || "").trim()),
+      tripStartDate: Boolean(String(tripStartDate || "").trim()),
+      tripEndDate: Boolean(String(tripEndDate || "").trim()),
+      itineraryTypeSelect: Boolean(String(itineraryTypeSelect || "").trim()),
+      arrivalType: Boolean(String(arrivalType || "").trim()),
+      budget: budget !== "" && Number(budget) > 0,
+      entryTicketRequired: Boolean(String(entryTicketRequired || "").trim()),
+      guideRequired: Boolean(String(guideRequired || "").trim()),
+      nationality: Boolean(String(nationality || "").trim()),
+      foodPreference: Boolean(String(foodPreference || "").trim()),
+      hotelCategory: selectedHotelCategoryIds.length > 0,
+      firstRouteSource: Boolean(String(routeDetails[0]?.source || "").trim()),
+      firstRouteNext: Boolean(String(routeDetails[0]?.next || "").trim()),
+      vehicleType: vehicles.every((row) => Boolean(String(row.type || "").trim())) && !vehiclePaxValidationError,
+    };
+    setValidationErrors((old) => {
+      let next: ValidationErrors | null = null;
+      for (const [field, good] of Object.entries(valid)) {
+        if (!good || !/^(Please (select|fill|enter)|Unable to identify the signed-in agent)/.test(old[field] || "")) continue;
+        if (!next) next = { ...old };
+        delete next[field];
+      }
+      return next || old;
+    });
+  }, [isAgentLogin, loggedInAgentId, pendingNewAgent, agentId, arrivalLocation,
+      departureLocation, tripStartDate, tripEndDate, itineraryTypeSelect,
+      arrivalType, budget, entryTicketRequired, guideRequired, nationality,
+      foodPreference, selectedHotelCategoryIds, routeDetails, vehicles,
+      vehiclePaxValidationError]);
 
 const [suggestedDefaultRoutes, setSuggestedDefaultRoutes] = useState<RouteData[]>([]);
 const [activeDefaultRouteIndex, setActiveDefaultRouteIndex] = useState(0);

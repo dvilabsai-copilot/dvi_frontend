@@ -431,6 +431,11 @@ const HotelRecommendationTabs = React.memo<HotelRecommendationTabsProps>(({
 });
 
 
+// DVI_HOTEL_PANE_STAY_OPEN_V6: preserve intentionally opened hotel list if
+// the Itinerary Details parent recreates this component during a data refresh.
+// Holds only a transient pane identity, never hotel/booking/pricing data.
+const dviOpenHotelPaneByItinerary = new Map<string, string>();
+
 export const HotelList: React.FC<HotelListProps> = ({
   hotels,
   restrictedHotels = [],
@@ -963,8 +968,34 @@ export const HotelList: React.FC<HotelListProps> = ({
   }, [isFetchingOfflineHotels, onShowOfflineHotels]);
 
   // Expanded hotel row key & loaded rooms
-  const [expandedRowKey, setExpandedRowKey] = useState<string | null>(null);
+  // DVI_HOTEL_PANE_STAY_OPEN_V6: the open key survives a parent remount.
+  const dviHotelPaneScope = quoteId || planId
+    ? `${String(quoteId || '')}::${String(planId || '')}`
+    : '';
+  const [expandedRowKey, setExpandedRowKey] = useState<string | null>(() =>
+    dviHotelPaneScope ? (dviOpenHotelPaneByItinerary.get(dviHotelPaneScope) ?? null) : null,
+  );
   const expandedRowKeyRef = useRef<string | null>(null);
+  const dviPreviousPaneScopeRef = useRef(dviHotelPaneScope);
+  useEffect(() => {
+    if (dviPreviousPaneScopeRef.current === dviHotelPaneScope) return;
+    dviPreviousPaneScopeRef.current = dviHotelPaneScope;
+    const restored = dviHotelPaneScope
+      ? (dviOpenHotelPaneByItinerary.get(dviHotelPaneScope) ?? null)
+      : null;
+    expandedRowKeyRef.current = restored;
+    setExpandedRowKey(restored);
+  }, [dviHotelPaneScope]);
+  useEffect(() => {
+    // A successful selection or incidental rehydration must not close the list.
+    // The explicit close action removes the entry from this map first.
+    if (expandedRowKey || !dviHotelPaneScope) return;
+    const remembered = dviOpenHotelPaneByItinerary.get(dviHotelPaneScope);
+    if (remembered) {
+      expandedRowKeyRef.current = remembered;
+      setExpandedRowKey(remembered);
+    }
+  }, [expandedRowKey, dviHotelPaneScope]);
   const paginationExpansionRef = useRef<string | null>(null);
   const [hotelChangeDialogOpen, setHotelChangeDialogOpen] = useState(false);
   const [hotelChangeDialogTarget, setHotelChangeDialogTarget] = useState<{
@@ -1199,9 +1230,13 @@ export const HotelList: React.FC<HotelListProps> = ({
         : next;
       paginationExpansionRef.current = null;
       expandedRowKeyRef.current = resolved;
+      if (dviHotelPaneScope) {
+        if (resolved) dviOpenHotelPaneByItinerary.set(dviHotelPaneScope, resolved);
+        else dviOpenHotelPaneByItinerary.delete(dviHotelPaneScope);
+      }
       setExpandedRowKey(resolved);
     },
-    [],
+    [dviHotelPaneScope],
   );
 
   const handleHotelLoadMoreForList = useCallback(
@@ -1231,6 +1266,7 @@ export const HotelList: React.FC<HotelListProps> = ({
     const [routeIdText, stayDate = ''] = expandedRowKey.split('::');
     const routeId = toNumber(routeIdText, 0);
     if (!routeId || !stayDate) {
+      if (dviHotelPaneScope) dviOpenHotelPaneByItinerary.delete(dviHotelPaneScope);
       setExpandedRowKey(null);
       setRoomDetails([]);
       setSelectedHotelId(null);
@@ -1864,17 +1900,47 @@ useEffect(() => {
     inventorySearchRunId: hotelAvailability?.inventorySearchRunId,
   });
 
+  const closeExpandedHotelList = useCallback(() => {
+    setExpandedRowKeyFromUserAction(null);
+    setLoadingRowKey(null);
+    setHotelSearchQuery('');
+    setRoomTypeDropdownOpen(null);
+  }, [setExpandedRowKeyFromUserAction]);
+
   const closeHotelChangeDialog = useCallback((selectionApplied = false) => {
-    const target = hotelChangeDialogTarget;
     setHotelChangeDialogOpen(false);
     setHotelChangeDialogTarget(null);
     setHotelChangePaneHost(null);
     onHotelChangeRequestHandled?.();
     onHotelChangeDialogClosed?.(selectionApplied);
-    if (target && expandedRowKey === target.paneKey) {
-      void handleRowClick(target.row);
-    }
-  }, [expandedRowKey, handleRowClick, hotelChangeDialogTarget, onHotelChangeDialogClosed, onHotelChangeRequestHandled]);
+  }, [onHotelChangeDialogClosed, onHotelChangeRequestHandled]);
+
+
+  // DVI_HOTEL_CLICK_AWAY_V8: Clicking the page or a non-control area of
+  // the expanded hotel pane closes it. Keep its controls interactive.
+  useEffect(() => {
+    if (!expandedRowKey || hotelChangeDialogOpen || showConfirmDialog || isUpdatingHotel) return;
+    const onHotelClickAway = (event: MouseEvent) => {
+      const clicked = event.target;
+      if (!(clicked instanceof Element)) return;
+      // Allow a different itinerary day to open in a single click.
+      const clickedStay = clicked.closest<HTMLElement>('[data-testid="hotel-row"]');
+      if (clickedStay && clickedStay.dataset.hotelPaneKey !== expandedRowKey) return;
+      // Controls in the opened list need their clicks for searching, choosing
+      // hotels and editing room/meal values; do not abort booking requests.
+      const inExpandedOptions = clicked.closest('[data-dvi-expanded-hotel-options="true"]');
+      if (inExpandedOptions && clicked.closest('button, input, select, textarea, a, label, [role="button"], [role="option"], [role="combobox"], [contenteditable="true"]')) return;
+      closeExpandedHotelList();
+    };
+    // Register after the opening click has completed, never during it.
+    const attachTimer = window.setTimeout(() => {
+      document.addEventListener('click', onHotelClickAway, true);
+    }, 0);
+    return () => {
+      window.clearTimeout(attachTimer);
+      document.removeEventListener('click', onHotelClickAway, true);
+    };
+  }, [expandedRowKey, hotelChangeDialogOpen, showConfirmDialog, isUpdatingHotel, closeExpandedHotelList]);
 
   const requestChangeHotelHoldRemoval = useCallback(async (action: PendingHotelAction): Promise<boolean> => {
     const target = hotelChangeDialogTarget;
@@ -2073,9 +2139,13 @@ useEffect(() => {
     currentHotelRows,
     getStayKey,
     expandedRowKey,
+    closeExpandedHotelList,
     hotelChangeDialogPaneKey: hotelChangeDialogOpen ? hotelChangeDialogTarget?.paneKey ?? null : null,
     hotelChangePaneHost: hotelChangeDialogOpen ? hotelChangePaneHost : null,
-    onHotelChangeSelectionApplied: hotelChangeDialogOpen ? () => closeHotelChangeDialog(true) : undefined,
+    onHotelChangeSelectionApplied: hotelChangeDialogOpen ? () => {
+      closeHotelChangeDialog(true);
+      closeExpandedHotelList();
+    } : undefined,
     onBeforeConfirmHotelChange: requestChangeHotelHoldRemoval,
     isExternalStayRow,
     getHotelAmountWithRooms,
@@ -2626,7 +2696,10 @@ mountedGroupTypes.forEach((groupType) => {
       <Dialog
         open={hotelChangeDialogOpen}
         onOpenChange={(open) => {
-          if (!open) closeHotelChangeDialog(false);
+          if (!open) {
+            closeHotelChangeDialog(false);
+            closeExpandedHotelList();
+          }
         }}
       >
         <DialogContent

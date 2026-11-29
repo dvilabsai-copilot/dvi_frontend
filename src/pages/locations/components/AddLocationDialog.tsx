@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,10 +9,11 @@ import { LocationAutosuggestInput } from "./LocationAutosuggestInput";
 interface AddLocationDialogProps {
   open: boolean;
   onClose: () => void;
-  onSubmit: (payload: CreateLocationPayload) => Promise<void> | void;
+  onSubmit: (payload: CreateLocationPayload) => Promise<void | boolean> | void | boolean;
+  initialSourceLocation?: string;
 }
 
-export function AddLocationDialog({ open, onClose, onSubmit }: AddLocationDialogProps) {
+export function AddLocationDialog({ open, onClose, onSubmit, initialSourceLocation }: AddLocationDialogProps) {
   const [form, setForm] = useState<CreateLocationPayload>({
     source_location: "",
     source_city: "",
@@ -21,6 +22,12 @@ export function AddLocationDialog({ open, onClose, onSubmit }: AddLocationDialog
     source_longitude: "",
   });
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open && initialSourceLocation !== undefined) {
+      setForm((previous) => ({ ...previous, source_location: initialSourceLocation }));
+    }
+  }, [open, initialSourceLocation]);
 
     const parseLatLngPair = (value: string) => {
     const match = String(value || "")
@@ -60,7 +67,8 @@ export function AddLocationDialog({ open, onClose, onSubmit }: AddLocationDialog
     try {
       setSaving(true);
 
-      await onSubmit(form);
+      const submitted = await onSubmit(form);
+      if (submitted === false) return;
 
       setForm({
         source_location: "",

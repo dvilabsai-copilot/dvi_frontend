@@ -1757,6 +1757,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
       )}
 
     <RouteDetailsBlock
+      liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
       key={start}
       itineraryPreference={itineraryPreference}
         headerExtra={
@@ -1807,6 +1808,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
   className={vehicleValidationMessage ? "border border-red-500 rounded-md p-2" : ""}
 >
   <VehicleBlock
+      liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
     vehicleTypes={vehicleTypes}
     vehicles={vehicles}
     setVehicles={setVehicles}

@@ -1,6 +1,7 @@
 // FILE: src/pages/CreateItinerary/VehicleBlock.tsx
 
 import "./TravelExpertToursVehicleAgentV6.css"; // DVI_TE_TOURS_VEHICLE_AGENT_V6
+import "./helpers/dviLiveRequiredWarnings.css";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ type VehicleBlockProps = {
 
   // optional validation
   validationErrors?: ValidationErrors;
+  liveWarningsEnabled?: boolean; // DVI_REQUIRED_V4_PARTNER_MEAL_ROUTE_SPACING_20261129
   travelExpertCabs?: boolean;
   autoMatchPax?: boolean;
   totalTravellingPax?: number;
@@ -182,6 +184,7 @@ export const VehicleBlock = ({
   addVehicle,
   removeVehicle,
   validationErrors,
+  liveWarningsEnabled = true,
   travelExpertCabs = false,
   autoMatchPax = false,
   totalTravellingPax = 0,
@@ -287,7 +290,7 @@ export const VehicleBlock = ({
   const vehicleTypeError = validationErrors?.vehicleType;
 
   return (
-    <Card className={(autoMatchPax && !travelExpertCabs ? "dvi-te-tours-vehicle-v4 border border-[#efdef8] rounded-lg bg-white shadow-none" : "border border-[#efdef8] rounded-lg bg-white shadow-none") + (pref === "both" && !travelExpertCabs ? " dvi-te-v6-vehicle-root" : "")}>
+    <Card data-dvi-live-vehicle-incomplete={liveWarningsEnabled && vehicles.some((vehicle) => !vehicle.type || !Number.isInteger(Number(vehicle.count)) || Number(vehicle.count) < 1) ? "true" : undefined} className={(autoMatchPax && !travelExpertCabs ? "dvi-te-tours-vehicle-v4 border border-[#efdef8] rounded-lg bg-white shadow-none" : "border border-[#efdef8] rounded-lg bg-white shadow-none") + (pref === "both" && !travelExpertCabs ? " dvi-te-v6-vehicle-root" : "")}>
       <CardHeader className="pb-2">
         <CardTitle className="text-base font-semibold text-[#4a4260]">
           Vehicle
@@ -334,6 +337,7 @@ export const VehicleBlock = ({
                     : ""
                 }
                 data-field="vehicleType"
+                data-dvi-vehicle-type-missing={liveWarningsEnabled && !String(vehicle.type || "").trim() ? "true" : undefined}
               >
                 <Label className="text-sm block mb-1">
                   Vehicle Type <span className="text-red-500">*</span>
@@ -371,7 +375,7 @@ export const VehicleBlock = ({
               </div>
 
               {/* Vehicle Count */}
-              <div>
+              <div data-field="vehicleCount" data-dvi-vehicle-count-missing={liveWarningsEnabled && (!Number.isInteger(Number(vehicle.count)) || Number(vehicle.count) < 1) ? "true" : undefined}>
                 <Label className="text-sm block mb-1">
                   Vehicle Count <span className="text-red-500">*</span>
                 </Label>

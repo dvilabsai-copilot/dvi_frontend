@@ -11,6 +11,7 @@ import "./TravelExpertToursAgentRow.css";
 import { getTravelExpertToursFlagUrl } from "./TravelExpertToursCountryFlag";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { getAuthenticatedRoleId } from "@/services/accessControl";
+import "./helpers/dviLiveRequiredWarnings.css";
 import { useEffect, useMemo, useRef, useState, Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -1323,8 +1324,30 @@ const {
       value.tabIndex = 0;
     }
   }, [showTravelExpertToursCounters, selectedAgent?.name, selectedAgent?.email, selectedAgent?.mobile]);
+  // DVI_AGENT_LIVE_WARNINGS_V3_20261129: render-time feedback on EXISTING fields only.
+  // Account/Super Admin/Agent share this plan. Hotels-only editor stays untouched.
+  // A selected value "0" for No/No Guide is valid.
+  // DVI_REQUIRED_V4_PARTNER_MEAL_ROUTE_SPACING_20261129: a selected Partner activates live warnings.
+  const dviLivePartnerSelected = Boolean(agentId || pendingNewAgent || isVehicleAgent);
+  const dviLiveMissingFields = (isTravelExpertHotelMode || !dviLivePartnerSelected) ? "" : [
+    !isAgentLocked && !isVehicleAgent && !agentId && !pendingNewAgent ? "agentId" : "",
+    !String(arrivalLocation || "").trim() ? "arrivalLocation" : "",
+    !String(departureLocation || "").trim() ? "departureLocation" : "",
+    !String(tripStartDate || "").trim() ? "tripStartDate" : "",
+    !String(tripEndDate || "").trim() ? "tripEndDate" : "",
+    itineraryPreference !== "vehicle" && !(hotelCategory?.length || selectedHotelCategoryIds.length) ? "hotelCategory" : "",
+    itineraryPreference !== "vehicle" && !String(mealPlanCode || "").trim() ? "mealPlanCode" : "",
+    itineraryPreference !== "vehicle" && !String(foodPreference || "").trim() ? "foodPreference" : "",
+    !hideTravelExpertCabsDetails && !String(entryTicketRequired || "").trim() ? "entryTicketRequired" : "",
+    !hideTravelExpertCabsDetails && !String(guideRequired || "").trim() ? "guideRequired" : "",
+    !hideTravelExpertCabsDetails && !String(nationality || "").trim() ? "nationality" : "",
+    !hideTravelExpertCabsDetails && !showTravelExpertToursCounters && !String(itineraryTypeSelect || "").trim() ? "itineraryTypeSelect" : "",
+    !hideTravelExpertCabsDetails && !showTravelExpertToursCounters && !String(arrivalType || "").trim() ? "arrivalType" : "",
+    !hideTravelExpertCabsDetails && !showTravelExpertToursCounters && (budget === "" || Number(budget) <= 0) ? "budget" : "",
+    itineraryPreference !== "vehicle" && (!rooms.length || rooms.some((room) => Number(room.adults) < 1)) ? "rooms" : "",
+  ].filter(Boolean).join(" ");
   return (
-    <Card data-agent-create-plan={isAgentModeTabs ? "true" : undefined} data-dvi-te-tours-strip-only={showTravelExpertToursCounters ? "true" : undefined} data-dvi-cabs-minimal={
+    <Card data-dvi-live-missing-fields={dviLiveMissingFields} data-agent-create-plan={isAgentModeTabs ? "true" : undefined} data-dvi-te-tours-strip-only={showTravelExpertToursCounters ? "true" : undefined} data-dvi-cabs-minimal={
    (authenticatedRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedRole === USER_ROLES.AGENT || authenticatedRole === USER_ROLES.ADMIN)) &&
    itineraryPreference === "vehicle" &&
    pageMode === "create-itinerary"
@@ -2125,10 +2148,11 @@ const {
 
     {/* Full-width first row: four equally sized fields */}
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <div className="min-w-0">
+      <div className="min-w-0" data-field="arrivalLocation">
         <Label className="mb-1 block text-xs font-semibold">Arrival Place <span className="text-red-500" aria-hidden="true">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
           mode="single"
           value={arrivalLocation}
           onChange={(value) => setArrivalLocation(value as string)}
@@ -2141,7 +2165,7 @@ const {
         )}
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0" data-field="tripStartDate">
         <Label className="mb-1 block text-xs font-semibold">Arrival Date &amp; Time <span className="text-red-500" aria-hidden="true">*</span></Label>
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="min-w-0 flex-1">
@@ -2177,10 +2201,11 @@ const {
         )}
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0" data-field="departureLocation">
         <Label className="mb-1 block text-xs font-semibold">Departure Place <span className="text-red-500" aria-hidden="true">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
           mode="single"
           value={departureLocation}
           onChange={(value) => setDepartureLocation(value as string)}
@@ -2193,7 +2218,7 @@ const {
         )}
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0" data-field="tripEndDate">
         <Label className="mb-1 block text-xs font-semibold">Departure Date &amp; Time <span className="text-red-500" aria-hidden="true">*</span></Label>
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="min-w-0 flex-1">
@@ -2224,7 +2249,7 @@ className="h-9"
 
     {/* Second row: Rooms & Guests + the three moved hotel/meal controls */}
     <div data-dvi-te-tours-guest-row="true" className="mt-3 grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-12">
-      <div className="min-w-0 lg:col-span-6">
+      <div className="min-w-0 lg:col-span-6" data-field="rooms">
         <TravelExpertToursRoomsGuests
           rooms={rooms}
           setRooms={setRooms}
@@ -2232,7 +2257,7 @@ className="h-9"
         />
       </div>
 
-      <div className="min-w-0 lg:col-span-2">
+      <div className="min-w-0 lg:col-span-2" data-field="hotelCategory">
         <Label className="mb-1 block text-xs font-semibold">Select Hotel Category <span className="text-red-500" aria-hidden="true">*</span></Label>
         {/* DVI_TE_TOURS_BUDGET_FIRST_AGENT_INLINE_V1: Tours-only category pills; keep original selector for all other modes. */}
 {showTravelExpertToursCounters ? (
@@ -2257,7 +2282,7 @@ className="h-9"
         )}
       </div>
 
-      <div className="min-w-0 lg:col-span-2">
+      <div className="min-w-0 lg:col-span-2" data-field="mealPlanCode">
         <Label className="mb-1 block text-xs font-semibold">Meal Plan <span className="text-red-500" aria-hidden="true">*</span></Label>
         <Select value={mealPlanCode} onValueChange={setMealPlanCode}>
           <SelectTrigger className="h-9 min-w-0 border-[#e5d7f6] text-xs">
@@ -2271,7 +2296,7 @@ className="h-9"
         </Select>
       </div>
 
-      <div className="min-w-0 lg:col-span-2">
+      <div className="min-w-0 lg:col-span-2" data-dvi-live-meal-preference="true">
         <Label className="mb-1 block text-xs font-semibold">Meal Preference <span className="text-red-500" aria-hidden="true">*</span></Label>
         <Select value={foodPreference} onValueChange={setFoodPreference}>
           <SelectTrigger className="h-9 min-w-0 border-[#e5d7f6] text-xs">
@@ -2415,6 +2440,7 @@ className="h-9"
             <Label className="text-sm block mb-1">Arrival <span className="dvi-required-star">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
   mode="single"
   value={arrivalLocation}
   onChange={(val) => setArrivalLocation(val as string)}
@@ -2440,6 +2466,7 @@ className="h-9"
             <Label className="text-sm block mb-1">Departure <span className="dvi-required-star">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
   mode="single"
   value={departureLocation}
   onChange={(val) => setDepartureLocation(val as string)}
@@ -3517,7 +3544,7 @@ day:
 )}
 
   {itineraryPreference !== "vehicle" && !isTravelExpertHotelMode && (
-  <div data-dvi-te-legacy-meal-plan>
+  <div data-dvi-te-legacy-meal-plan data-field="mealPlanCode">
     <Label className="text-sm block mb-1">Meal Plan</Label>
     <Select value={mealPlanCode} onValueChange={setMealPlanCode}>
       <SelectTrigger className="h-9 border-[#e5d7f6]">

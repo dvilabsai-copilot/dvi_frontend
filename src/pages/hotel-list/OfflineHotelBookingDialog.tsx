@@ -89,7 +89,7 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
 }
 
 function BookingEditor({
-  planId, groupType, stay, details, savedDetails, onChange, onSave, saving, saveDisabled, saveError, onBack, headingRef,
+  planId, groupType, stay, details, savedDetails, onChange, onSave, saving, saveDisabled, saveError, needsSave, readyToSubmit, onBack, headingRef,
 }: {
   planId: number;
   groupType: number;
@@ -101,6 +101,8 @@ function BookingEditor({
   saving: boolean;
   saveDisabled: boolean;
   saveError: string;
+  needsSave: boolean;
+  readyToSubmit: boolean;
   onBack: () => void;
   headingRef: Ref<HTMLHeadingElement>;
 }) {
@@ -297,8 +299,8 @@ function BookingEditor({
 
       <div className={styles.footer}>
         {saveError && <p role="alert" className={styles.error}>{saveError}</p>}
-        <Button type="submit" disabled={saving || saveDisabled} className={`${styles.save} ml-auto`}>
-          {saving ? <><Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> Saving…</> : "Save Booking"}
+        <Button type="submit" formNoValidate={!needsSave} disabled={saving || saveDisabled} className={`${styles.save} ml-auto`}>
+          {saving ? <><Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> Saving…</> : readyToSubmit ? "Submit" : "Save"}
         </Button>
       </div>
     </form>
@@ -403,8 +405,15 @@ function GroupBookingDialog({
   const stays = useMemo(() => openedStays && bookings
     ? retainExistingBookingRanges(openedStays, Object.values(bookings))
     : openedStays, [openedStays, bookings]);
-  const activeStay = stays?.find(stay => offlineBookingKey(stay) === requestedKey) ?? stays?.[0];
+  const activeIndex = Math.max(0, stays?.findIndex(stay => offlineBookingKey(stay) === requestedKey) ?? -1);
+  const activeStay = stays?.[activeIndex];
   const activeKey = activeStay ? offlineBookingKey(activeStay) : "";
+  const needsSave = (stay: OfflineBookingStay) => {
+    const key = offlineBookingKey(stay);
+    return !bookings?.[key] || Boolean(drafts[key]);
+  };
+  const activeNeedsSave = Boolean(activeStay && needsSave(activeStay));
+  const readyToSubmit = Boolean(stays?.length && bookings && !stays.some(needsSave));
 
   const savedDetailsFor = (stay: OfflineBookingStay, key: string) => bookings?.[key]?.details ?? {
     ...stay.defaults,
@@ -474,17 +483,37 @@ function GroupBookingDialog({
     setSaveError("");
   };
 
-  const persistBooking = (group: number, stay: OfflineBookingStay, details: OfflineBookingDetails, version: number) => {
+  const persistBooking = async (group: number, stay: OfflineBookingStay, details: OfflineBookingDetails, version: number) => {
     const { routeId, hotelKey, checkIn, checkOut } = stay;
-    return offlineHotelBookingApi.save(planId, group, {
+    const saved = await offlineHotelBookingApi.save(planId, group, {
       routeId, hotelKey, checkIn, checkOut, version,
       details: { ...details, emails: details.emails.map((email) => email.trim()).filter(Boolean) },
     });
+    setBookings((previous) => ({ ...previous, [offlineBookingKey(saved)]: saved }));
+    return saved;
+  };
+
+  const openNextUnsavedStay = () => {
+    const nextStay = stays?.slice(activeIndex + 1).find(needsSave) ?? stays?.slice(0, activeIndex).find(needsSave);
+    if (!nextStay) return;
+    if (!visibleStays.includes(nextStay)) {
+      setSearch("");
+      setStatusFilter("all");
+    }
+    openStay(nextStay, true);
   };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending || savingLeadGuest || leadGuestDirty) return;
+    if (readyToSubmit) {
+      changeOpen(false);
+      return;
+    }
+    if (!activeNeedsSave) {
+      openNextUnsavedStay();
+      return;
+    }
     setSaving(true);
     setSaveError("");
     try {
@@ -494,7 +523,7 @@ function GroupBookingDialog({
         delete updated[activeKey];
         return updated;
       });
-      setOpenedStays(null);
+      openNextUnsavedStay();
       toast.success("Booking details saved.");
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Unable to save this booking.");
@@ -589,11 +618,7 @@ function GroupBookingDialog({
               planId={planId} groupType={groupType} activeStay={activeStay} activeDetails={activeSavedDetails}
               selected={emailSelected} all={emailTargets} saving={saving || savingLeadGuest || leadGuestDirty} sending={sending}
               onSendingChange={setSending}
-              onSaveVoucherBooking={async (stay, details, version) => {
-                const saved = await persistBooking(groupType, stay, details, version);
-                setBookings((previous) => ({ ...previous, [offlineBookingKey(saved)]: saved }));
-                return saved;
-              }}
+              onSaveVoucherBooking={(stay, details, version) => persistBooking(groupType, stay, details, version)}
               onReviewBooking={(stay) => {
                 setSearch("");
                 setStatusFilter("all");
@@ -668,6 +693,7 @@ function GroupBookingDialog({
                   details={activeDetails} savedDetails={bookings[activeKey]?.details} headingRef={editorHeading}
                   onChange={(details) => editBooking(activeStay, details)}
                   onSave={save} saving={saving || sending} saveDisabled={savingLeadGuest || leadGuestDirty} saveError={saveError}
+                  needsSave={activeNeedsSave} readyToSubmit={readyToSubmit}
                   onBack={() => {
                     setMobileDetail(false);
                     requestAnimationFrame(() => activeStayButton.current?.focus());

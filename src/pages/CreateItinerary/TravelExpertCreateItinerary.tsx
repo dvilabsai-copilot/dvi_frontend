@@ -663,6 +663,42 @@ const saveProgressTimerRef = useRef<number | null>(null);
   };
 
     const [validationErrors, setValidationErrors] = useState<ValidationErrors>({});
+  // DVI_LIVE_REQUIRED_FIELDS_20261129: clear previous missing-only save errors
+  // as soon as the controlled values become valid. Preserve semantic errors.
+  useEffect(() => {
+    const hasVehicleType = vehicles.every((row) => Boolean(String(row.type || "").trim()));
+    const validMissingInputs: Record<string, boolean> = {
+      agentId: isAgentLogin ? Boolean(loggedInAgentId) : Boolean(pendingNewAgent || agentId),
+      arrivalLocation: Boolean(String(arrivalLocation || "").trim()),
+      departureLocation: Boolean(String(departureLocation || "").trim()),
+      tripStartDate: Boolean(String(tripStartDate || "").trim()),
+      tripEndDate: Boolean(String(tripEndDate || "").trim()),
+      itineraryTypeSelect: Boolean(String(itineraryTypeSelect || "").trim()),
+      arrivalType: Boolean(String(arrivalType || "").trim()),
+      budget: Number.isFinite(Number(budget)) && Number(budget) > 0,
+      entryTicketRequired: Boolean(String(entryTicketRequired || "").trim()),
+      guideRequired: Boolean(String(guideRequired || "").trim()),
+      nationality: Boolean(String(nationality || "").trim()),
+      foodPreference: Boolean(String(foodPreference || "").trim()),
+      hotelCategory: selectedHotelCategoryIds.length > 0,
+      firstRouteSource: Boolean(String(routeDetails[0]?.source || "").trim()),
+      firstRouteNext: Boolean(String(routeDetails[0]?.next || "").trim()),
+      vehicleType: hasVehicleType && !vehiclePaxValidationError,
+    };
+    setValidationErrors((previous) => {
+      let updated: ValidationErrors | null = null;
+      for (const [field, valid] of Object.entries(validMissingInputs)) {
+        if (!valid || !/^(Please (select|fill|enter)|Unable to identify the signed-in agent)/.test(previous[field] || "")) continue;
+        if (!updated) updated = { ...previous };
+        delete updated[field];
+      }
+      return updated || previous;
+    });
+  }, [isAgentLogin, loggedInAgentId, pendingNewAgent, agentId, arrivalLocation, departureLocation,
+      tripStartDate, tripEndDate, itineraryTypeSelect, arrivalType, budget,
+      entryTicketRequired, guideRequired, nationality, foodPreference,
+      selectedHotelCategoryIds, routeDetails, vehicles, vehiclePaxValidationError]);
+
 
 const [suggestedDefaultRoutes, setSuggestedDefaultRoutes] = useState<RouteData[]>([]);
 const [activeDefaultRouteIndex, setActiveDefaultRouteIndex] = useState(0);
@@ -2459,6 +2495,21 @@ arrivalLocation,
     isSaving,
   ]);
 
+  // Travel Expert: refresh the *real* itinerary source options after adding a location.
+  // The new name must be returned by the backend before we can select it.
+  const refreshLocationsAfterTravelExpertAdd = async (name: string): Promise<string> => {
+    const nextLocations = await fetchStoredSourceLocations();
+    const found = nextLocations.find(
+      (item) => String(item.name ?? "").trim().toLowerCase() === name.trim().toLowerCase()
+    );
+    if (!found) {
+      throw new Error("Location save completed, but it is not yet available in the itinerary location list. Check the Locations page and refresh.");
+    }
+    setLocations(nextLocations);
+    return found.name;
+  };
+
+
   // ----------------- UI -----------------
 
   if (loading) {
@@ -2491,6 +2542,7 @@ setPendingNewAgent,
 isAgentLogin,
 loggedInAgentId,
 locations,
+onLocationCreated: refreshLocationsAfterTravelExpertAdd,
 arrivalLocation,
 setArrivalLocation: handleArrivalLocationChange,
          departureLocation, setDepartureLocation: handleDepartureLocationChange,
