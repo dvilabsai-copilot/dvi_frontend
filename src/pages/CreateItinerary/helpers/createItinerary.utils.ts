@@ -5,6 +5,7 @@ import type {
   MealPlanOption,
   SimpleOption,
   VehicleEligibilityRoute,
+  DraftVehicleQuote,
 } from "@/services/itineraryDropdownsMock";
 import type { RoomRow as TravellerRoomRow } from "./useRoomsAndTravellers";
 
@@ -194,7 +195,7 @@ export function buildVehicleRouteLocationPayload({
     }
 
     pushPair(source, next);
-    const dateParts = String(row?.date || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    const dateParts = String(row?.date || "").match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
     if (!dateParts || !source || !next) return;
     routes.push({
       date: `${dateParts[3]}-${dateParts[2]}-${dateParts[1]}`,
@@ -213,6 +214,55 @@ export function buildVehicleRouteLocationPayload({
     nextVisitingLocation: pairs.map((pair) => pair.next),
     routes,
   };
+}
+
+/** Only complete, continuous day-wise form routes can receive a route-only estimate. */
+export function buildDraftVehicleQuote(args: {
+  rows: any[]; tripStartDate: string; tripEndDate: string; arrivalLocation: string; departureLocation: string;
+  startTime: string; endTime: string; departureType: string | number;
+}): DraftVehicleQuote | undefined {
+  const toYmd = (value: unknown) => {
+    const match = String(value ?? "").match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+    if (!match) return "";
+    const ymd = `${match[3]}-${match[2]}-${match[1]}`;
+    const date = new Date(`${ymd}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === ymd ? ymd : "";
+  };
+  const start = toYmd(args.tripStartDate), end = toYmd(args.tripEndDate);
+  const departureType = Number(args.departureType);
+  if (!start || !end || ![1, 2, 3].includes(departureType) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(args.startTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(args.endTime)) return;
+  const expected = (Date.parse(end) - Date.parse(start)) / 86400000 + 1;
+  if (!Array.isArray(args.rows) || args.rows.length !== expected || expected < 1) return;
+  const routes = args.rows.map((row) => ({
+    date: toYmd(row.date), source: String(row.source ?? "").trim(), destination: String(row.next ?? "").trim(),
+    via: Array.isArray(row.via_routes) ? row.via_routes.map((v: any) => String(v.itinerary_via_location_name ?? "").trim()).filter(Boolean) : [],
+  }));
+  if (routes.some((r, i) => !r.date || Date.parse(r.date) !== Date.parse(start) + i * 86400000 ||
+      !r.source || !r.destination || (i > 0 && routes[i - 1].destination !== r.source) ||
+      (String(args.rows[i].via ?? "").trim() && r.via.length === 0))) return;
+  if (routes[0].source !== args.arrivalLocation.trim() || routes[routes.length - 1].destination !== args.departureLocation.trim()) return;
+  return { routes, startTime: args.startTime, endTime: args.endTime, departureType };
+}
+
+/** A reference transfer uses only the user's selected locations and arrival date.
+ * It is NOT a quotation for the full multi-day itinerary. */
+export function buildReferenceVehicleQuote(args: {
+  tripStartDate: string; arrivalLocation: string; departureLocation: string;
+  startTime: string; departureType: string | number;
+}): DraftVehicleQuote | undefined {
+  const date = String(args.tripStartDate ?? "").match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  const source = String(args.arrivalLocation ?? "").trim();
+  const destination = String(args.departureLocation ?? "").trim();
+  const departureType = Number(args.departureType);
+  if (!date || !source || !destination || ![1, 2, 3].includes(departureType) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(args.startTime)) return;
+  const ymd = `${date[3]}-${date[2]}-${date[1]}`;
+  const parsed = new Date(`${ymd}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== ymd) return;
+  // endTime is unused for reference transfers: the backend derives it from stored duration.
+  return { scope: "reference-transfer", routes: [{ date: ymd, source, destination, via: [] }],
+    startTime: args.startTime, endTime: args.startTime, departureType };
 }
 
 export function getTravellerCountsFromRooms(rooms: TravellerRoomRow[]) {
@@ -267,52 +317,11 @@ function getPositiveNumber(value: unknown): number | null {
 }
 
 export function getVehicleOptionCapacity(option?: SimpleOption): number | null {
-  if (!option) return null;
-
-  const item = option as any;
-
-  const directCapacityKeys = [
-    "seating_capacity",
-    "seat_capacity",
-    "capacity",
-    "vehicle_capacity",
-    "pax_capacity",
-    "max_pax",
-    "max_pax_count",
-    "max_passengers",
-    "passenger_capacity",
-    "no_of_seats",
-    "total_seats",
-  ];
-
-  for (const key of directCapacityKeys) {
-    const value = getPositiveNumber(item?.[key]);
-
-    if (value !== null) {
-      return Math.floor(value);
-    }
-  }
-
-  const label = String(item?.label ?? item?.name ?? "").trim();
-  const labelLower = label.toLowerCase();
-
-  const labelledCapacityMatch = labelLower.match(
-    /(\d+)\s*(?:seater|seat|seats|pax|passenger|passengers)/i
-  );
-
-  if (labelledCapacityMatch?.[1]) {
-    return Number(labelledCapacityMatch[1]);
-  }
-
-  if (/bus|coach/.test(labelLower)) return 35;
-  if (/tempo|traveller|traveler/.test(labelLower)) return 10;
-  if (/innova|crysta/.test(labelLower)) return 6;
-  if (/ertiga|xl6/.test(labelLower)) return 6;
-  if (/\bmuv\b|\bsuv\b|xuv|scorpio|bolero/.test(labelLower)) return 6;
-  if (/sedan|dzire|swift|etios|aura|amaze|xcent/.test(labelLower)) return 4;
-  if (/hatchback|hatch/.test(labelLower)) return 4;
-
-  return null;
+  const capacity = option?.capacity;
+  return typeof capacity === "number" &&
+    Number.isSafeInteger(capacity) && capacity > 0
+    ? capacity
+    : null;
 }
 
 export function getVehicleOptionCalculatedCost(
@@ -331,54 +340,102 @@ export function getVehicleOptionCalculatedCost(
   );
 }
 
+export function compareVehicleCapacityPreference(
+  a: { option: SimpleOption; capacity: number | null },
+  b: { option: SimpleOption; capacity: number | null },
+  _requiredPax = 0
+): number {
+  const aSeats = a.capacity ?? Number.POSITIVE_INFINITY;
+  const bSeats = b.capacity ?? Number.POSITIVE_INFINITY;
+  if (aSeats !== bSeats) return aSeats < bSeats ? -1 : 1;
+  return String(a.option.id).localeCompare(String(b.option.id));
+}
+
+/** Without a verified quote set, this is a provisional capacity suggestion only. */
 export function getRecommendedVehicleTypeIdForPax({
   vehicleTypes,
   totalTravellingPax,
+  verifiedSingleVehiclePrices,
 }: {
   vehicleTypes: SimpleOption[];
   totalTravellingPax: number;
+  verifiedSingleVehiclePrices?: ReadonlyMap<string, number | null>;
 }): string {
-  const requiredPax = Math.max(
-    0,
-    Math.floor(Number(totalTravellingPax) || 0)
+  if (!Number.isSafeInteger(totalTravellingPax) || totalTravellingPax <= 0) {
+    return "";
+  }
+
+  // Do not fall back to capacity when a requested price comparison is incomplete.
+  if (verifiedSingleVehiclePrices !== undefined) {
+    return getLowestPricedVehicleTypeIdForPax({
+      vehicleTypes,
+      totalTravellingPax,
+      verifiedSingleVehiclePrices,
+    });
+  }
+
+  const suitable = vehicleTypes
+    .map((option) => ({ option, capacity: getVehicleOptionCapacity(option) }))
+    .filter((item) => item.capacity !== null && item.capacity >= totalTravellingPax)
+    .sort((a, b) => compareVehicleCapacityPreference(a, b, totalTravellingPax));
+
+  return suitable[0] ? String(suitable[0].option.id) : "";
+}
+
+/** Only pass prices independently verified for the same current trip and quantity 1. */
+export function getLowestPricedVehicleTypeIdForPax({
+  vehicleTypes,
+  totalTravellingPax,
+  verifiedSingleVehiclePrices,
+}: {
+  vehicleTypes: SimpleOption[];
+  totalTravellingPax: number;
+  verifiedSingleVehiclePrices: ReadonlyMap<string, number | null>;
+}): string {
+  if (!Number.isSafeInteger(totalTravellingPax) || totalTravellingPax <= 0) {
+    return "";
+  }
+
+  const options = vehicleTypes.map((option) => ({
+    id: String(option.id),
+    capacity: getVehicleOptionCapacity(option),
+  }));
+
+  // Unknown capacities may conceal a suitable vehicle; do not claim a minimum.
+  if (options.some(({ capacity }) => capacity === null)) return "";
+
+  const suitable = options.filter(
+    (item): item is { id: string; capacity: number } =>
+      item.capacity !== null && item.capacity >= totalTravellingPax
   );
 
-  if (requiredPax <= 0) return "";
+  const priced: Array<{ id: string; capacity: number; price: number }> = [];
+  for (const item of suitable) {
+    const price = verifiedSingleVehiclePrices.get(item.id);
+    // In the current API, null is not proof that a quotation is unavailable.
+    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) {
+      return "";
+    }
+    priced.push({ ...item, price });
+  }
 
-  const suitableVehicles = (vehicleTypes || [])
-    .map((option, index) => ({
-      option,
-      index,
-      capacity: getVehicleOptionCapacity(option),
-      calculatedCost: getVehicleOptionCalculatedCost(option),
-    }))
-    .filter(
-      (item) =>
-        item.capacity !== null &&
-        Number(item.capacity) >= requiredPax
-    );
-
-  if (suitableVehicles.length === 0) return "";
-
-  const pricedSuitableVehicles = suitableVehicles.filter(
-    (item) => item.calculatedCost !== null
+  priced.sort((a, b) =>
+    a.price - b.price || a.capacity - b.capacity || a.id.localeCompare(b.id)
   );
+  return priced[0]?.id ?? "";
+}
 
-  const rankedVehicles =
-    pricedSuitableVehicles.length >= 2
-      ? [...pricedSuitableVehicles].sort(
-          (a, b) =>
-            Number(a.calculatedCost) - Number(b.calculatedCost) ||
-            Number(a.capacity) - Number(b.capacity) ||
-            a.index - b.index
-        )
-      : [...suitableVehicles].sort(
-          (a, b) =>
-            Number(a.capacity) - Number(b.capacity) ||
-            a.index - b.index
-        );
-
-  return String(rankedVehicles[0].option.id);
+/** Route-only price order. Never use historical calculatedCost for this comparison. */
+export function getDraftVehicleRecommendation(vehicleTypes: SimpleOption[], pax: number): string {
+  if (!Number.isSafeInteger(pax) || pax <= 0) return "";
+  const candidates = vehicleTypes.flatMap((option) => {
+    const capacity = getVehicleOptionCapacity(option);
+    const cost = option.draftQuoteCost;
+    return capacity !== null && capacity >= pax && typeof cost === "number" && Number.isFinite(cost) && cost > 0
+      && option.draftQuoteStatus === "quoted"
+      ? [{ id: String(option.id), capacity, cost }] : [];
+  });
+  return candidates.sort((a, b) => a.cost - b.cost || a.capacity - b.capacity || a.id.localeCompare(b.id))[0]?.id ?? "";
 }
 
 export function getVehiclePaxValidationError({

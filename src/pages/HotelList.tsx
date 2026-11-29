@@ -432,6 +432,7 @@ const HotelRecommendationTabs = React.memo<HotelRecommendationTabsProps>(({
 
 
 export const HotelList: React.FC<HotelListProps> = ({
+  bottomOfflineBookingTriggerContainer,
   hotels,
   restrictedHotels = [],
   hotelTabs,
@@ -2535,6 +2536,11 @@ mountedGroupTypes.forEach((groupType) => {
                 destinations={routeDestinationFallback}
                 roomCount={roomCount}
                 groupChanging={isChangingHotelGroup}
+                bottomTriggerContainer={
+                  isTravelExpertUIAccount() && !isExpiredItinerary
+                    ? bottomOfflineBookingTriggerContainer
+                    : null
+                }
               />
             )}
           </div>

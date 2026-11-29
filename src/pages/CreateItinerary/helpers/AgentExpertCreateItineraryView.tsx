@@ -2341,6 +2341,7 @@ enableToursOptimization={
     travelExpertCabs={isVehicleFirstTravelExpert}
 
     autoMatchPax={isTravelExpertVehicleMatchingV1}
+    protectSelection={Boolean(context.protectVehicleSelection)}
     totalTravellingPax={Number(context.totalTravellingPax) || (Array.isArray(rooms) ? rooms.reduce((sum: number, room: any) => sum + Number(room.adults || 0) + Number(room.children || 0) + Number(room.infants || 0), 0) : 0)}
   />
   {vehicleValidationMessage && (

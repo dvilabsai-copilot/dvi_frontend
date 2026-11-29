@@ -48,6 +48,7 @@ export type HotelSelectionUpdate = {
 };
 
 export type HotelListProps = {
+  bottomOfflineBookingTriggerContainer?: HTMLSpanElement | null;
   hotelChangeRequest?: { routeId: number; routeDate: string; requestId: number } | null;
   onHotelChangeRequestHandled?: () => void;
   onHotelChangeDialogClosed?: (selectionApplied: boolean) => void;

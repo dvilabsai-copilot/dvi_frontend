@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { USER_ROLES } from "@/constants/systemRoles";
+import { LEGACY_PERMISSION_ROLES, USER_ROLES } from "@/constants/systemRoles";
 import { ItineraryService } from "@/services/itinerary";
 import { HotelList } from "../HotelList";
 import type { ItineraryHotelRow } from "../itinerary-details/itinerary-details.types";
@@ -31,8 +31,9 @@ function setRole(role: number) {
   localStorage.setItem("accessToken", `fixture.${btoa(JSON.stringify({ role, staffId: 50 }))}.test`);
 }
 
-function renderHotelList() {
-  return render(<HotelList hotels={hotels} restrictedHotels={[]} hotelTabs={tabs} hotelRatesVisible quoteId="TEST-BOOKING" planId={42} />);
+function renderHotelList(bottomOfflineBookingTriggerContainer?: HTMLSpanElement, readOnly = false) {
+  return render(<HotelList hotels={hotels} restrictedHotels={[]} hotelTabs={tabs} hotelRatesVisible quoteId="TEST-BOOKING" planId={42}
+    bottomOfflineBookingTriggerContainer={bottomOfflineBookingTriggerContainer} readOnly={readOnly} />);
 }
 
 const bookingButton = () => screen.getByRole("button", { name: "Offline Booking" });
@@ -116,6 +117,90 @@ describe("Offline Booking from the Hotel List", () => {
     vi.restoreAllMocks();
     localStorage.removeItem("accessToken");
   });
+
+  it.each([
+    [USER_ROLES.TRAVEL_EXPERT, 1, 1],
+    [USER_ROLES.ADMIN, 1, 0],
+    [USER_ROLES.ACCOUNTS, 0, 0],
+    [USER_ROLES.AGENT, 0, 0],
+    [USER_ROLES.STAFF, 0, 0],
+  ])("gates the second Offline Booking trigger by actual role %i", (role, topCount, bottomCount) => {
+    setRole(role);
+    const slot = document.createElement("span");
+    document.body.appendChild(slot);
+    const view = renderHotelList(slot);
+    try {
+      expect(within(view.container).queryAllByRole("button", { name: "Offline Booking" })).toHaveLength(topCount);
+      expect(within(slot).queryAllByRole("button", { name: "Offline Booking" })).toHaveLength(bottomCount);
+    } finally {
+      view.unmount();
+      slot.remove();
+    }
+  });
+
+  it("recognizes the existing legacy Travel Expert staff account", () => {
+    localStorage.setItem("accessToken", `fixture.${btoa(JSON.stringify({ role: USER_ROLES.STAFF, permissionRoleId: LEGACY_PERMISSION_ROLES.TRAVEL_EXPERT, staffId: 50 }))}.test`);
+    const slot = document.createElement("span");
+    document.body.appendChild(slot);
+    const view = renderHotelList(slot);
+    try {
+      expect(within(slot).getByRole("button", { name: "Offline Booking" })).toBeInTheDocument();
+    } finally {
+      view.unmount();
+      slot.remove();
+    }
+  });
+
+  it("does not expose the duplicate in read-only mode", () => {
+    setRole(USER_ROLES.TRAVEL_EXPERT);
+    const slot = document.createElement("span");
+    document.body.appendChild(slot);
+    const view = renderHotelList(slot, true);
+    try {
+      expect(screen.queryByRole("button", { name: "Offline Booking" })).toBeNull();
+    } finally {
+      view.unmount();
+      slot.remove();
+    }
+  });
+
+  it("opens the same Hotel Stays workflow from either trigger and uses the active recommendation", async () => {
+    setRole(USER_ROLES.TRAVEL_EXPERT);
+    const user = userEvent.setup();
+    const list = vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([]);
+    const save = vi.spyOn(offlineHotelBookingApi, "save");
+    const slot = document.createElement("span");
+    document.body.appendChild(slot);
+    const view = renderHotelList(slot);
+    try {
+      const bottomButton = within(slot).getByRole("button", { name: "Offline Booking" });
+      const topButton = within(view.container).getByRole("button", { name: "Offline Booking" });
+      await user.click(bottomButton);
+      let dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+      expect(await dialog.findByRole("button", { name: /Tea Castle/ })).toBeVisible();
+      expect(screen.getAllByRole("dialog", { name: "Hotel Stays" })).toHaveLength(1);
+      expect(list).toHaveBeenLastCalledWith(42, 1, expect.any(AbortSignal));
+      await user.click(dialog.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Hotel Stays" })).not.toBeInTheDocument());
+      await waitFor(() => expect(bottomButton).toHaveFocus());
+      await user.click(topButton);
+      dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+      expect(await dialog.findByRole("button", { name: /Tea Castle/ })).toBeVisible();
+      await user.click(dialog.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Hotel Stays" })).not.toBeInTheDocument());
+      const secondGroup = screen.getByRole("tab", { name: /Recommended #2/ });
+      await user.click(secondGroup);
+      await waitFor(() => expect(secondGroup).toHaveAttribute("aria-selected", "true"));
+      await user.click(within(slot).getByRole("button", { name: "Offline Booking" }));
+      dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+      expect(await dialog.findByRole("button", { name: /Lake Lodge/ })).toBeVisible();
+      expect(list).toHaveBeenLastCalledWith(42, 2, expect.any(AbortSignal));
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      slot.remove();
+    }
+  }, 15000);
 
   it("keeps consecutive offline nights with different prices on one voucher", () => {
     const dates = ["2026-12-31", "2027-01-01", "2027-01-02"];
@@ -205,7 +290,7 @@ describe("Offline Booking from the Hotel List", () => {
       expect(dialog.getByText("Recommended #1 · 1 stay")).toBeVisible();
       expect(await dialog.findByRole("button", { name: /Hotel Ramakrishna.*14 Dec 2026.*18 Dec 2026/ })).toBeVisible();
       const rooms = within(dialog.getByRole("region", { name: "Room category details" }));
-      const category = rooms.getByRole("combobox", { name: "Room category", exact: true });
+      const category = rooms.getByRole("combobox", { name: "Room category" });
       expect(category).toHaveValue("Compact A/C Room,1 Double Bed");
       expect(await within(category).findByRole("option", { name: "Deluxe Double Room" })).toBeInTheDocument();
       expect(rooms.queryByText(/Dec 2026/)).not.toBeInTheDocument();

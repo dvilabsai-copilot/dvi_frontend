@@ -24,6 +24,7 @@ export const VehicleListView = ({ context }: { context: Record<string, any> }) =
     showVehicleOriginTooltip, moveVehicleOriginTooltip, hideVehicleOriginTooltip,
    showVehicleOriginTooltipFromFocus,
 selectedVendorEligibleId,
+assignedVendorEligibleIds,
 upgradeOptions,
 vehicleCostIncluded,
 onVehicleCostIncludedChange,
@@ -151,55 +152,61 @@ const selectedVehicle = sortedVehicles.find(
     Number(vehicle.vendorEligibleId || 0) === Number(selectedVendorEligibleId)
 ) ?? sortedVehicles.find((vehicle: { isAssigned?: boolean }) => vehicle.isAssigned === true);
 
-// Display the selected quantity for this vehicle type only.
-// Deduplicate eligible IDs, as in Overall Cost; never count all vendor offers.
-const selectedVehicleIds = new Set<number>(
-  [...(context.assignedVendorEligibleIds ?? []), selectedVendorEligibleId]
+const vehicleUpgradeVendorIds = new Set<number>(
+  [...(assignedVendorEligibleIds ?? []), selectedVendorEligibleId]
     .map(Number)
     .filter((id) => Number.isSafeInteger(id) && id > 0),
 );
 
-const matchingRows = Array.from(selectedVehicleIds)
-  .map((id) => vehicles.find(
-    (vehicle: any) => Number(vehicle.vendorEligibleId) === id,
+const matchedQuantityRows = Array.from(vehicleUpgradeVendorIds)
+  .map((id) => sortedVehicles.find(
+    (vehicle: any) =>
+      Number(vehicle.vendorEligibleId) === id,
   ))
   .filter(Boolean);
 
-const assignedRows = vehicles.filter(
-  (vehicle: any) => vehicle.isAssigned === true,
-);
+const quantityRows = matchedQuantityRows.length > 0
+  ? matchedQuantityRows
+  : sortedVehicles.filter(
+      (vehicle: any) => vehicle.isAssigned === true,
+    );
 
-const selectedQuantityRows = matchingRows.length > 0
-  ? matchingRows
-  : assignedRows.length > 0
-    ? assignedRows
-    : selectedVehicleIds.size === 0 && vehicles.length === 1
-      ? [vehicles[0]]
-      : [];
+const uniqueQuantityRows = new Map<string, any>();
 
-const countedEligibleIds = new Set<number>();
-const vehicleUpgradeQuantity = selectedQuantityRows.reduce(
-  (total: number, vehicle: any) => {
-    const id = Number(vehicle.vendorEligibleId);
-    if (Number.isSafeInteger(id) && id > 0) {
-      if (countedEligibleIds.has(id)) return total;
-      countedEligibleIds.add(id);
-    }
+(
+  quantityRows.length > 0
+    ? quantityRows
+    : vehicleUpgradeVendorIds.size === 0 &&
+        sortedVehicles.length === 1
+      ? [sortedVehicles[0]]
+      : []
+).forEach((vehicle: any, index: number) => {
+  const id = Number(vehicle.vendorEligibleId || 0);
 
-    const qty = Number(vehicle.totalQty ?? 1);
-    return total + (Number.isSafeInteger(qty) && qty > 0 ? qty : 1);
-  },
-  0,
-);
+  uniqueQuantityRows.set(
+    id > 0 ? String(id) : `row-${index}`,
+    vehicle,
+  );
+});
 
-const vehicleUpgradeDisplayLabel = vehicleUpgradeQuantity > 0
-  ? `${vehicleUpgradeQuantity}-${String(vehicleTypeLabel).toUpperCase()}`
-  : vehicleTypeLabel;
+const vehicleUpgradeQuantity = Array.from(
+  uniqueQuantityRows.values(),
+).reduce((total: number, vehicle: any) => {
+  const qty = Number(vehicle.totalQty);
+
+  return total + (
+    Number.isSafeInteger(qty) && qty > 0 ? qty : 1
+  );
+}, 0);
+
+const vehicleUpgradeDisplayLabel =
+  vehicleUpgradeQuantity > 0
+    ? `${vehicleUpgradeQuantity}-${String(vehicleTypeLabel).toUpperCase()}`
+    : vehicleTypeLabel;
 
 const rawSelectedPrice = selectedVehicle
   ? Number(resolveVehicleDisplayAmount(selectedVehicle))
   : NaN;
-
 const selectedVehiclePrice =
   Number.isFinite(rawSelectedPrice) && rawSelectedPrice > 0
     ? rawSelectedPrice
@@ -423,7 +430,8 @@ style={showSharedVehicleLayout
       >
         <span className="text-base font-bold uppercase">
           VEHICLE LIST FOR{" "}
-       <span className="text-purple-600">
+
+<span className="text-purple-600">
   "{vehicleUpgradeDisplayLabel}"
 </span>
         </span>
@@ -443,7 +451,7 @@ style={showSharedVehicleLayout
     ) : (
       <h5 className="text-base font-bold uppercase">
         VEHICLE LIST FOR{" "}
-       <span className="text-purple-600">
+        <span className="text-purple-600">
   "{vehicleUpgradeDisplayLabel}"
 </span>
       </h5>
@@ -533,18 +541,164 @@ style={showSharedVehicleLayout
           aria-label={`Upgrade options for ${vehicleTypeLabel}`}
           className="mb-4 mt-3 rounded-xl border border-purple-200 bg-[#fcfaff] p-4 sm:p-5"
         >
-          <h6 className="mb-3 text-base font-bold text-gray-900">Vehicle Upgrade</h6>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-purple-200 bg-white px-4 py-3">
-            <div>
-              <p className="text-xs font-medium text-purple-700">Selected vehicle</p>
-              <p className="font-semibold text-gray-900">{vehicleUpgradeDisplayLabel}</p>
-            </div>
-            <p className="text-lg font-bold text-purple-700">
-              {selectedVehiclePrice !== null ? formatCurrencyINR(selectedVehiclePrice) : "Price not available"}
-            </p>
-          </div>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <h6 className="text-lg font-bold text-gray-900">
+    Vehicle Upgrade
+  </h6>
 
-          <p className="mb-2 text-sm font-semibold text-gray-900">Upgrade to</p>
+<div className="flex flex-wrap items-center justify-end gap-2">
+  <Button
+    type="button"
+    variant="outline"
+    disabled={isConfirmingUpgrade}
+    onClick={() => {
+      setSelectedUpgradeTypeId(null);
+      setShowUpgradeInline(false);
+      setShowAllUpgradeOptions(false);
+    }}
+  >
+    Back
+  </Button>
+
+  <Button
+    type="button"
+    disabled={!canConfirmUpgrade}
+    className="bg-purple-600 text-white hover:bg-purple-700"
+    onClick={async () => {
+      if (
+        !canConfirmUpgrade ||
+        quoteToConfirm?.price == null ||
+        selectedVehiclePrice === null
+      ) {
+        return;
+      }
+
+      setIsConfirmingUpgrade(true);
+
+      try {
+        const vendorId = Number(selectedVendorEligibleId || 0);
+
+        const result = await confirmVehicleUpgrade({
+          planId: Number(itineraryPlanId),
+          currentVehicleTypeId: Number(vehicleTypeId),
+          newVehicleTypeId: quoteToConfirm.vehicleTypeId,
+          expectedCurrentPrice: selectedVehiclePrice,
+          expectedNewPrice: quoteToConfirm.price,
+          ...(Number.isInteger(vendorId) && vendorId > 0
+            ? { selectedVendorEligibleId: vendorId }
+            : {}),
+        });
+
+        if (!result.success) {
+          throw new Error("Vehicle upgrade was not confirmed.");
+        }
+
+        toast.success("Vehicle upgraded successfully.");
+
+        // Reload the authoritative itinerary details and overall cost.
+        window.location.reload();
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Unable to confirm vehicle upgrade.",
+        );
+      } finally {
+        setIsConfirmingUpgrade(false);
+      }
+    }}
+  >
+    {isConfirmingUpgrade ? (
+      <>
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        Confirming...
+      </>
+    ) : (
+      "Confirm Upgrade"
+    )}
+  </Button>
+</div>
+</div>
+  <div className="mb-4 space-y-3 rounded-xl border border-purple-200 bg-white p-4">
+
+  <div className="flex items-center justify-between gap-3">
+    <span className="font-medium text-gray-700">
+      Current {vehicleUpgradeDisplayLabel}
+    </span>
+
+    <span className="shrink-0 font-semibold text-gray-900">
+      {selectedVehiclePrice !== null
+        ? formatCurrencyINR(selectedVehiclePrice)
+        : "Price not available"}
+    </span>
+  </div>
+
+  <div className="flex items-center justify-between gap-3 border-t border-purple-100 pt-3">
+    <span className="font-medium text-gray-700">
+      {selectedUpgrade?.price == null &&
+      selectedUpgrade?.estimatedExtra != null
+        ? "Estimated upgradation charge"
+        : "Vehicle upgradation charge"}
+    </span>
+
+    <span className="shrink-0 font-bold text-purple-700">
+      {selectedUpgrade && selectedVehiclePrice !== null
+        ? (() => {
+            const extra = selectedUpgrade.price != null
+              ? selectedUpgrade.price - selectedVehiclePrice
+              : selectedUpgrade.estimatedExtra;
+
+            return extra == null
+              ? "Quote required"
+              : `${extra > 0 ? "+" : extra < 0 ? "-" : ""}${formatCurrencyINR(Math.abs(extra))}`;
+          })()
+        : "—"}
+    </span>
+  </div>
+
+  <div className="flex items-center justify-between gap-3 rounded-lg border border-purple-100 bg-purple-50 px-4 py-3">
+    <div className="min-w-0">
+      <p className="font-bold text-purple-800">
+        Total vehicle charge
+      </p>
+
+      <p className="mt-1 text-sm font-medium text-purple-700">
+        {selectedUpgrade?.name || "Select a vehicle"}
+      </p>
+    </div>
+
+    <span className="shrink-0 text-lg font-bold text-purple-700">
+      {selectedUpgrade && selectedVehiclePrice !== null
+        ? selectedUpgrade.price != null
+          ? formatCurrencyINR(selectedUpgrade.price)
+          : "Quote required"
+        : "—"}
+    </span>
+  </div>
+</div>
+
+          {selectedUpgrade ? (
+  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <span className="inline-flex items-center gap-2 text-sm font-medium text-green-700">
+      <Check className="h-4 w-4" />
+      Vehicle selected
+    </span>
+
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={isConfirmingUpgrade}
+      onClick={() => setSelectedUpgradeTypeId(null)}
+    >
+      Change Vehicle
+    </Button>
+  </div>
+) : (
+  <p className="mb-2 text-sm font-semibold text-gray-900">
+    Upgrade to
+  </p>
+)}
           {upgradePriceLoading && (
   <p className="mb-2 text-sm text-gray-600">
     Loading vehicle upgrade prices...
@@ -573,7 +727,7 @@ style={showSharedVehicleLayout
       be unavailable.
     </p>
 )}
-          {selectedVehiclePrice === null ? (
+         {selectedUpgrade ? null : selectedVehiclePrice === null ? (
             <p className="rounded-lg border border-gray-200 bg-white px-3 py-3 text-sm text-gray-600">
               Select a priced vehicle first to compare upgrade costs.
             </p>
@@ -678,110 +832,6 @@ Number.isFinite(extra) &&
             </div>
           )}
 
-          {selectedUpgrade && selectedVehiclePrice !== null &&
-            (selectedUpgrade.price != null || selectedUpgrade.estimatedExtra != null) && (
-            <div className="mt-3 space-y-2 rounded-lg border border-purple-200 bg-white px-4 py-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-gray-600">Current {vehicleUpgradeDisplayLabel}</span>
-                <span className="font-semibold text-gray-900">{formatCurrencyINR(selectedVehiclePrice)}</span>
-              </div>
-              {selectedUpgrade.price != null ? (
-                <>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-gray-600">New {selectedUpgrade.name}</span>
-                    <span className="font-semibold text-gray-900">{formatCurrencyINR(selectedUpgrade.price)}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 border-t border-purple-100 pt-2 font-bold text-purple-700">
-                    <span>Extra amount (difference)</span>
-                    <span>+{formatCurrencyINR(selectedUpgrade.price - selectedVehiclePrice)}</span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-gray-600">New {selectedUpgrade.name}</span>
-                    <span className="font-medium text-gray-700">Estimated separately</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 border-t border-purple-100 pt-2 font-bold text-purple-700">
-                    <span>Estimated extra amount</span>
-                    <span>+{formatCurrencyINR(selectedUpgrade.estimatedExtra ?? 0)}</span>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-<div className="mt-4 flex justify-end gap-3">
-  <Button
-    type="button"
-    variant="outline"
-    disabled={isConfirmingUpgrade}
-    onClick={() => {
-      setSelectedUpgradeTypeId(null);
-      setShowUpgradeInline(false);
-      setShowAllUpgradeOptions(false);
-    }}
-  >
-    Back
-  </Button>
-
-  <Button
-    type="button"
-    disabled={!canConfirmUpgrade}
-    className="bg-purple-600 text-white hover:bg-purple-700"
-    onClick={async () => {
-      if (
-        !canConfirmUpgrade ||
-        quoteToConfirm?.price == null ||
-        selectedVehiclePrice === null
-      ) {
-        return;
-      }
-
-      setIsConfirmingUpgrade(true);
-
-      try {
-        const vendorId = Number(selectedVendorEligibleId || 0);
-
-        const result = await confirmVehicleUpgrade({
-          planId: Number(itineraryPlanId),
-          currentVehicleTypeId: Number(vehicleTypeId),
-          newVehicleTypeId: quoteToConfirm.vehicleTypeId,
-          expectedCurrentPrice: selectedVehiclePrice,
-          expectedNewPrice: quoteToConfirm.price,
-          ...(Number.isInteger(vendorId) && vendorId > 0
-            ? { selectedVendorEligibleId: vendorId }
-            : {}),
-        });
-
-        if (!result.success) {
-          throw new Error("Vehicle upgrade was not confirmed.");
-        }
-
-        toast.success("Vehicle upgraded successfully.");
-
-        // Reload the authoritative itinerary details and overall cost.
-        window.location.reload();
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Unable to confirm vehicle upgrade.",
-        );
-      } finally {
-        setIsConfirmingUpgrade(false);
-      }
-    }}
-  >
-    {isConfirmingUpgrade ? (
-      <>
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-        Confirming...
-      </>
-    ) : (
-      "Confirm Upgrade"
-    )}
-  </Button>
-</div>
         </section>
       )}
 

@@ -84,6 +84,14 @@ export function ItineraryDetailsTravelSections({
   cost,
   actions,
 }: Props) {
+  const [offlineBookingSlot, setOfflineBookingSlot] = useState<HTMLSpanElement | null>(null);
+  const showBottomOfflineBooking =
+    isTravelExpertUIAccount() &&
+    !hideActions && !hideCurrentLegContent && !isConfirmedPresentation &&
+    shouldShowHotels && hotelDetailsPresent && !hotelList.readOnly &&
+    !hotelList.isExpiredItinerary && !actions.readOnly &&
+    !actions.isConfirmedItinerary && !actions.isExpiredItinerary;
+
   const [liveFinalSellingPrice, setLiveFinalSellingPrice] =
     useState<number | null>(null);
 
@@ -132,7 +140,10 @@ const handleFinalSellingPriceChange = useCallback(
           its totals remain visible elsewhere on the page. */}
       {shouldShowHotels && loadingHotels && !hotelDetailsPresent && <HotelListLoadingState hotelListRef={hotelListRef} summaryStickyHeight={summaryStickyHeight} />}
   {shouldShowHotels && hotelDetailsPresent && (
-  <ItineraryHotelListSection {...hotelList} />
+  <ItineraryHotelListSection
+    {...hotelList}
+    bottomOfflineBookingTriggerContainer={showBottomOfflineBooking ? offlineBookingSlot : null}
+  />
 )}
 
 {shouldShowVehicles && hasVehicles && (
@@ -205,7 +216,10 @@ const handleFinalSellingPriceChange = useCallback(
 )}
 
 {!hideActions && (
-  <ItineraryActionButtons {...actions} />
+  <ItineraryActionButtons
+    {...actions}
+    offlineBookingSlotRef={showBottomOfflineBooking ? setOfflineBookingSlot : undefined}
+  />
 )}
   </>
 )}
