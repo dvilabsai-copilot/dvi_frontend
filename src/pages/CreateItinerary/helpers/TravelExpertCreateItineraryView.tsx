@@ -1973,6 +1973,7 @@ return (
  isAgentLocked={Boolean(isAgentLogin || context.embeddedDraft)}
         isVehicleAgent={Boolean(isVehicleAgentLogin)}
         locations={locations}
+        onLocationCreated={context.onLocationCreated}
         arrivalLocation={arrivalLocation}
         setArrivalLocation={setArrivalLocation}
         departureLocation={departureLocation}

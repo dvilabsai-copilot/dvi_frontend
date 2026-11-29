@@ -50,7 +50,9 @@ type AutoSuggestSelectProps = {
   openOnFocus?: boolean;
   stackingZIndex?: number;
   noResultsMessage?: string;
+  onNoResultsAddLocation?: (search: string) => void;
   prioritizeMainLocation?: boolean;
+  prioritizeTransportLocations?: boolean;
   prioritizeAgentName?: boolean;
   portalDropdown?: boolean;
   dropdownPlacement?: "auto" | "top" | "bottom";
@@ -87,7 +89,9 @@ export const AutoSuggestSelect = forwardRef<
      openOnFocus = true,
 stackingZIndex = 50,
 noResultsMessage = "No results",
+onNoResultsAddLocation,
 prioritizeMainLocation = false,
+prioritizeTransportLocations = false,
 prioritizeAgentName = false,
 portalDropdown = false,
 dropdownPlacement = "auto",
@@ -192,6 +196,20 @@ dropdownPlacement = "auto",
         .map(({ option }) => option);
     }
 
+    // Order EXISTING matching itinerary arrival/departure places only.
+    if (prioritizeTransportLocations) {
+      const rank = (name: string): number => {
+        const label = name.trim().toLowerCase();
+        if (/\b(bus\s*(?:stand|station|terminal|stop|depot|terminus)|cmbt|mofussil)\b/.test(label)) return 2;
+        if (/\b(railway|rail\s*station|train\s*station|railroad|junction|jct|central\s*station|rly)\b/.test(label)) return 1;
+        if (/\b(airport|air\s*terminal|aerodrome)\b/.test(label)) return 0;
+        return 3;
+      };
+      return matches.map((option, index) => ({option,index,rank:rank(option.label)}))
+        .sort((a,b) => a.rank-b.rank || a.index-b.index)
+        .map(({option}) => option);
+    }
+
     const isLocationField = prioritizeMainLocation;
 
     if (!isLocationField) return matches;
@@ -225,7 +243,7 @@ dropdownPlacement = "auto",
         return a.index - b.index;
       })
       .map(({ option }) => option);
-  }, [options, query, prioritizeMainLocation, prioritizeAgentName]);
+  }, [options, query, prioritizeMainLocation, prioritizeAgentName, prioritizeTransportLocations]);
 
   useEffect(() => {
   if (open) {
@@ -583,6 +601,20 @@ useEffect(() => {
           {filteredOptions.length === 0 ? (
   <div className="px-3 py-2 text-xs text-muted-foreground">
     {query.trim() ? noResultsMessage : "No results"}
+    {query.trim() && onNoResultsAddLocation && (
+      <button
+        type="button"
+        className="mt-2 block w-full rounded-md bg-[#7137d1] px-3 py-2 text-center text-xs font-semibold text-white hover:bg-[#6025bc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          const searched = query.trim();
+          closeDropdown();
+          onNoResultsAddLocation(searched);
+        }}
+      >
+        + Add Locations
+      </button>
+    )}
   </div>
 ) : (
               filteredOptions.map((opt, idx) => {

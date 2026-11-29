@@ -2129,6 +2129,7 @@ const {
         <Label className="mb-1 block text-xs font-semibold">Arrival Place <span className="text-red-500" aria-hidden="true">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
           mode="single"
           value={arrivalLocation}
           onChange={(value) => setArrivalLocation(value as string)}
@@ -2181,6 +2182,7 @@ const {
         <Label className="mb-1 block text-xs font-semibold">Departure Place <span className="text-red-500" aria-hidden="true">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
           mode="single"
           value={departureLocation}
           onChange={(value) => setDepartureLocation(value as string)}
@@ -2415,6 +2417,7 @@ className="h-9"
             <Label className="text-sm block mb-1">Arrival <span className="dvi-required-star">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
   mode="single"
   value={arrivalLocation}
   onChange={(val) => setArrivalLocation(val as string)}
@@ -2440,6 +2443,7 @@ className="h-9"
             <Label className="text-sm block mb-1">Departure <span className="dvi-required-star">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
+          prioritizeTransportLocations
   mode="single"
   value={departureLocation}
   onChange={(val) => setDepartureLocation(val as string)}

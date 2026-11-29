@@ -2,7 +2,9 @@
 // FILE: src/pages/hotspots/HotspotForm.tsx
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { isTravelExpertUIAccount } from "@/services/accessControl";
+import type { HotspotAnchor } from "@/pages/itinerary-details/itinerary-details.types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -54,8 +56,24 @@ import { HotspotFormView } from "./HotspotFormView";
 import { TimePickerField } from "./HotspotTimePickerField";
 export default function HotspotForm() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const isEdit = !!id;
+  type FitHereReturnContext = {
+    returnTo: string;
+    planId: number | null;
+    routeId: number | null;
+    locationId: number | null;
+    locationName: string;
+    searchQuery: string;
+    anchor?: HotspotAnchor | null;
+  };
+  const candidate = (location.state as { dviFitHereReturn?: FitHereReturnContext } | null)?.dviFitHereReturn;
+  const fitHereReturn = !isEdit && isTravelExpertUIAccount() &&
+    candidate && typeof candidate.returnTo === "string" &&
+    /^\/itinerary-details\/[^/?#]+(?:\?.*)?$/.test(candidate.returnTo) &&
+    Number(candidate.planId) > 0 && Number(candidate.routeId) > 0
+      ? candidate : null;
 
   const [form, setForm] = useState<Partial<HotspotFormData>>({
     name: "",
@@ -84,6 +102,12 @@ export default function HotspotForm() {
       {} as Record<string, OpeningDay>
     ),
   });
+
+  useEffect(() => {
+    if (!fitHereReturn) return;
+    const searched = String(fitHereReturn.searchQuery ?? "").trim();
+    if (searched) setForm((previous) => ({ ...previous, name: searched }));
+  }, [location.key, isEdit]);
 
   const [options, setOptions] = useState<{
     types: string[];
@@ -336,14 +360,28 @@ useEffect(() => {
       }
 
       toast.success("Hotspot saved successfully");
-      navigate("/hotspots", {
-        state: {
-          prefillSearch: String(form.name || "").trim(),
-          createdId: hotspotIdForUpload,
-        },
-      });
-    } catch {
-      toast.error("Failed to save hotspot");
+      if (fitHereReturn) {
+        navigate(fitHereReturn.returnTo, {
+          state: {
+            dviFitHereRestore: {
+              ...fitHereReturn,
+              hotspotName: String(form.name || "").trim(),
+              createdId: hotspotIdForUpload,
+            },
+          },
+        });
+      } else {
+        navigate("/hotspots", {
+          state: {
+            prefillSearch: String(form.name || "").trim(),
+            createdId: hotspotIdForUpload,
+          },
+        });
+      }
+    } catch (error) {
+      toast.error(isTravelExpertUIAccount() && error instanceof Error
+        ? error.message
+        : "Failed to save hotspot");
     } finally {
       setLoading(false);
     }
@@ -521,8 +559,20 @@ function handleDeleteSpecialDate(id: number) {
 
 
   const hotspotFormViewContext = {
+    navigate: fitHereReturn
+      ? ((to: string, options?: { replace?: boolean; state?: unknown }) => {
+          if (to === "/hotspots") {
+            navigate(fitHereReturn.returnTo, {
+              replace: true,
+              state: { dviFitHereRestore: fitHereReturn },
+            });
+            return;
+          }
+          navigate(to, options);
+        })
+      : navigate,
     timingSaving, saveOpeningHoursOnly,
-    navigate, isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput,
+    isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput,
     locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput,
     setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef,
     onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered,

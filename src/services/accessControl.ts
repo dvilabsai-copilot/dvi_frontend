@@ -687,6 +687,10 @@ if (role === USER_ROLES.VENDOR) {
   );
 }
 
+if (isTravelExpertUIAccount(user) && cleanPath === "/hotspots/new") {
+  return true;
+}
+
 if (role !== USER_ROLES.STAFF) {
   return true;
 }

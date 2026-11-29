@@ -206,6 +206,13 @@ export function useItineraryAddHotspotDialogProps({
       setActiveHotspotCityTab,
       loadingHotspots,
       hotspotSearchQuery,
+      returnContext: {
+        planId: addHotspotModal.planId,
+        routeId: addHotspotModal.routeId,
+        locationId: addHotspotModal.locationId,
+        locationName: addHotspotModal.locationName,
+        anchor: selectedHotspotAnchor,
+      },
       visibleHotspotsForActiveTab,
       selectedFitHotspot,
       excludedHotspotIds,
