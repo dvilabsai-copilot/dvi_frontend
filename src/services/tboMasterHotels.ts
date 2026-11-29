@@ -125,8 +125,24 @@ export async function setTboMasterPriority(code: string, isPriority: boolean) {
 
 export type TboPricePreviewRequest = { checkIn: string; checkOut: string; rooms: number; adults: number; children: number; childAges: number[]; mealPlanCode?: string };
 
+export type TboPricePreviewResult = {
+  status: "AVAILABLE" | "NO_AVAILABILITY" | "ERROR";
+  hotelCode: string;
+  message?: string;
+  options?: Array<{
+    roomType?: string | null;
+    mealPlan?: string | null;
+    price?: number | null;
+    totalStayPrice?: number | null;
+  }>;
+  providerExchanges?: Array<{
+    request: Record<string, unknown>;
+    response: { httpStatus: number; body: unknown } | null;
+  }>;
+};
+
 export async function previewTboMasterPrice(code: string, payload: TboPricePreviewRequest) {
-  return api(`/hotels/tbo-master/${encodeURIComponent(code)}/price-preview`, { method: "POST", body: payload }) as Promise<any>;
+  return api(`/hotels/tbo-master/${encodeURIComponent(code)}/price-preview`, { method: "POST", body: payload }) as Promise<TboPricePreviewResult>;
 }
 
 export async function uploadTboMasterGallery(code: string, files: File[]) {
