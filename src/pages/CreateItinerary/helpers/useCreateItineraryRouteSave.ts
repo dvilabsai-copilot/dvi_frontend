@@ -13,6 +13,7 @@ import {
   invalidateDetailsDeduped,
 } from "@/pages/itinerary-details/utils/details-dedupe";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
+import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -1533,10 +1534,7 @@ if (addRouteAfterSaveRef) {
         return;
       }
     }
-    const errorMessage =
-      err instanceof Error && err.message.trim()
-        ? err.message
-        : "There was an error while saving the itinerary.";
+    const errorMessage = getItinerarySaveErrorMessage(err);
     setSaveErrorMessage(errorMessage);
 
     if (errorMessage.includes(VEHICLE_PRICING_UNAVAILABLE_MESSAGE)) {

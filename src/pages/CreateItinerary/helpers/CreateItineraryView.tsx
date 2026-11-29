@@ -23,6 +23,7 @@ import {
   safeDateFromISO,
   safeTimeFromISO,
 } from "./createItinerary.utils";
+import { UNCONFIRMED_ITINERARY_SAVE } from "./itinerarySaveError";
 import { splitViaString } from "./itineraryUtils";
 import { SmartBookingPackages } from "./SmartBookingPackages";
 
@@ -1053,6 +1054,7 @@ const renderPreviousDay = (day: any) => (
     </div>
   </div>
 );
+  const isUnconfirmedSave = saveErrorMessage === UNCONFIRMED_ITINERARY_SAVE;
   const allowedVehicleMatch = saveErrorMessage?.match(/Allowed vehicle types:\s*([\s\S]*)$/i);
   const allowedVehicleTypes = allowedVehicleMatch?.[1]
     ?.replace(/\.$/, '')
@@ -1854,14 +1856,14 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
           <DialogHeader>
             <DialogTitle className={`flex items-center gap-2 ${isRoomOccupancyError ? "text-amber-800" : "text-red-700"}`}>
               <span className={`flex h-8 w-8 items-center justify-center rounded-full text-lg ${isRoomOccupancyError ? "bg-amber-100" : "bg-red-100"}`}>!</span>
-              {isRoomOccupancyError
+              {isUnconfirmedSave ? "Save status unknown" : isRoomOccupancyError
                 ? "Room occupancy not allowed"
                 : isVehicleRestrictionError
                   ? "Vehicle route restriction"
                   : "Unable to save itinerary"}
             </DialogTitle>
           <DialogDescription>
-            {isRoomOccupancyError
+            {isUnconfirmedSave ? "The server connection was interrupted during the save." : isRoomOccupancyError
               ? "The itinerary was not saved because one room exceeds the allowed bed or occupancy rules."
               : isVehicleRestrictionError
                 ? "The selected vehicle or route cannot be saved with the current transport rules."
