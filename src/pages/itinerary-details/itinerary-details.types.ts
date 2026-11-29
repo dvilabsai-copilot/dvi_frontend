@@ -232,9 +232,29 @@ export type GuideAvailabilityResponse = {
 
 // --------- HOTELS (matches backend DTO) ---------
 
+export type TboBatchMealPlanQuote = {
+  mealPlan: string;
+  amount: number;
+  currency: string;
+  dviMealSupplement: number;
+};
+
 export type ItineraryHotelRow = {
   groupType: number;
   itineraryRouteId: number;
+  houseboatOnly?: boolean;
+  routeId?: number;
+  itineraryRouteDate?: string;
+  roomId?: string | number;
+  rateId?: string | number;
+  isDisplayOnlyFallback?: boolean;
+  hotelStayAvailableDates?: string[];
+  hotelStayUnavailableDates?: string[];
+  hotelStayCompleteStayBookable?: boolean;
+  hotelStayCompleteStayRouteIds?: number[];
+  hotelStayAvailabilityMessage?: string | null;
+  hotelStayAvailabilityStatus?: ItineraryHotelRow['availabilityStatus'];
+  hotelStayIsSelectable?: boolean;
   routeIds?: number[];
   stayKey?: string;
   day: string;
@@ -246,6 +266,9 @@ export type ItineraryHotelRow = {
   providerHotelCode?: string | null;
   hotelName: string;
   hotelCode?: string;
+  tboRoomBatches?: unknown;
+  batchSupplierQuote?: { amount: number; currency: string } | null;
+  batchMealPlanQuotes?: TboBatchMealPlanQuote[];
   category: number | string;
   roomType: string;
   roomTypeBreakdown?: Array<{
@@ -268,6 +291,7 @@ export type ItineraryHotelRow = {
     totalMealPlanCost?: number;
   };
   totalHotelCost: number;
+  totalPrice?: number;
   totalHotelTaxAmount: number;
   baseHotelCost?: number;
   hotelMarginPercentage?: number;
@@ -341,6 +365,7 @@ export type ItineraryHotelRow = {
    hotelDistance?: string | null;
   hotelAddress?: string | null;
   cancellationPolicy?: string[];
+  cancellationPoliciesText?: string;
   bookingMode?: 'LIVE_API' | 'MANUAL_APPROVAL';
   priceSource?: 'LIVE_API' | 'DATABASE' | 'LEGACY_UNKNOWN';
   priceLabel?: string;
@@ -360,7 +385,7 @@ export type ItineraryHotelRow = {
   manualConfirmationStatus?: 'NOT_STARTED' | 'PENDING_CONFIRMATION' | 'CONFIRMED' | 'FAILED' | 'CANCELLED';
   isBookable?: boolean;
   externalStay?: boolean;
-  availabilityStatus?: 'AVAILABLE' | 'LIVE_AVAILABLE' | 'OFFLINE_APPROVAL_REQUIRED' | 'NO_SUPPLIER_AVAILABILITY' | 'NO_AVAILABILITY' | 'NOT_BOOKABLE' | 'UNAVAILABLE' | 'RESTRICTED' | 'STALE' | 'UNKNOWN';
+  availabilityStatus?: 'AVAILABLE' | 'LIVE_AVAILABLE' | 'BATCH_SEARCH_MATCH' | 'OFFLINE_APPROVAL_REQUIRED' | 'NO_SUPPLIER_AVAILABILITY' | 'NO_AVAILABILITY' | 'NOT_BOOKABLE' | 'UNAVAILABLE' | 'RESTRICTED' | 'STALE' | 'UNKNOWN';
   availabilityState?: 'AVAILABLE' | 'UNAVAILABLE' | 'RESTRICTED' | 'STALE' | 'UNKNOWN' | 'OFFLINE_APPROVAL_REQUIRED';
   availabilityMessage?: string | null;
   availableDates?: string[];
@@ -461,7 +486,16 @@ export type ItineraryHotelSelectionRouteState = {
   routeId: number;
   routeDate: string;
   selectionStatus: HotelSelectionViewStatus;
-  selected: ItineraryHotelSelectedView | null;
+  selected: (ItineraryHotelSelectedView & {
+    authoritativeParentRouteId?: number;
+    authoritativeRouteIds?: number[];
+    authoritativeCheckInDate?: string;
+    authoritativeCheckOutDate?: string;
+    roomRate?: number;
+    noOfRooms?: number;
+    roomCount?: number;
+    totalRooms?: number;
+  }) | null;
 };
 
 export type ItineraryHotelSelectionGroupState = {
@@ -473,8 +507,11 @@ export type ItineraryHotelSelectionGroupState = {
 };
 
 export type HotelAvailabilityMeta = {
+  houseboatPreferences?: Record<number, boolean>;
+  inventorySearchRunId?: string;
   /** Complete route/day inventory shared by every recommendation pane. */
   sharedHotelInventory?: ItineraryHotelRow[];
+  authoritativeRecommendationRows?: ItineraryHotelRow[];
   vsrHotelCardLimit?: number;
   hasSupplierHotels: boolean;
   supplierHotelCount: number;
@@ -533,8 +570,17 @@ export type ItineraryHotelIndexEntry = {
   date?: string;
 };
 
+export type HotelRoomBatchPrice = {
+  batchIndex: number;
+  roomCount: number;
+  roomType: string;
+  amount: number;
+  currency: string;
+};
+
 export type HotelAvailabilityChange = {
   changeType: string;
+  bookingTermChanges?: Array<{ label: string; previous: string; current: string }>;
   selectionId?: number;
   requiresAcceptance?: boolean;
   routeId: number;
@@ -543,7 +589,10 @@ export type HotelAvailabilityChange = {
   destination?: string | null;
   groupType: number;
   previous?: Record<string, unknown> | null;
-  current?: Record<string, unknown> | null;
+  current?: (Record<string, unknown> & {
+    roomBatchPrices?: HotelRoomBatchPrice[];
+    roomBatchPriceNights?: number;
+  }) | null;
   previousPrice?: number | null;
   currentPrice?: number | null;
   priceDelta?: number | null;
@@ -673,6 +722,7 @@ export type CostBreakdown = {
   selectedHotelRateTotal?: number | null;
   hotelRateBreakdown?: Array<{
     routeId: number;
+    currency?: string;
     date?: string | null;
     provider: string;
     hotelCode: string;
@@ -719,6 +769,8 @@ export type CostBreakdown = {
   hotelMealPlanAllocatedCost?: number | null;
   tboMapFallbackDinnerRate?: number | null;
   tboMapFallbackDinnerCost?: number | null;
+  tboMapFallbackBreakfastRate?: number | null;
+  tboMapFallbackBreakfastCost?: number | null;
   tboMapFallbackDinnerComponentCost?: number | null;
   tboMapFallbackTargetMealPlan?: string | null;
   tboMapFallbackLunchRate?: number | null;
@@ -768,7 +820,35 @@ export type VehicleSelection = {
   assignedVendorEligibleIds: number[];
   selectionSource: VehicleSelectionSource;
 };
+export type VehiclePricingStateStatus = "READY" | "FAILED" | "NOT_REQUIRED" | "RECOVERY_REQUIRED";
+
+export type VehiclePricingState = {
+  status: VehiclePricingStateStatus;
+  requestedVehicleTypeCount: number;
+  usableVehicleDetailCount: number;
+  selectedVehicleTypeCount: number;
+  requiredSelectionCount: number;
+  failureReason?: string;
+};
+
 export type ItineraryDetailsResponse = {
+  selectedHotelGroupType?: number | null;
+  quoteRevision?: {
+    historical: boolean;
+    entries: Array<{
+      quoteId: string;
+      number: number;
+      reasons: string[];
+      changedAt: string;
+      changedBy: string | null;
+      overallCost: string | null;
+      current: boolean;
+    }>;
+  };
+  status?: string;
+  agentSellingProfit?: number;
+  mealPlan?: string | null;
+  vehiclePricingState?: VehiclePricingState | null;
   // planId for routing back to create-itinerary
   planId?: number;
 

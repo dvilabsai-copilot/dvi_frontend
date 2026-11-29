@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { TimePickerPopover } from "@/components/itinerary/TimePickerPopover";
 import { formatHeaderDate } from "../utils/timeline.utils";
 import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay";
+import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
 export interface ItineraryDayHeaderProps { context: Record<string, any>; }
 
 const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
@@ -16,6 +17,7 @@ const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
   const {
     day,
     itinerary,
+    dayDisplayOffset = 0,
     summaryStickyHeight,
     routeNeedsRebuild,
     dayHasManualOverride,
@@ -69,9 +71,9 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
       <div className="order-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-[#242133] lg:col-start-1 lg:row-start-1">
         <div className="flex items-center gap-3">
           <Calendar className="h-6 w-6 shrink-0 text-[#d546ab]" />
-          <h3 className="whitespace-nowrap text-base font-bold">
-            DAY {day.dayNumber}
-          </h3>
+         <h3 className="whitespace-nowrap text-base font-bold">
+  DAY {Number(day.dayNumber) + Number(dayDisplayOffset)}
+</h3>
         </div>
 
         <span className="hidden h-8 w-px bg-[#e1dfe6] sm:block" aria-hidden="true" />
@@ -102,7 +104,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
       </div>
 
       <div className="contents">
-        <div className="order-4 flex h-8 w-fit items-center gap-3 rounded-full border border-[#e5d9f2] bg-white px-4 shadow-sm lg:col-start-3 lg:row-start-2 lg:justify-self-center">
+        <div className="order-4 flex min-h-8 w-fit flex-wrap items-center gap-3 rounded-full border border-[#e5d9f2] bg-white px-4 shadow-sm lg:col-start-3 lg:row-start-2 lg:justify-self-center">
           <Clock className="h-5 w-5 shrink-0 text-[#d546ab]" />
           <Popover>
             <PopoverTrigger asChild>
@@ -162,6 +164,15 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
               />
             </PopoverContent>
                 </Popover>
+
+          <FinalDepartureTimeControl
+            day={day}
+            planId={itinerary.planId || 0}
+            isFinalDay={day.dayNumber === lastDayNumber}
+            readOnly={readOnly}
+            disabled={isRebuilding}
+            onSave={handleUpdateRouteTimesDirect}
+          />
 
           {hotelCheckinDisplay && (
             <span

@@ -34,8 +34,9 @@ import {
   downloadTableExcel,
 } from "@/utils/tableExcel";
 
-import { ItineraryService } from "@/services/itinerary";
+import { ItineraryService, type LatestItineraryListRow } from "@/services/itinerary";
 import { getToken } from "@/lib/api";
+
 import { USER_ROLES } from "@/constants/systemRoles";
 
 // ------------------------------------------------------------------
@@ -394,7 +395,7 @@ const displayQuoteId =
       setDownloadInProgressId(planId);
 
       await ItineraryService.downloadAuthenticatedFile(
-        `itineraries/export/${planId}`,
+        `itineraries/export/${planId}${role === 1 || isTravelExpert || isAccounts ? "?layout=option2" : ""}`,
         `ITINERARY-${
           itinerary?.quoteId || planId
         }.xlsx`,
@@ -419,7 +420,7 @@ const displayQuoteId =
       setTableExporting(true);
 
       const exportRows =
-  await collectPagedRows(
+  await collectPagedRows<LatestItineraryListRow>(
     async (
       page: number,
       exportPageSize: number,

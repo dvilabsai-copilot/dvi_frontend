@@ -251,9 +251,9 @@ export const VehicleBlock = ({
                   onUnavailableOpen={() =>
                     toast({
                       variant: "destructive",
-                      title: "Please fill Route Details first",
+                      title: "No vehicles available",
                       description:
-                        "Vehicle types will be available once you add at least one day in Route Details.",
+                        "Check the route dates and the vendor rates for those dates.",
                     })
                   }
                 />
@@ -303,7 +303,7 @@ export const VehicleBlock = ({
             if (!hasVehicleTypes) {
               toast({
                 variant: "destructive",
-                title: "Please fill Route Details first",
+                title: "No vehicles available",
                 description:
                   "You can add vehicles only after filling the Route Details section.",
               });

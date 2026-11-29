@@ -4,6 +4,7 @@ import type {
   LocationOption,
   MealPlanOption,
   SimpleOption,
+  VehicleEligibilityRoute,
 } from "@/services/itineraryDropdownsMock";
 import type { RoomRow as TravellerRoomRow } from "./useRoomsAndTravellers";
 
@@ -143,6 +144,7 @@ export function buildVehicleRouteLocationPayload({
 }) {
   const safeRows = Array.isArray(rows) ? rows : [];
   const pairs: Array<{ source: string; next: string }> = [];
+  const routes: VehicleEligibilityRoute[] = [];
   const seen = new Set<string>();
 
   const pushPair = (sourceValue: string, nextValue: string) => {
@@ -173,6 +175,7 @@ export function buildVehicleRouteLocationPayload({
     return {
       sourceLocation: pairs.map((pair) => pair.source),
       nextVisitingLocation: pairs.map((pair) => pair.next),
+      routes,
     };
   }
 
@@ -191,11 +194,24 @@ export function buildVehicleRouteLocationPayload({
     }
 
     pushPair(source, next);
+    const dateParts = String(row?.date || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (!dateParts || !source || !next) return;
+    routes.push({
+      date: `${dateParts[3]}-${dateParts[2]}-${dateParts[1]}`,
+      source,
+      destination: next,
+      via: Array.isArray(row.via_routes)
+        ? row.via_routes
+            .map((via: { itinerary_via_location_name?: string }) => String(via.itinerary_via_location_name || "").trim())
+            .filter(Boolean)
+        : [],
+    });
   });
 
   return {
     sourceLocation: pairs.map((pair) => pair.source),
     nextVisitingLocation: pairs.map((pair) => pair.next),
+    routes,
   };
 }
 

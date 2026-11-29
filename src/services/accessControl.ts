@@ -624,6 +624,7 @@ export function canCurrentUserAccessRoute(
       isPath(cleanPath, "/latest-itinerary") ||
       isPath(cleanPath, "/confirmed-itinerary") ||
       isPath(cleanPath, "/itinerary-details") ||
+      isPath(cleanPath, "/pdf-preview/travel-voucher") ||
       isPath(cleanPath, "/staff") ||
       isPath(cleanPath, "/wallet") ||
       isPath(cleanPath, "/wallet-history") ||
@@ -638,6 +639,9 @@ const cleanPath =
     .split("?")[0]
     .replace(/\/+$/, "") || "/";
 
+if (isPath(cleanPath, "/settings/advertisements")) {
+  return role === USER_ROLES.ADMIN;
+}
 if (isPath(cleanPath, "/transport-allocation")) {
   return role === USER_ROLES.ADMIN;
 }

@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // FILE: src/pages/itineraries/HotelList.tsx
@@ -5,9 +6,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useParams } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { HotelAvailabilityReviewDialog, HotelRoomBatchPrices } from "./hotel-list/HotelAvailabilityReviewDialog";
 import styles from "./HotelList.module.css";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -17,7 +20,7 @@ import {
 import { AlertTriangle, Loader2, ArrowDown, ArrowUp, Edit } from "lucide-react";
 import { toast } from "sonner";
 import { ItineraryService } from "@/services/itinerary";
-import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { HotelRoomSelectionModal } from "@/components/hotels/HotelRoomSelectionModal";
 import type { StayExtensionPreviewResponse } from "@/services/itinerary";
@@ -33,15 +36,25 @@ import { useHotelSelectionState } from "./hotel-list/useHotelSelectionState";
 import { useHotelGroupTotals } from "./hotel-list/useHotelGroupTotals";
 import { useHotelListRows } from "./hotel-list/useHotelListRows";
 import { HotelListTable } from "./hotel-list/HotelListTable";
+import { canChooseTboStay, getTboStayBlocks } from "./hotel-list/tboMultiDestinationStay.util";
+import {
+  getDuplicateTboRecommendationGroups,
+  getSavedTboRecommendations,
+  getTboRecommendationCandidates,
+  type TboRecommendationCandidate,
+} from "./hotel-list/tboRecommendationCandidates.util";
+import { OfflineHotelBookingDialog } from "./hotel-list/OfflineHotelBookingDialog";
 import {
   publishClipboardHotelListRows,
 } from "./itinerary-details/utils/clipboardHotelListSnapshot";
 import { useHotelListActions } from "./hotel-list/useHotelListActions";
-import { HotelListDialogs } from "./hotel-list/HotelListDialogs";
+import { HotelListDialogs, type BatchHotelFareReview } from "./hotel-list/HotelListDialogs";
 import { HotelierContactDialog } from "./itinerary-details/components/HotelierContactDialog";
 import { MealPlanCell } from "./hotel-list/MealPlanCell";
 import { createHotelRatesVisibilityStore, type HotelRatesVisibilityStore } from "./hotel-list/hotelRatesVisibility";
 import { findActiveHotelHoldRequestForSelection } from "./itinerary-details/utils/hotelChangeHold.utils";
+import { getHotelDetailsId } from "./itinerary-details/utils/hotelHoldEligibility.utils";
+import { getSavedTboMultiBatchStay } from "./itinerary-details/utils/tboMultiBatchBookingSelection.utils";
 import {
   formatCurrency,
   formatDisplayDate,
@@ -53,6 +66,7 @@ import {
   getHotelDisplayAmount,
   getHotelDisplayAmountPerRoom,
   getHotelBaseAmountPerRoom,
+  getSelectedHotelRoutePayable,
   getHotelOptionKey,
   getHotelPaneKey,
   findHotelRowForChangeRequest,
@@ -94,6 +108,10 @@ const MountedHotelListTable = React.memo(
       before.selectedByGroup === after.selectedByGroup &&
       before.userSelectedByGroup === after.userSelectedByGroup &&
       before.hotelSelectionState === after.hotelSelectionState &&
+      before.tboBatchStays === after.tboBatchStays &&
+      before.readOnly === after.readOnly &&
+      before.mealPlanCode === after.mealPlanCode &&
+      before.isDraftTboGroup === after.isDraftTboGroup &&
       before.hotelIndex === after.hotelIndex &&
       (before.hotelIndex?.length || 0) === (after.hotelIndex?.length || 0) &&
       before.sharedHotelInventory === after.sharedHotelInventory &&
@@ -151,12 +169,23 @@ const addOneCalendarDay = (value: string): string => {
 type HotelRecommendationTabsProps = {
   hotelTabs: any[];
   mountedGroupTypes: number[];
+  activeGroupType: number;
+  isPending: boolean;
+  setIsPending: (pending: boolean) => void;
   groupTotalsByType: Record<number, number>;
   tableContextsByGroup: Record<number, Record<string, any>>;
   styles: Record<string, string>;
   formatCurrency: (value: unknown) => string;
   onTotalChange?: (totalAmount: number) => void;
-  onGroupChange?: (groupType: number) => void;
+  onGroupChange: (groupType: number, tabTotal: number) => Promise<number | null>;
+  previewRecommendations: TboRecommendationCandidate[];
+  duplicateSavedGroups: number[];
+  recommendationIdentityWarning: string | null;
+  onChoosePreview: (offer: TboRecommendationCandidate) => Promise<void>;
+  draftGroupTypes: number[];
+  stayDestinations: string[];
+  activeDraftGroup: number | null;
+  onDraftGroupChange: (group: number | null) => void;
 };
 
 const HotelRatesToggle = React.memo(({
@@ -194,34 +223,66 @@ const HotelRatesToggle = React.memo(({
 const HotelRecommendationTabs = React.memo<HotelRecommendationTabsProps>(({
   hotelTabs,
   mountedGroupTypes,
+  activeGroupType,
+  isPending,
+  setIsPending,
   groupTotalsByType,
   tableContextsByGroup,
   styles,
   formatCurrency,
   onTotalChange,
   onGroupChange,
+  previewRecommendations,
+  duplicateSavedGroups,
+  recommendationIdentityWarning,
+  onChoosePreview,
+  draftGroupTypes,
+  stayDestinations,
+  activeDraftGroup,
+  onDraftGroupChange,
 }) => {
-  const initialGroupType = toNumber(hotelTabs[0]?.groupType, mountedGroupTypes[0] || 1);
-  const [activeGroupType, setActiveGroupType] = useState(initialGroupType);
-  const [isPending, startTransition] = React.useTransition();
+  // Pending state is owned by HotelList and supplied as props, so both
+  // recommendation switching and offline-booking actions share one lock.
+  const [activePreviewGroup, setActivePreviewGroup] = useState<number | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const saving = useRef(false);
+  const allTabs = [
+    ...hotelTabs.map((tab, index) => ({
+      groupType: toNumber(tab.groupType, index + 1),
+      tab,
+      offer: null as TboRecommendationCandidate | null,
+      replacement: previewRecommendations.find((offer) =>
+        offer.groupType === Number(tab.groupType) && Boolean(offer.replacesHotelCode)) || null,
+      draft: false,
+    })),
+    ...previewRecommendations
+      .filter((offer) => !hotelTabs.some((tab) => Number(tab.groupType) === offer.groupType))
+      .map((offer) => ({ groupType: offer.groupType, tab: null, offer, replacement: null, draft: false })),
+    ...draftGroupTypes
+      .filter((groupType) => !hotelTabs.some((tab) => Number(tab.groupType) === groupType))
+      .map((groupType) => ({
+        groupType, tab: null, offer: null, replacement: null, draft: true,
+      })),
+  ].sort((a, b) => a.groupType - b.groupType);
+  const currentPreview = allTabs.find((item) => item.groupType === activePreviewGroup)?.offer || null;
+  const currentReplacement = !currentPreview && activePreviewGroup === null
+    ? allTabs.find((item) => item.groupType === activeGroupType)?.replacement || null
+    : null;
 
-  const handleGroupChange = (groupType: number, tabTotal: number) => {
-    if (groupType === activeGroupType || isPending) return;
-
-    startTransition(() => {
-      setActiveGroupType(groupType);
-      onGroupChange?.(groupType);
-      // The page-level financial summary must follow the selected
-      // recommendation package without triggering an API request.
-      onTotalChange?.(tabTotal);
-    });
-  };
-
-  useEffect(() => {
-    if (!mountedGroupTypes.includes(activeGroupType)) {
-      setActiveGroupType(initialGroupType);
+  const handleGroupChange = async (groupType: number, tabTotal: number) => {
+    if (saving.current) return;
+    setActivePreviewGroup(null);
+    if (groupType === activeGroupType) return;
+    saving.current = true;
+    setIsPending(true);
+    try {
+      const savedTotal = await onGroupChange(groupType, tabTotal);
+      if (savedTotal !== null) onTotalChange?.(savedTotal);
+    } finally {
+      saving.current = false;
+      setIsPending(false);
     }
-  }, [activeGroupType, initialGroupType, mountedGroupTypes]);
+  };
 
   return (
     <div className="relative" aria-busy={isPending}>
@@ -233,7 +294,7 @@ const HotelRecommendationTabs = React.memo<HotelRecommendationTabsProps>(({
         >
           <div className="flex items-center gap-2 rounded-md bg-white px-4 py-3 text-sm font-medium text-[#4a4260] shadow-md">
             <Loader2 className="h-4 w-4 animate-spin text-[#7c3aed]" aria-hidden="true" />
-            Loading hotel package...
+            Saving hotel package…
           </div>
         </div>
       )}
@@ -242,25 +303,32 @@ const HotelRecommendationTabs = React.memo<HotelRecommendationTabsProps>(({
         role="tablist"
         aria-label="Hotel recommendation packages"
       >
-        {hotelTabs.map((tab, index) => {
-          const tabGroupType = toNumber(tab.groupType, index + 1);
-          const tabTotal = groupTotalsByType[tabGroupType] || 0;
-          const recommendationLabel = index < 4
-            ? `Recommended #${index + 1}`
-            : String(tab.label || "Recommended");
-      const tabAmountLabel =
-  tabTotal > 0
-    ? formatCurrency(tabTotal)
-    : "Unavailable";
-
-const isActive = tabGroupType === activeGroupType;
-
+        {allTabs.map(({ groupType: tabGroupType, tab, offer, draft }) => {
+          const tabTotal = offer ? offer.supplierFare : groupTotalsByType[tabGroupType] || 0;
+          const recommendationLabel = `Recommended #${tabGroupType}`;
+          const tabAmountLabel = draft ? "Select hotels for both stays"
+            : offer ? `${formatCurrency(offer.supplierFare)} supplier estimate`
+            : tabTotal > 0 ? formatCurrency(tabTotal) : "Unavailable";
+          const isActive = draft ? activeDraftGroup === tabGroupType
+            : activeDraftGroup === null && (offer
+              ? activePreviewGroup === tabGroupType
+              : activePreviewGroup === null && tabGroupType === activeGroupType);
           return (
             <button
               key={tabGroupType}
-              data-testid={`hotel-recommendation-${index + 1}`}
+              data-testid={`hotel-recommendation-${tabGroupType}`}
               data-group-type={String(tabGroupType)}
-              onClick={() => handleGroupChange(tabGroupType, tabTotal)}
+              onClick={() => {
+                setPreviewError(null);
+                if (draft) {
+                  setActivePreviewGroup(null);
+                  onDraftGroupChange(tabGroupType);
+                } else {
+                  onDraftGroupChange(null);
+                  if (offer) setActivePreviewGroup(tabGroupType);
+                  else void handleGroupChange(tabGroupType, tabTotal);
+                }
+              }}
               disabled={isPending}
               className={`${styles["nav-link"]} ${isActive ? styles["active"] : ""} disabled:opacity-50 disabled:cursor-not-allowed`}
               role="tab"
@@ -270,22 +338,90 @@ const isActive = tabGroupType === activeGroupType;
               <span className="flex min-w-[150px] flex-col items-start gap-0.5">
                 <span className="font-semibold">{recommendationLabel}</span>
                 <span data-testid="hotel-recommendation-total" className="text-xs">{tabAmountLabel}</span>
-                {tab.targetAmount != null && (
-                  <span className="text-[10px] opacity-75">
-                    Target {formatCurrency(tab.targetAmount)}
-                  </span>
-                )}
+                {draft ? (
+                  <span className="text-[10px] opacity-75">Draft · No price or booking yet</span>
+                ) : offer ? (
+                  <span className="text-[10px] opacity-75">Available search alternative · Not selected</span>
+                ) : duplicateSavedGroups.includes(tabGroupType) ? (
+                  <span className="text-[10px] text-amber-800">Repeated saved hotel · needs replacement</span>
+                ) : tab?.targetAmount != null ? (
+                  <span className="text-[10px] opacity-75">Target {formatCurrency(tab.targetAmount)}</span>
+                ) : null}
               </span>
             </button>
           );
         })}
       </div>
+      {recommendationIdentityWarning && (
+        <p role="alert" className="mt-2 text-xs text-amber-800">{recommendationIdentityWarning}</p>
+      )}
+      {hotelTabs.length < 4 && previewRecommendations.length === 0 && draftGroupTypes.length === 0 && !recommendationIdentityWarning && (
+        <p className="mt-2 text-xs text-amber-700">Only saved recommendations are shown. No additional complete same-hotel supplier search offers were found in the retained availability snapshot. Do not create empty recommendation tabs; recheck availability if you need alternatives.</p>
+      )}
+      {duplicateSavedGroups.length > 0 && (
+        <p className="mt-2 text-xs text-amber-800">Recommended {duplicateSavedGroups.map((group) => `#${group}`).join(" and ")} currently repeat an already-selected hotel. The displayed saved totals are not independent hotel alternatives until those groups are replaced.</p>
+      )}
 
-      {mountedGroupTypes.map((groupType) => (
+      {activeDraftGroup !== null && (
+        <p role="status" className="mt-3 rounded-md border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900">
+          Recommended #{activeDraftGroup} is not saved yet. Choose one verified supplier hotel
+          for every destination stay ({stayDestinations.join(" → ")}) from the Hotel List.
+          Each hotel must cover all requested rooms for its entire stay. The package total
+          appears only after all stays are saved and priced by the backend.
+        </p>
+      )}
+      {currentReplacement && (
+        <section className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4" aria-label={`Replace repeated Recommended #${currentReplacement.groupType}`}>
+          <p className="font-semibold text-amber-950">Recommended #{currentReplacement.groupType} repeats another saved hotel.</p>
+          <p className="mt-1 text-sm text-amber-900">Distinct available option: {currentReplacement.hotelName} — {currentReplacement.roomType} · {currentReplacement.mealPlan.toUpperCase() === "EP" ? "EP / Room only (no breakfast)" : currentReplacement.mealPlan}</p>
+          <p className="mt-1 text-sm text-amber-900">{formatCurrency(currentReplacement.supplierFare)} supplier search estimate for the entire stay. This is not the final selling price.</p>
+          <p className="mt-1 text-xs text-amber-900">Nothing changes unless you explicitly replace this saved group. The server will revalidate both 6+2 supplier batches and recalculate the actual quotation.</p>
+          <button
+            type="button"
+            className="mt-3 rounded-md border border-amber-600 px-3 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50"
+            disabled={isPending}
+            onClick={async () => {
+              setIsPending(true);
+              setPreviewError(null);
+              try { await onChoosePreview(currentReplacement); }
+              catch (error) { setPreviewError(error instanceof Error ? error.message : "Could not replace this recommendation."); }
+              finally { setIsPending(false); }
+            }}
+          >
+            Replace Recommended #{currentReplacement.groupType} with {currentReplacement.hotelName}
+          </button>
+          {previewError && <p role="alert" className="mt-2 text-sm text-red-700">{previewError}</p>}
+        </section>
+      )}
+
+      {currentPreview && (
+        <section className="mt-3 rounded-lg border border-violet-200 bg-white p-4" aria-label={`Recommended #${currentPreview.groupType} hotel preview`}>
+          <p className="font-semibold text-slate-900">{currentPreview.hotelName}</p>
+          <p className="mt-1 text-sm text-slate-700">{currentPreview.roomType} · {currentPreview.mealPlan.toUpperCase() === "EP" ? "EP / Room only (no breakfast)" : currentPreview.mealPlan}</p>
+          <p className="mt-1 text-sm text-slate-700">{formatCurrency(currentPreview.supplierFare)} — previously searched supplier fare for all rooms and the entire stay, not a final quotation</p>
+          <p className="mt-1 text-xs text-amber-800">This alternative is not saved or booked. Selection rechecks every supplier batch, then creates this recommendation only if the same hotel and rates validate.</p>
+          <button
+            type="button"
+            className="mt-3 rounded-md border border-violet-500 px-3 py-2 text-sm font-semibold text-violet-800 disabled:opacity-50"
+            disabled={isPending}
+            onClick={async () => {
+              setIsPending(true);
+              setPreviewError(null);
+              try { await onChoosePreview(currentPreview); }
+              catch (error) { setPreviewError(error instanceof Error ? error.message : "Could not save this recommendation."); }
+              finally { setIsPending(false); }
+            }}
+          >
+            Save as Recommended #{currentPreview.groupType}
+          </button>
+          {previewError && <p role="alert" className="mt-2 text-sm text-red-700">{previewError}</p>}
+        </section>
+      )}
+      {!currentPreview && mountedGroupTypes.map((groupType) => (
         <div
           key={`hotel-group-view-${groupType}`}
-          hidden={groupType !== activeGroupType}
-          aria-hidden={groupType !== activeGroupType}
+          hidden={groupType !== (activeDraftGroup ?? activeGroupType)}
+          aria-hidden={groupType !== (activeDraftGroup ?? activeGroupType)}
         >
           <MountedHotelListTable context={tableContextsByGroup[groupType]} />
         </div>
@@ -316,6 +452,7 @@ export const HotelList: React.FC<HotelListProps> = ({
   onResetHotels,
   onAcknowledgeAvailabilityChanges,
   onShowOfflineHotels,
+  selectedGroupType,
   onGroupTypeChange,
   onGetSaveFunction,
   readOnly = false, // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ NEW: Default to edit mode
@@ -353,6 +490,7 @@ export const HotelList: React.FC<HotelListProps> = ({
 }) => {
   const isAgentLogin =
     getAuthenticatedRoleId() === USER_ROLES.AGENT;
+  const supportsTboRoomBatches = !readOnly && Number(roomCount) >= 7 && Number(roomCount) <= 25;
 
   const getExpandedRouteId = (): number => {
     if (!expandedRowKey) return 0;
@@ -402,7 +540,98 @@ export const HotelList: React.FC<HotelListProps> = ({
 
   // Active tab = current group_type from backend. Keep this state above the
   // selection hook because automatic validation must be scoped to this group.
-  const [activeGroupType, setActiveGroupType] = useState<number | null>(null);
+  const [localGroupType, setLocalGroupType] = useState<number | null>(null);
+  const [draftRecommendationGroup, setDraftRecommendationGroup] = useState<number | null>(null);
+  const [isChangingHotelGroup, setIsChangingHotelGroup] = useState(false);
+  const requestedGroupType = selectedGroupType ?? localGroupType;
+  const activeGroupType = hotelTabs?.some((tab) => Number(tab.groupType) === requestedGroupType)
+    ? requestedGroupType
+    : hotelTabs?.[0]?.groupType ?? null;
+
+  // Saved recommendation tabs are authoritative. Missing tabs can show only
+  // verified supplier SEARCH ALTERNATIVES, never invented selected/booking rows.
+  // Read the existing persisted inventory without resetting selected hotels.
+  const [tboRecommendationPreviews, setTboRecommendationPreviews] = useState<TboRecommendationCandidate[]>([]);
+  const sortedStayRoutes = [...(hotelAvailability?.stayRoutes || [])].sort((a, b) =>
+    String(a.date || "").localeCompare(String(b.date || "")),
+  );
+  const firstStayRouteId = Number(sortedStayRoutes[0]?.routeId || hotels[0]?.itineraryRouteId || 0);
+  const firstStayDate = String(sortedStayRoutes[0]?.date || hotels[0]?.checkInDate || hotels[0]?.date || "").slice(0, 10);
+  const committedGroupTypes = (hotelTabs || []).map((tab) => Number(tab.groupType || 0)).sort((a, b) => a - b).join("|");
+  // Each recommendation is a whole itinerary PACKAGE: one Mangalore hotel
+  // plus one Udupi hotel. They must NOT be compared as if one hotel covers
+  // every route night. Unsaved slots remain drafts with no invented totals.
+  const stayBlocksForRecommendation = getTboStayBlocks(
+    hotelAvailability?.stayRoutes || [], hotelSelectionState || [], Number(activeGroupType || 1),
+  );
+  const hasMultipleHotelStays = Number(roomCount) >= 7 && Number(roomCount) <= 25 &&
+    stayBlocksForRecommendation.length > 1;
+  const draftGroupTypes = hasMultipleHotelStays && !readOnly
+    ? [1, 2, 3, 4].filter((groupType) =>
+        !(hotelTabs || []).some((tab) => Number(tab.groupType) === groupType))
+    : [];
+  const [duplicateSavedRecommendationGroups, setDuplicateSavedRecommendationGroups] = useState<number[]>([]);
+  const [recommendationIdentityWarning, setRecommendationIdentityWarning] = useState<string | null>(null);
+  useEffect(() => {
+    if (hasMultipleHotelStays) {
+      // The one-hotel-per-recommendation matcher is valid only for a SINGLE
+      // continuous stay. Different properties across destinations are expected.
+      setTboRecommendationPreviews([]);
+      setDuplicateSavedRecommendationGroups([]);
+      setRecommendationIdentityWarning(null);
+      return;
+    }
+    if (readOnly || Number(roomCount) < 7 || Number(roomCount) > 25 ||
+        !quoteId || !hotelTabs?.length || !firstStayRouteId || !/^\d{4}-\d{2}-\d{2}$/.test(firstStayDate)) {
+      setTboRecommendationPreviews([]);
+      setDuplicateSavedRecommendationGroups([]);
+      setRecommendationIdentityWarning(null);
+      return;
+    }
+    let active = true;
+    // Two separate reads are essential: the unfiltered server snapshot owns
+    // ALL previously saved group identities; the paged source owns only genuine
+    // supplier search offers. The currently visible group's hotels cannot
+    // establish which properties were selected in the other packages.
+    void Promise.all([
+      ItineraryService.getPersistedHotelDetails(quoteId),
+      ItineraryService.getPersistedHotelDetails(quoteId, 1, 100, 1, firstStayRouteId, true),
+    ]).then(([persisted, offersResponse]) => {
+      if (!active) return;
+      const saved = getSavedTboRecommendations(persisted);
+      const savedGroups = new Set(saved.map((selection) => selection.groupType));
+      const expectedGroups = committedGroupTypes.split("|").map(Number).filter((g) => g >= 1 && g <= 4);
+      if (expectedGroups.some((group) => !savedGroups.has(group))) {
+        // Fail closed: showing a duplicate or incorrect recommendation is
+        // worse than requiring a refresh of the persisted selection metadata.
+        setTboRecommendationPreviews([]);
+        setDuplicateSavedRecommendationGroups([]);
+        setRecommendationIdentityWarning("Could not verify the selected hotel identity for every saved recommendation. Refresh the itinerary before creating or replacing alternatives.");
+        return;
+      }
+      const duplicates = getDuplicateTboRecommendationGroups(saved);
+      const inventory = Array.isArray(offersResponse.hotels) ? offersResponse.hotels : [];
+      setDuplicateSavedRecommendationGroups(duplicates);
+      setRecommendationIdentityWarning(null);
+      setTboRecommendationPreviews(getTboRecommendationCandidates({
+        inventory,
+        requestedRooms: Number(roomCount),
+        anchorRouteId: firstStayRouteId,
+        checkInDate: firstStayDate,
+        usedGroupTypes: expectedGroups,
+        selectedHotelCodes: saved.map((selection) => selection.hotelCode),
+        savedRecommendations: saved,
+      }));
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setTboRecommendationPreviews([]);
+      setDuplicateSavedRecommendationGroups([]);
+      setRecommendationIdentityWarning(error instanceof Error ? error.message : "Could not check existing saved recommendations.");
+    });
+    return () => { active = false; };
+  }, [readOnly, roomCount, quoteId, committedGroupTypes,
+      firstStayRouteId, firstStayDate, hotelAvailability?.searchRunId, hotelTabs?.length,
+      hasMultipleHotelStays]);
   // Keep the last rendered subtotal for each package so switching tabs does
   // not replace a previously verified table total with an older server tab
   // amount while that package is hidden.
@@ -761,9 +990,22 @@ export const HotelList: React.FC<HotelListProps> = ({
   const [selectedHotelId, setSelectedHotelId] = useState<number | null>(null);
   const lastEmittedSelectionFingerprintRef = useRef<string | null>(null);
   const [isUpdatingHotel, setIsUpdatingHotel] = useState(false);
+  const batchSelectionInFlight = useRef(false);
+  const [batchFareReview, setBatchFareReview] = useState<BatchHotelFareReview | null>(null);
+  const batchFareReviewResolver = useRef<((approved: boolean) => void) | null>(null);
+  useEffect(() => {
+    setBatchFareReview(null);
+    return () => {
+      batchFareReviewResolver.current?.(false);
+      batchFareReviewResolver.current = null;
+    };
+  }, [planId]);
   const [hotelActionPhase, setHotelActionPhase] = useState<'idle' | 'checking' | 'applying'>('idle');
   const [isSyncing, setIsSyncing] = useState(false); // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Track sync operation
   const [changeSummaryForModal, setChangeSummaryForModal] = useState<typeof hotelAvailabilityChangeSummary>(null);
+  const [unchangedRatesQuoteId, setUnchangedRatesQuoteId] = useState<string | null>(null);
+  const checkAvailabilityButtonRef = useRef<HTMLButtonElement>(null);
+  const hasChangesToApprove = changeSummaryForModal?.changes.some((change) => change.requiresAcceptance === true) ?? false;
   const [isAcknowledgingAvailabilityChanges, setIsAcknowledgingAvailabilityChanges] = useState(false);
   const dismissedAvailabilitySummaryKeyRef = useRef<string | null>(null);
 
@@ -772,6 +1014,11 @@ export const HotelList: React.FC<HotelListProps> = ({
     if (summaryKey && dismissedAvailabilitySummaryKeyRef.current === summaryKey) return;
     setChangeSummaryForModal(hotelAvailabilityChangeSummary?.hasChanges ? hotelAvailabilityChangeSummary : null);
   }, [hotelAvailabilityChangeSummary]);
+
+  const checkHotelAvailability = async () => {
+    const result = await onRefreshHotelAvailability?.();
+    if (result?.ratesUnchanged) setUnchangedRatesQuoteId(quoteId);
+  };
 
   const acknowledgeAvailabilityChanges = useCallback(async () => {
     if (isAcknowledgingAvailabilityChanges) return;
@@ -807,7 +1054,7 @@ export const HotelList: React.FC<HotelListProps> = ({
       // leaves the dialog open until that preview expires, recover by running
       // the same availability check automatically instead of forcing them to
       // click the separate Refresh availability button.
-      const staleAcknowledgement = /preview has expired|preview.*expired/i.test(message);
+      const staleAcknowledgement = /preview.*(?:expired|has changed)/i.test(message);
       if (staleAcknowledgement && onRefreshHotelAvailability) {
         // The old preview is no longer actionable. Close it before the
         // controlled refresh so the user never sees the same stale popup
@@ -829,7 +1076,7 @@ export const HotelList: React.FC<HotelListProps> = ({
       }
       setIsAcknowledgingAvailabilityChanges(false);
     }
-  }, [changeSummaryForModal, isAcknowledgingAvailabilityChanges, onAcknowledgeAvailabilityChanges, quoteId]);
+  }, [changeSummaryForModal, isAcknowledgingAvailabilityChanges, onAcknowledgeAvailabilityChanges, onRefreshHotelAvailability, quoteId]);
 
   // Cache for hotel room details by quoteId
   const [roomDetailsCache, setRoomDetailsCache] = useState<Record<string, HotelRoomDetail[]>>({});
@@ -893,6 +1140,7 @@ export const HotelList: React.FC<HotelListProps> = ({
     hotel_code?: string;
     provider?: string;
     selected_room_type_title?: string;
+    assignedRoomTypes?: string[];
   } | null>(null);
 
   // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ NEW: Hotel search query for expanded row
@@ -965,18 +1213,6 @@ export const HotelList: React.FC<HotelListProps> = ({
     },
     [onLoadMore],
   );
-
-  // Initialise active tab from backend groups
-  useEffect(() => {
-    if (!activeGroupType && hotelTabs && hotelTabs.length > 0) {
-      const initialGroupType = toNumber(hotelTabs[0].groupType, 1);
-      setActiveGroupType(initialGroupType);
-      // Notify parent of initial group type
-      if (onGroupTypeChange) {
-        onGroupTypeChange(initialGroupType);
-      }
-    }
-  }, [activeGroupType, hotelTabs, onGroupTypeChange]);
 
   // Keep the isolated display-rate store in sync if the backend changes.
   useEffect(() => {
@@ -1327,6 +1563,7 @@ useEffect(() => {
     const checkInDate = String((hotel as any).date || (hotel as any).checkInDate || "").trim();
     const checkOutDate =
       String((hotel as any).checkOutDate || "").trim() || addOneDay(checkInDate);
+    const tboMultiBatchStay = getSavedTboMultiBatchStay(hotel);
 
     return {
       provider: String((hotel as any).provider || "tbo").trim().toLowerCase(),
@@ -1344,6 +1581,10 @@ useEffect(() => {
       // `hotel.groupType` identifies the shared inventory source. The parent
       // selection map must retain ownership by the active target package.
       groupType,
+      ...(tboMultiBatchStay && {
+        tboMultiBatchStay,
+        itineraryPlanHotelDetailsId: getHotelDetailsId(hotel) || undefined,
+      }),
       rateOptionId: String((hotel as any).rateOptionId || "").trim() || undefined,
       optionKey: String((hotel as any).optionKey || "").trim() || undefined,
     };
@@ -1549,6 +1790,7 @@ useEffect(() => {
     handleRowClick,
     openConfirmDialogForAction,
     handleChooseOrUpdateHotel,
+    getCheckedHotelCardQuote,
     handleConfirmHotelSelection,
     handleCancelHotelAction,
     saveAllHotelSelections,
@@ -1576,6 +1818,10 @@ useEffect(() => {
     roomCount,
     adultCount: itineraryAdultCount,
     childCount: itineraryChildCount,
+    infantCount: itineraryInfantCount,
+    extraBedCount,
+    childWithBedCount,
+    childWithoutBedCount,
     guestNationality,
     toast,
     formatCurrency,
@@ -1614,6 +1860,8 @@ useEffect(() => {
     pendingHotelAction,
     stayRoutes: hotelAvailability?.stayRoutes || [],
     mealPlanCode,
+    searchRunId: hotelAvailability?.searchRunId,
+    inventorySearchRunId: hotelAvailability?.inventorySearchRunId,
   });
 
   const closeHotelChangeDialog = useCallback((selectionApplied = false) => {
@@ -1720,11 +1968,11 @@ useEffect(() => {
 
     const requestedRouteId = Number(hotelChangeRequest.routeId || 0);
     const targetRow = findHotelRowForChangeRequest(
-      currentHotelRows as Array<Record<string, unknown>>,
+      currentHotelRows,
       requestedRouteId,
       hotelChangeRequest.routeDate,
     ) || findHotelRowForChangeRequest(
-      completeHotelsForList as Array<Record<string, unknown>>,
+      completeHotelsForList,
       requestedRouteId,
       hotelChangeRequest.routeDate,
     );
@@ -1806,7 +2054,9 @@ useEffect(() => {
   }, [hotelPageByGroupRoute, routePagination]);
 
   const tableContext = {
+    houseboatPreferences: hotelAvailability?.houseboatPreferences || {},
     planId,
+    quoteId,
     styles,
     hotelRatesVisibilityStore,
     showOfflineHotels,
@@ -1889,6 +2139,7 @@ useEffect(() => {
     hotelPaginationMessage,
     onLoadMore: handleHotelLoadMoreForList,
     handleChooseOrUpdateHotel,
+    getCheckedHotelCardQuote,
     onRefreshSelectedHotel,
     allowSelectedRateRefresh,
     requestHotelRemoval: (payload: {
@@ -2006,6 +2257,16 @@ useEffect(() => {
   groupTotalsByType,
 ]);
 
+const tboBatchStaysByGroup = useMemo(() => {
+  if (!supportsTboRoomBatches) return {};
+  return Object.fromEntries([1, 2, 3, 4].map((groupType) => [
+    groupType,
+    new Map(getTboStayBlocks(
+      hotelAvailability?.stayRoutes || [], committedHotelSelectionState || [], groupType,
+    ).filter(canChooseTboStay).flatMap((stay) => stay.routeIds.map((routeId) => [routeId, stay] as const))),
+  ]));
+}, [supportsTboRoomBatches, hotelAvailability?.stayRoutes, committedHotelSelectionState]);
+
 const tableContextsByGroup: Record<number, Record<string, any>> = {};
 
 mountedGroupTypes.forEach((groupType) => {
@@ -2013,8 +2274,11 @@ mountedGroupTypes.forEach((groupType) => {
 
   tableContextsByGroup[groupType] = {
     ...tableContext,
+    tboBatchStays: tboBatchStaysByGroup[groupType],
+    onChooseTboBatchOffer: chooseTboRecommendation,
+    isDraftTboGroup: draftRecommendationGroup === groupType,
     activeGroupType: groupType,
-    isActiveView: groupType === toNumber(activeGroupType, -1),
+    isActiveView: groupType === toNumber(draftRecommendationGroup ?? activeGroupType, -1),
     currentHotelRows: hotelRowsByGroup[groupType] || [],
     currentTabTotal: groupTotal,
     getOverallSelectedHotelTotal: () =>
@@ -2042,6 +2306,7 @@ mountedGroupTypes.forEach((groupType) => {
     ROOM_TYPE_CHANGED: "Room type changed",
     MEAL_PLAN_CHANGED: "Meal plan changed",
     RATE_CHANGED: "Hotel rate changed",
+    BOOKING_TERMS_CHANGED: "Booking terms changed",
     SELECTION_UNAVAILABLE: "Selected hotel unavailable",
     BECAME_AVAILABLE: "Selected hotel available again",
     OFFLINE_APPROVAL_CHANGED: "Offline approval changed",
@@ -2049,20 +2314,158 @@ mountedGroupTypes.forEach((groupType) => {
     SELECTION_REPLACED: "Selected hotel replaced",
   }[changeType] || changeType);
 
+  const finishBatchFareReview = (approved: boolean) => {
+    const resolve = batchFareReviewResolver.current;
+    batchFareReviewResolver.current = null;
+    setBatchFareReview(null);
+    resolve?.(approved);
+  };
+
+  async function chooseTboRecommendation({
+    routeId, hotelCode, hotelName, roomType, mealPlan, checkInDate, stayRouteIds, targetGroupType, expectedBatchFare,
+  }: {
+    routeId: number; hotelCode: string; hotelName: string; roomType: string;
+    mealPlan: string; checkInDate: string; targetGroupType?: number;
+    stayRouteIds?: number[];
+    expectedBatchFare?: { amount: number | null; currency: string };
+  }): Promise<boolean> {
+    const chosenGroupType = Number(targetGroupType || activeGroupType || selectedGroupType || 1);
+    if (!Number.isInteger(chosenGroupType) || chosenGroupType < 1 || chosenGroupType > 4) {
+      throw new Error("Recommendation group must be between 1 and 4.");
+    }
+
+    if (readOnly || isExpiredItinerary || !planId) throw new Error("This itinerary cannot be edited.");
+    if (isUpdatingHotel || batchSelectionInFlight.current) throw new Error("A hotel selection is already in progress.");
+    batchSelectionInFlight.current = true;
+    setIsUpdatingHotel(true);
+    try {
+      const request = {
+        planId, routeId,
+        groupType: chosenGroupType,
+        selectionIntent: "ROOM_TYPE" as const, provider: "tbo",
+        hotelCode, providerHotelCode: hotelCode,
+        hotelName, roomType, mealPlanCode: mealPlan,
+        routeDate: checkInDate,
+      };
+      const preview = await ItineraryService.previewHotelIntent(request);
+      if (preview.status !== "AVAILABLE") {
+        throw new Error(preview.message || "This hotel is unavailable for the complete stay.");
+      }
+      const selections = preview.selections || [];
+      const affected = preview.affectedRouteIds || [];
+      const currency = selections[0]?.currency?.toUpperCase();
+      const confirmedMeal = String(selections[0]?.mealPlan || selections[0]?.mealPlanCode || '').toUpperCase();
+      if (confirmedMeal !== mealPlan.toUpperCase() || selections.some(selection =>
+        String(selection.mealPlan || selection.mealPlanCode || '').toUpperCase() !== confirmedMeal)) {
+        throw new Error(`The requested ${mealPlan} meal plan is unavailable for the complete stay.`);
+      }
+      if (!currency || !/^[A-Z]{3}$/.test(currency) || !affected.includes(routeId) ||
+          selections.length !== affected.length || new Set(affected).size !== affected.length ||
+          (stayRouteIds && (stayRouteIds.length !== affected.length || stayRouteIds.some((id) => !affected.includes(id)))) ||
+          selections.some((selection) => !affected.includes(selection.routeId) ||
+            selection.currency?.toUpperCase() !== currency || !Number.isFinite(selection.totalPrice) || selection.totalPrice <= 0) ||
+          new Set(selections.map((selection) => selection.routeId)).size !== affected.length) {
+        throw new Error("Could not verify the hotel rate for every night of the stay.");
+      }
+      const checkedAmount = selections.reduce((sum, selection) => sum + Math.round(selection.totalPrice * 100), 0) / 100;
+      const savedRoutes = committedHotelSelectionState?.find((group) => Number(group.groupType) === chosenGroupType)?.routes || [];
+      const savedSelections = affected.map((id) =>
+        savedRoutes.find((route) => route.routeId === id && route.selectionStatus === "SELECTED")?.selected,
+      );
+      const savedPrices = savedSelections.map((selection) => selection ? getSelectedHotelRoutePayable(selection) : 0);
+      const savedTotal = savedPrices.every((price) => Number.isFinite(price) && price > 0)
+        ? savedPrices.reduce((sum, price) => sum + Math.round(price * 100), 0) / 100
+        : null;
+      const savedDetails = (field: "hotelName" | "roomType" | "mealPlan") =>
+        [...new Set(savedSelections.flatMap((selection) => selection?.[field] ? [selection[field]] : []))].join(" / ");
+      const previousSelection = savedSelections.some(Boolean) ? {
+        hotelName: savedDetails("hotelName"), roomType: savedDetails("roomType"), mealPlan: savedDetails("mealPlan"),
+        totalPrice: savedTotal,
+      } : null;
+      const checkedMeals = selections.reduce((sum, selection) => sum + Math.round(Number(selection.hotelMealPlanCost || 0) * 100), 0) / 100;
+      const approveFare = (amount: number, offerCurrency: string, previousAmount: number | null, mealSupplement: number,
+        roomBatchPrices: BatchHotelFareReview["roomBatchPrices"]): Promise<boolean> => {
+        return new Promise((resolve) => {
+          batchFareReviewResolver.current = resolve;
+          setBatchFareReview({
+            action: {
+              previousSelection,
+              previousHotelName: previousSelection?.hotelName || "",
+              newHotelName: hotelName,
+              routeDate: checkInDate,
+              isReplacing: Boolean(previousSelection),
+              room: { hotelName, roomType, mealPlan, totalPrice: amount, provider: "tbo" },
+            },
+            currency: offerCurrency,
+            mealSupplement,
+            roomBatchPrices,
+            estimatedTotal: previousAmount,
+            stayLabel: affected.length > 1 && preview.logicalStay?.checkOutDate
+              ? `${formatDisplayDate(checkInDate)} to ${formatDisplayDate(preview.logicalStay.checkOutDate)} · ${affected.length} nights`
+              : checkInDate,
+          });
+        });
+      };
+      const priorAmount = expectedBatchFare?.currency.toUpperCase() === currency ? expectedBatchFare.amount : null;
+      if (!await approveFare(checkedAmount, currency, priorAmount, checkedMeals, preview.roomBatchPrices)) return false;
+      const save = (amount: number, offerCurrency: string) => ItineraryService.selectHotelIntent({
+        ...request, expectedBatchFare: { amount, currency: offerCurrency },
+      });
+      const result = await save(checkedAmount, currency).catch(async (error: unknown) => {
+        const payload = error instanceof ApiError && error.status === 409
+          ? error.payload as { code?: string; amount?: number; currency?: string; mealPlan?: string; mealSupplement?: number;
+              roomBatchPrices?: BatchHotelFareReview["roomBatchPrices"] } | null
+          : null;
+        if (payload?.code !== "TBO_BATCH_CARD_FARE_CHANGED" || typeof payload.amount !== "number" ||
+            !Number.isFinite(payload.amount) || payload.amount <= 0 || !/^[A-Z]{3}$/.test(payload.currency || "")) throw error;
+        if (payload.mealPlan && payload.mealPlan.toUpperCase() !== confirmedMeal) throw error;
+        const updatedCurrency = payload.currency!;
+        const updatedMeals = payload.mealSupplement ?? checkedMeals;
+        if (!await approveFare(payload.amount, updatedCurrency, updatedCurrency === currency ? checkedAmount : null,
+          updatedMeals, payload.roomBatchPrices)) return null;
+        return save(payload.amount, updatedCurrency);
+      });
+      if (!result) return false;
+      const resolved = result as {
+        status?: string;
+        selections?: Array<Record<string, unknown>>;
+        affectedRouteIds?: number[];
+        financialSummary?: { overallCost?: number | string | null; costBreakdown?: any };
+      };
+      if (resolved.status !== "AVAILABLE" || !Array.isArray(resolved.selections) ||
+          resolved.selections.length === 0 ||
+          resolved.selections.length !== resolved.affectedRouteIds?.length) {
+        throw new Error("The server did not save every night of the same-hotel selection.");
+      }
+      if (onHotelSelectionsChange) {
+        const updated = Object.fromEntries(resolved.selections.map((selection) => [
+          Number(selection.routeId), {
+            ...selection, provider: "tbo", hotelCode,
+            bookingCode: "", hotelName,
+            netAmount: Number(selection.baseTotalPrice || 0),
+            roomType: String(selection.roomType || roomType),
+            checkInDate, checkOutDate: String((selection.tboMultiBatchStay as any)?.checkOutDate || ""),
+            groupType: chosenGroupType,
+          },
+        ])) as Record<number, HotelSelectionUpdate>;
+        onHotelSelectionsChange(updated, resolved.financialSummary);
+      }
+      toast.success(hotelName + " selected for all rooms and nights.");
+      // Read the saved selection and financial summary afresh; no stale
+      // preview or unsaved client-only room totals survive the reload.
+      window.location.reload();
+      return true;
+    } finally {
+      batchSelectionInFlight.current = false;
+      setIsUpdatingHotel(false);
+    }
+  }
+
   return (
     <Card className="border-none shadow-none bg-white relative">
-      {/* Loading Overlay with Spinner */}
-      {loadingRowKey !== null && (
-        <div className="fixed inset-0 bg-black/20 flex items-center justify-center z-50 rounded-lg">
-          <div className="bg-white rounded-lg p-8 shadow-lg flex flex-col items-center gap-4">
-            <Loader2 className="w-12 h-12 text-[#7c3aed] animate-spin" />
-            <p className="text-sm font-medium text-[#4a4260]">Loading hotel details...</p>
-          </div>
-        </div>
-      )}
       <CardContent className="pt-2">
         {/* Header + Display Rates toggle */}
-        <div className="flex justify-between items-center py-2 mb-1">
+        <div className="flex flex-wrap justify-between items-center gap-2 py-2 mb-1">
           {/* ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Read-only mode: Show simple "Hotel Details (ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹ total)" like PHP */}
           {readOnly ? (
             <h2 className="text-lg font-semibold text-[#4a4260]">
@@ -2073,7 +2476,7 @@ mountedGroupTypes.forEach((groupType) => {
           )}
 
           {/* PHP-style toggle switch */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {!readOnly && isValidatingAvailability && (
               <div className="flex items-center gap-1.5 text-xs font-medium text-[#6b6380]" role="status" aria-live="polite">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2090,6 +2493,19 @@ mountedGroupTypes.forEach((groupType) => {
                 Cancel Selected ({Object.keys(selectedVoucherRows).length})
               </Button>
             )}
+            {!readOnly && onRefreshHotelAvailability && (
+              <Button
+                ref={checkAvailabilityButtonRef}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="text-xs"
+                disabled={isValidatingAvailability}
+                onClick={checkHotelAvailability}
+              >
+                Check Availability
+              </Button>
+            )}
             {!readOnly && onResetHotels && (
               <Button
                 type="button"
@@ -2099,7 +2515,7 @@ mountedGroupTypes.forEach((groupType) => {
                 disabled={isValidatingAvailability}
                 onClick={() => void onResetHotels()}
               >
-                {isValidatingAvailability ? "Resetting Hotels..." : "Reset Hotels"}
+                Reset Hotels
               </Button>
             )}
                     {!isAgentLogin && (
@@ -2108,9 +2524,19 @@ mountedGroupTypes.forEach((groupType) => {
               </>
             )}
 
-            <span className="text-xs font-medium text-[#5d5f65]">
-              Live and offline hotels are shown together
-            </span>
+            {!readOnly && (getAuthenticatedRoleId() === USER_ROLES.ADMIN || isTravelExpertUIAccount()) && (
+              <OfflineHotelBookingDialog
+                key={planId}
+                planId={planId}
+                groupType={activeGroupType}
+                groupLabel={hotelTabs.find((tab) => Number(tab.groupType) === activeGroupType)?.label}
+                rows={currentHotelRows}
+                savedRoutes={committedHotelSelectionState.find((group) => group.groupType === activeGroupType)?.routes}
+                destinations={routeDestinationFallback}
+                roomCount={roomCount}
+                groupChanging={isChangingHotelGroup}
+              />
+            )}
           </div>
         </div>
 
@@ -2131,26 +2557,47 @@ mountedGroupTypes.forEach((groupType) => {
 
         {/* Recommended Hotel Groups ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“ based on real backend groups */}
         {/* ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ IN READ-ONLY MODE: Hide tabs completely, no group type display */}
-        {!readOnly && hotelTabs && hotelTabs.length > 0 ? (
+        {!readOnly && (hotelTabs?.length > 0 || draftGroupTypes.length > 0) ? (
           <HotelRecommendationTabs
             hotelTabs={hotelTabs}
             mountedGroupTypes={mountedGroupTypes}
+            activeGroupType={activeGroupType ?? mountedGroupTypes[0] ?? 1}
+            isPending={isChangingHotelGroup}
+            setIsPending={setIsChangingHotelGroup}
             groupTotalsByType={groupTotalsByType}
             tableContextsByGroup={tableContextsByGroup}
             styles={styles}
             formatCurrency={formatCurrency}
             onTotalChange={onTotalChange}
-            onGroupChange={(groupType) => {
-              setActiveGroupType(groupType);
-              onGroupTypeChange?.(groupType);
+            previewRecommendations={tboRecommendationPreviews}
+            duplicateSavedGroups={duplicateSavedRecommendationGroups}
+            recommendationIdentityWarning={recommendationIdentityWarning}
+            draftGroupTypes={draftGroupTypes}
+            stayDestinations={stayBlocksForRecommendation.map((stay) => stay.destination)}
+            activeDraftGroup={draftRecommendationGroup}
+            onDraftGroupChange={setDraftRecommendationGroup}
+            onChoosePreview={async (offer) => {
+              await chooseTboRecommendation({
+                routeId: offer.routeId, hotelCode: offer.hotelCode,
+                hotelName: offer.hotelName, roomType: offer.roomType,
+                mealPlan: offer.mealPlan, checkInDate: offer.checkInDate,
+                targetGroupType: offer.groupType,
+              });
+            }}
+            onGroupChange={async (groupType, tabTotal) => {
+              if (onGroupTypeChange) return onGroupTypeChange(groupType, tabTotal);
+              setLocalGroupType(groupType);
+              return tabTotal;
             }}
           />
         ) : (
-          <HotelListTable context={tableContext} />
+          <HotelListTable context={supportsTboRoomBatches ? tableContextsByGroup[activeGroupType ?? 1] : tableContext} />
         )}
       </CardContent>
 
       <HotelListDialogs
+        batchFareReview={batchFareReview}
+        onBatchFareDecision={finishBatchFareReview}
         context={{
           stayExtensionModalState,
           setStayExtensionModalState,
@@ -2234,27 +2681,75 @@ mountedGroupTypes.forEach((groupType) => {
         onConfirm={() => void finishChangeHotelHoldRemoval()}
       />
 
+      <Dialog
+        open={!readOnly && unchangedRatesQuoteId === quoteId}
+        onOpenChange={(open) => {
+          if (!open) setUnchangedRatesQuoteId(null);
+        }}
+      >
+        <DialogContent
+          hideClose
+          className="w-[calc(100%-2rem)] rounded-lg sm:max-w-sm"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            checkAvailabilityButtonRef.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Hotel rates unchanged</DialogTitle>
+            <DialogDescription>No rate changes were found for the selected hotels.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button">OK</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Availability refreshes update the Hotel List in place and show one
           old-versus-new reconciliation item for each affected selection. */}
-      <Dialog
+      <HotelAvailabilityReviewDialog
         open={Boolean(changeSummaryForModal?.hasChanges)}
         onOpenChange={(open) => {
           if (!open) setChangeSummaryForModal(null);
         }}
+        description="Review the saved and proposed hotel details. Changes that require approval are applied when you approve them."
+        actions={<>
+          {hasChangesToApprove && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isAcknowledgingAvailabilityChanges}
+              onClick={() => {
+                dismissedAvailabilitySummaryKeyRef.current = getAvailabilitySummaryKey(changeSummaryForModal);
+                setChangeSummaryForModal(null);
+              }}
+            >
+              Keep saved prices
+            </Button>
+          )}
+          {onRefreshHotelAvailability && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                dismissedAvailabilitySummaryKeyRef.current = null;
+                setChangeSummaryForModal(null);
+                void checkHotelAvailability();
+              }}
+              disabled={isAcknowledgingAvailabilityChanges || isValidatingAvailability}
+            >
+              {isValidatingAvailability && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Refresh availability
+            </Button>
+          )}
+          <Button onClick={acknowledgeAvailabilityChanges} disabled={isAcknowledgingAvailabilityChanges}>
+            {isAcknowledgingAvailabilityChanges && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {hasChangesToApprove ? "Approve changes" : "Close"}
+          </Button>
+        </>}
       >
-        <DialogContent
-          className="max-w-3xl"
-          hideClose
-          onEscapeKeyDown={(event) => event.preventDefault()}
-          onPointerDownOutside={(event) => event.preventDefault()}
-          onInteractOutside={(event) => event.preventDefault()}
-        >
-          <DialogHeader>
-            <DialogTitle>Hotel Availability Updated</DialogTitle>
-            <DialogDescription>
-              The latest availability check found changes to selected hotels. Review the previous and current details, then acknowledge eligible automatic changes.
-            </DialogDescription>
-          </DialogHeader>
           <div className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
             {(changeSummaryForModal?.changes || []).map((change) => {
               const unavailable = change.changeType === "SELECTION_UNAVAILABLE";
@@ -2283,12 +2778,24 @@ mountedGroupTypes.forEach((groupType) => {
                     <p className={`text-xs text-[#6b6380] ${previousClass || (change.priceDelta !== null && change.priceDelta !== undefined && change.priceDelta !== 0 ? "line-through" : "")}`}>Price: {formatChangeValue(change.previousPrice ?? change.previous?.totalPrice)}</p>
                   </div>
                   <div className="rounded border bg-white p-2">
-                    <p className="text-xs font-semibold uppercase text-[#81768e]">{unavailable ? "Suggested" : "Current"}</p>
+                    <p className="text-xs font-semibold uppercase text-[#81768e]">{unavailable ? "Suggested" : "Proposed"}</p>
                     <p>{formatChangeValue(change.current?.hotelName)}</p>
-                    <p className="text-xs text-[#6b6380]">{formatChangeValue(change.current?.roomType)} · {formatChangeValue(change.current?.mealPlan)}</p>
+                    {change.current?.roomBatchPrices?.length ? (
+                      <>
+                        <p className="text-xs text-[#6b6380]">{formatChangeValue(change.current.mealPlan)}</p>
+                        <HotelRoomBatchPrices prices={change.current.roomBatchPrices} nights={change.current.roomBatchPriceNights} />
+                      </>
+                    ) : (
+                      <p className="text-xs text-[#6b6380]">{formatChangeValue(change.current?.roomType)} · {formatChangeValue(change.current?.mealPlan)}</p>
+                    )}
                     <p className="text-xs text-[#6b6380]">Price: {formatChangeValue(change.currentPrice ?? change.current?.totalPrice)}</p>
                   </div>
                 </div>
+                {change.bookingTermChanges?.map((term) => (
+                  <p key={term.label} className="mt-2 break-words text-xs text-[#6b6380]">
+                    <strong>{term.label}</strong> changed from {term.previous} to {term.current}.
+                  </p>
+                ))}
                 {change.priceDelta !== null && change.priceDelta !== undefined && change.priceDelta !== 0 && (
                   <p className={`mt-2 text-xs font-semibold ${change.priceDelta > 0 ? "text-red-700" : "text-emerald-700"}`}>
                     Price delta: {change.priceDelta > 0 ? "+" : ""}{formatCurrency(change.priceDelta)}
@@ -2298,29 +2805,7 @@ mountedGroupTypes.forEach((groupType) => {
               );
             })}
           </div>
-          <DialogFooter>
-            {onRefreshHotelAvailability && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  dismissedAvailabilitySummaryKeyRef.current = null;
-                  setChangeSummaryForModal(null);
-                  void onRefreshHotelAvailability();
-                }}
-                disabled={isAcknowledgingAvailabilityChanges || isValidatingAvailability}
-              >
-                {isValidatingAvailability && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Refresh availability
-              </Button>
-            )}
-            <Button onClick={acknowledgeAvailabilityChanges} disabled={isAcknowledgingAvailabilityChanges}>
-              {isAcknowledgingAvailabilityChanges && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Acknowledge
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      </HotelAvailabilityReviewDialog>
 
     </Card>
   );

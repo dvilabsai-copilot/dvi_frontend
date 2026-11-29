@@ -3,7 +3,232 @@ import { escapeHtml } from './clipboardFormatting.utils';
 type UnknownRecord = Record<string, unknown>;
 
 const asRecord = (value: unknown): UnknownRecord =>
-  value !== null && typeof value === 'object' ? (value as UnknownRecord) : {};
+  value !== null && typeof value === 'object'
+    ? (value as UnknownRecord)
+    : {};
+
+const cleanRouteText = (value: unknown): string =>
+  String(value ?? '').trim();
+
+const getViaRouteNames = (
+  day: UnknownRecord,
+): string[] =>
+  Array.isArray(day.viaRoutes)
+    ? day.viaRoutes
+        .map((item) =>
+          cleanRouteText(asRecord(item).name),
+        )
+        .filter(Boolean)
+    : [];
+
+export const formatClipboardViaRoute = (
+  dayValue: unknown,
+  departureValue?: unknown,
+  arrivalValue?: unknown,
+): string => {
+  const day = asRecord(dayValue);
+
+  const departure = cleanRouteText(
+    departureValue ?? day.departure,
+  );
+
+  const arrival = cleanRouteText(
+    arrivalValue ?? day.arrival,
+  );
+
+  const via = getViaRouteNames(day);
+
+  if (!departure || !arrival || !via.length) {
+    return '';
+  }
+
+  return [
+    departure,
+    ...via.map((name) => `Via ${name}`),
+    arrival,
+  ].join(' → ');
+};
+
+const routePattern = (value: string): string =>
+  value
+    .split(/\s+/)
+    .map((part) =>
+      part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    )
+    .join('\\s+');
+
+export const syncClipboardViaRoutes = (
+  html: string,
+  daysValue: unknown,
+): string => {
+  if (!html || !Array.isArray(daysValue)) {
+    return html;
+  }
+
+  const routes = new Map<
+    number,
+    {
+      pattern: RegExp;
+      insert: string;
+    }
+  >();
+
+  daysValue.forEach((value, index) => {
+    const day = asRecord(value);
+
+    const dayNumber = Number(
+      day.dayNumber ?? index + 1,
+    );
+
+    const from = cleanRouteText(day.departure);
+    const to = cleanRouteText(day.arrival);
+    const via = getViaRouteNames(day);
+
+    if (
+      !from ||
+      !to ||
+      !via.length ||
+      !Number.isInteger(dayNumber) ||
+      dayNumber < 1
+    ) {
+      return;
+    }
+
+ const pattern = new RegExp(
+  '([-–—]\\s*' +
+    routePattern(from) +
+    ')(\\s+to\\s+|\\s*→\\s*)' +
+    routePattern(to) +
+    '(?=\\s*(?:[-–—]\\s*)?(?:\\(\\s*[\\d,.]+\\s*KM\\s*\\))?\\s*$)',
+  'i',
+);
+
+    routes.set(dayNumber, {
+      pattern,
+      insert:
+        ' → ' +
+        via.map((name) => `Via ${name}`).join(' → ') +
+        ' → ',
+    });
+  });
+
+  if (!routes.size) {
+    return html;
+  }
+
+  const doc = new DOMParser().parseFromString(
+    html,
+    'text/html',
+  );
+
+  const selector =
+    'td, th, p, div, span, b, strong, font';
+
+  const getMatch = (element: Element) => {
+    const text = element.textContent ?? '';
+
+    const dayMatch =
+      /^\s*Day\s*[-:]?\s*(\d+)\b/i.exec(text);
+
+    const entry = dayMatch
+      ? routes.get(Number(dayMatch[1]))
+      : undefined;
+
+    const match = entry?.pattern.exec(text);
+
+    if (!entry || !match) {
+      return null;
+    }
+
+    const start =
+      match.index + match[1].length;
+
+    return {
+      start,
+      end: start + match[2].length,
+      insert: entry.insert,
+    };
+  };
+
+  let changed = false;
+
+  for (const element of Array.from(
+    doc.body.querySelectorAll(selector),
+  )) {
+    const match = getMatch(element);
+
+    if (
+      !match ||
+      Array.from(
+        element.querySelectorAll(selector),
+      ).some((child) => getMatch(child))
+    ) {
+      continue;
+    }
+
+    const walker = doc.createTreeWalker(
+      element,
+      NodeFilter.SHOW_TEXT,
+    );
+
+    let offset = 0;
+
+    let first: Text | null = null;
+    let last: Text | null = null;
+
+    let firstOffset = 0;
+    let lastOffset = 0;
+
+    let node = walker.nextNode();
+
+    while (node) {
+      const textNode = node as Text;
+      const next = offset + textNode.length;
+
+      if (
+        !first &&
+        match.start >= offset &&
+        match.start < next
+      ) {
+        first = textNode;
+        firstOffset = match.start - offset;
+      }
+
+      if (
+        !last &&
+        match.end > offset &&
+        match.end <= next
+      ) {
+        last = textNode;
+        lastOffset = match.end - offset;
+      }
+
+      offset = next;
+      node = walker.nextNode();
+    }
+
+    if (!first || !last) {
+      continue;
+    }
+
+    const range = doc.createRange();
+
+    range.setStart(first, firstOffset);
+    range.setEnd(last, lastOffset);
+
+    range.deleteContents();
+
+    range.insertNode(
+      doc.createTextNode(match.insert),
+    );
+
+    changed = true;
+  }
+
+  return changed
+    ? doc.body.innerHTML
+    : html;
+};
 
 export const addHotspotDetailsParagraphSpacing = (html: string): string => {
   if (!html) return html;
@@ -146,9 +371,16 @@ const getHotspotLine = (
 
   const isLastDay =
     dayIndex === days.length - 1;
-    const fromText = day.departure || '';
-    const toText = day.arrival || '';
-    const routeText = fromText || toText ? ` - ${escapeHtml(fromText)} to ${escapeHtml(toText)}` : '';
+const fromText = day.departure || '';
+const toText = day.arrival || '';
+
+const viaRoute = formatClipboardViaRoute(day);
+
+const routeText = viaRoute
+  ? ` - ${escapeHtml(viaRoute)}`
+  : fromText || toText
+    ? ` - ${escapeHtml(fromText)} to ${escapeHtml(toText)}`
+    : '';
     return `
         <tr>
           <td style="${dayCellStyle}">

@@ -1,10 +1,144 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { HotelRowPriceTooltip } from '@/pages/hotel-list/HotelRowPriceTooltip';
 
 const openTooltip = () => fireEvent.mouseEnter(screen.getByLabelText('Show hotel price breakdown'), { clientX: 100, clientY: 100 });
 
+describe('saved VSR meals by room group', () => {
+  const batch = (roomCount: number, roomType: string, mealPlan: string, children: number) => ({
+    roomCount, roomType, mealPlan,
+    occupancies: Array.from({ length: roomCount }, (_, index) => ({ adults: 2, children: index === 0 ? children : 0 })),
+  });
+  const cpStay = {
+    schemaVersion: 1, provider: 'tbo', roomCount: 9, mealPlan: 'CP',
+    batches: [batch(6, 'Standard Rooms', 'CP', 2), batch(3, 'Standard Rooms', 'CP', 0)],
+  };
+
+  it('explains the mixed supplier meal plan using the saved occupancies and nightly supplement', () => {
+    const mixedStay = {
+      ...cpStay,
+      mealPlan: 'EP',
+      batches: [batch(6, 'Standard Rooms', 'EP', 2), batch(3, 'Classic Room', 'CP', 0)],
+      dviMealSupplement: { mealPlan: 'CP', breakfastRate: 400, breakfastPerNight: 5600, dinnerRate: 0, dinnerPerNight: 0 },
+    };
+    render(<HotelRowPriceTooltip hotel={{
+      provider: 'tbo', mealPlan: 'CP', selectedPriceSnapshot: JSON.stringify({ tboMultiBatchStay: mixedStay }),
+    } as any} grandTotal={27782.46} roomCount={9}>Price</HotelRowPriceTooltip>);
+    openTooltip();
+
+    const meals = within(screen.getByLabelText('VSR meal breakdown by room group'));
+    const [first, second] = meals.getAllByRole('listitem');
+    expect(first).toHaveTextContent('6 × Standard Rooms · 14 guests');
+    expect(first).toHaveTextContent('Room only · Breakfast added by DVI');
+    expect(second).toHaveTextContent('3 × Classic Room · 6 guests');
+    expect(second).toHaveTextContent('Breakfast included by VSR');
+    expect(meals.getByText('DVI breakfast / night').parentElement).toHaveTextContent('14 guests × ₹ 400.00 = ₹ 5,600.00');
+    expect(meals.getByText('CP · Breakfast for 20 guests')).toBeVisible();
+    expect(screen.getByText('Grand Total').parentElement).toHaveTextContent('27,782.46');
+  });
+
+  it('identifies both breakfast-inclusive batches and shows zero extra breakfast', () => {
+    render(<HotelRowPriceTooltip hotel={{
+      provider: 'vsr', selected_price_snapshot: JSON.stringify({ tboMultiBatchStay: cpStay }),
+    } as any} grandTotal={24016.97} roomCount={9}>Price</HotelRowPriceTooltip>);
+    openTooltip();
+    const meals = within(screen.getByLabelText('VSR meal breakdown by room group'));
+    expect(meals.getAllByText('Breakfast included by VSR')).toHaveLength(2);
+    expect(meals.getByText('DVI breakfast / night').parentElement).toHaveTextContent('₹ 0.00');
+  });
+
+  it('shows the proposed MAP dinner for all guests using the proposed supplier groups', () => {
+    const proposed = {
+      ...cpStay,
+      batches: [batch(6, 'Superior Rooms', 'CP', 2), batch(3, 'Classic Rooms', 'CP', 0)],
+      dviMealSupplement: { mealPlan: 'MAP', breakfastRate: 0, breakfastPerNight: 0, dinnerRate: 900, dinnerPerNight: 18000 },
+    };
+    render(<HotelRowPriceTooltip hotel={{
+      provider: 'tbo', selectedPriceSnapshot: {
+        tboMultiBatchStay: cpStay,
+        pendingAvailabilityChange: { option: { tboMultiBatchStay: proposed } },
+      },
+    } as any} grandTotal={42016.97} roomCount={9}>Price</HotelRowPriceTooltip>);
+    openTooltip();
+    const meals = within(screen.getByLabelText('VSR meal breakdown by room group'));
+    expect(meals.getByText('Proposed VSR meals by room group')).toBeVisible();
+    expect(meals.getByText('6 × Superior Rooms · 14 guests')).toBeVisible();
+    expect(meals.getAllByText('Breakfast included by VSR · Dinner added by DVI')).toHaveLength(2);
+    expect(meals.getByText('DVI dinner / night').parentElement).toHaveTextContent('20 guests × ₹ 900.00 = ₹ 18,000.00');
+    expect(meals.getByText('DVI breakfast / night').parentElement).toHaveTextContent('₹ 0.00');
+  });
+
+  it('leaves the regular price view available for an older snapshot without group occupancies', () => {
+    const oldStay = { ...cpStay, batches: [{ roomCount: 6, roomType: 'Standard Rooms', mealPlan: 'CP' }, cpStay.batches[1]] };
+    render(<HotelRowPriceTooltip hotel={{
+      provider: 'tbo', selectedPriceSnapshot: { tboMultiBatchStay: oldStay },
+    } as any} grandTotal={24016.97} roomCount={9}>Price</HotelRowPriceTooltip>);
+    openTooltip();
+    expect(screen.queryByLabelText('VSR meal breakdown by room group')).toBeNull();
+    expect(screen.getByText('Grand Total').parentElement).toHaveTextContent('24,016.97');
+  });
+});
+
+describe('VSR mixed occupancy room allocations', () => {
+  it.each([
+    { name: 'mixed occupancies with equal supplier day rates', adults: [3, 3, 2, 2], rates: [5279.45, 5279.45, 5279.45, 5279.45], explain: true },
+    { name: 'identical occupancies', adults: [2, 2], rates: [5279.45, 5279.45], explain: false },
+    { name: 'different supplier day rates', adults: [3, 2], rates: [6000, 4000], explain: false },
+    { name: 'one room', adults: [3], rates: [5279.45], explain: false },
+  ])('explains allocations only for $name', ({ adults, rates, explain }) => {
+    const total = rates.reduce((sum, rate) => sum + rate, 0);
+    render(<HotelRowPriceTooltip
+      hotel={{ provider: 'tbo', totalRoomCost: total, totalHotelCost: total,
+        tboRoomNightBreakdown: rates.map((rate, index) => ({
+          date: '2026-11-15', roomNumber: index + 1, adults: adults[index], children: 0,
+          childrenAges: [], allInAmount: rate, nightTotal: total,
+        })),
+      } as any}
+      grandTotal={total} roomCount={rates.length} routeDate="2026-11-15"
+    >Price</HotelRowPriceTooltip>);
+    openTooltip();
+    expect(Boolean(screen.queryByText('Combined quote · room allocations'))).toBe(explain);
+    adults.forEach((count, index) => expect(screen.getByText(`Room ${index + 1} · ${count} adults`)).toBeInTheDocument());
+    expect(screen.getByText('Total').parentElement).toHaveTextContent(total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  });
+});
+
 describe('HotelRowPriceTooltip', () => {
+  it('shows EP-to-CP fallback supplements by room and reconciles the payable total', () => {
+    render(<HotelRowPriceTooltip
+      hotel={{
+        provider: 'tbo',
+        mealPlanCode: 'CP',
+        routeDate: '2026-11-20',
+        tboMapFallbackApplied: true,
+        tboMapFallbackTargetMealPlan: 'CP',
+        tboMapFallbackBreakfastRate: 400,
+        hotelMarginPercentage: 5,
+        hotelMarginAmount: 350,
+        hotelMarginBaseAmount: 7000,
+        totalHotelCost: 7350,
+        tboRoomNightBreakdown: [
+          { date: '2026-11-20', roomNumber: 1, adults: 2, children: 1, allInAmount: 2500, fallbackBreakfastAmount: 1200, payableAmount: 3700 },
+          { date: '2026-11-20', roomNumber: 2, adults: 2, children: 0, allInAmount: 2500, fallbackBreakfastAmount: 800, payableAmount: 3300 },
+        ],
+      } as any}
+      grandTotal={7350}
+      roomCount={2}
+      hotelMarginPercentage={5}
+      routeDate="2026-11-20"
+    >₹ 7,350.00</HotelRowPriceTooltip>);
+
+    openTooltip();
+    expect(screen.getByText(/Room 1 · 2 adults \+ 1 child/)).toBeInTheDocument();
+    expect(screen.getAllByText('Breakfast')).toHaveLength(2);
+    expect(screen.getByText('3 × ₹ 400.00 = ₹ 1,200.00')).toBeInTheDocument();
+    expect(screen.getByText('2 × ₹ 400.00 = ₹ 800.00')).toBeInTheDocument();
+    expect(screen.getByText(/Room 2 · 2 adults/)).toBeInTheDocument();
+    expect(screen.getByText('Total').parentElement).toHaveTextContent('₹ 7,000.00');
+    expect(screen.getByText('Hotel Margin (5%)').parentElement).toHaveTextContent('₹ 350.00');
+    expect(screen.getByText('Grand Total').parentElement).toHaveTextContent('₹ 7,350.00');
+  });
+
   it('shows VSR aggregate room cost as a per-room equation', () => {
     render(<HotelRowPriceTooltip
       hotel={{

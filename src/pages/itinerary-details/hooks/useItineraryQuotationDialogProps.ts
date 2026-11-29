@@ -128,7 +128,6 @@ export function useItineraryQuotationDialogProps({
       isOpeningConfirmQuotation,
       isPrebooking,
       prebookData: state.prebookData,
-      tboHoldEligibilityResults: state.tboHoldEligibilityResults,
     },
     hotelReview: {
       requiresHotelBookingFlow,
@@ -139,7 +138,6 @@ export function useItineraryQuotationDialogProps({
       hasAcceptedUpdatedPrice: state.hasAcceptedUpdatedPrice,
       setHasAcceptedUpdatedPrice: state.setHasAcceptedUpdatedPrice,
       prebookData: state.prebookData,
-      tboHoldEligibilityResults: state.tboHoldEligibilityResults,
       isPrebooking,
       isOpeningConfirmQuotation,
       nonTboSelectedHotelEntries,
@@ -200,5 +198,6 @@ export function useItineraryQuotationDialogProps({
     onHoldHotels,
     onSaveGuestDetails,
     requestHotelListChange,
+    isPrebooking,
   };
 }

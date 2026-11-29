@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { FloatingHoverTooltip, getFloatingTooltipPosition } from "@/components/FloatingHoverTooltip";
 import type { ItineraryHotelRow } from "../itinerary-details/itinerary-details.types";
-import { buildOfflineMealSummary, buildTboFallbackMealSummary, getNightlyHotelSubtotal, selectOfflineMealBreakdown } from "./hotelMealBreakdown.utils";
+import { getSavedTboMultiBatchStay } from "../itinerary-details/utils/tboMultiBatchBookingSelection.utils";
+import { buildOfflineMealSummary, buildTboBatchMealSummary, buildTboFallbackMealSummary, getNightlyHotelSubtotal, selectOfflineMealBreakdown } from "./hotelMealBreakdown.utils";
 
 const money = (value: unknown) => `₹ ${Number(value ?? 0).toLocaleString("en-IN", {
   minimumFractionDigits: 2,
@@ -58,16 +59,19 @@ export const HotelRowPriceTooltip: React.FC<{
   // pendingAvailabilityChange.option. Display that server response so a
   // valid supplement is not shown as zero while the acknowledgement is
   // pending. This still performs no calculation in the browser.
-  const pendingOption = snapshot.pendingAvailabilityChange &&
-    typeof snapshot.pendingAvailabilityChange === "object" &&
-    snapshot.pendingAvailabilityChange.option &&
-    typeof snapshot.pendingAvailabilityChange.option === "object"
-    ? snapshot.pendingAvailabilityChange.option as Record<string, unknown>
-    : null;
+  const pendingChange = snapshot.pendingAvailabilityChange;
+  const option = pendingChange && typeof pendingChange === "object" && "option" in pendingChange
+    ? pendingChange.option
+    : undefined;
+  const pendingOption = option && typeof option === "object" ? option : null;
   const pricingSnapshot = pendingOption ? { ...snapshot, ...pendingOption } : snapshot;
   const provider = String(row.provider || '').trim().toLowerCase();
   const isVsr = provider === 'tbo' || provider === 'vsr' ||
     String(row.providerDisplayName || pricingSnapshot.providerDisplayName || '').trim().toLowerCase() === 'vsr';
+  const batchStay = pendingOption
+    ? getSavedTboMultiBatchStay(pendingOption as Record<string, unknown>)
+    : getSavedTboMultiBatchStay(snapshot) ?? (row.isSelected === true ? getSavedTboMultiBatchStay(row) : null);
+  const batchMeals = isVsr ? buildTboBatchMealSummary(batchStay) : null;
   const rawMealPlanBreakdown = row.mealPlanBreakdown ?? pricingSnapshot.mealPlanBreakdown;
   const mealPlanBreakdown = rawMealPlanBreakdown && typeof rawMealPlanBreakdown === 'object'
     ? rawMealPlanBreakdown as Record<string, unknown>
@@ -95,6 +99,12 @@ export const HotelRowPriceTooltip: React.FC<{
     mealPlanCode ||
     'MAP',
   ).trim().toUpperCase();
+  const tboMapFallbackBreakfastRate = tboMapFallbackApplied
+    ? readPositiveApiNumber('tboMapFallbackBreakfastRate', 'tboMapFallbackBreakfastPerPerson') ?? 0
+    : 0;
+  const tboMapFallbackBreakfastPerNight = tboMapFallbackApplied
+    ? readPositiveApiNumber('tboMapFallbackBreakfastPerNight', 'tboMapFallbackBreakfastTotal') ?? 0
+    : 0;
   const tboMapFallbackLunchRate = tboMapFallbackApplied
     ? readPositiveApiNumber('tboMapFallbackLunchRate', 'tboMapFallbackLunchPerPerson') ?? 0
     : 0;
@@ -104,16 +114,18 @@ export const HotelRowPriceTooltip: React.FC<{
   const tboMapFallbackDinnerRate = tboMapFallbackApplied
     ? readPositiveApiNumber('tboMapFallbackDinnerRate', 'tboMapFallbackDinnerPerPerson') ?? 0
     : 0;
-  const tboMapFallbackDinnerPerNight = tboMapFallbackApplied
-    ? tboMapFallbackTargetMealPlan === 'AP'
-      ? readPositiveApiNumber('tboMapFallbackDinnerComponentPerNight', 'tboMapFallbackDinnerComponentTotal') ?? 0
-      : readPositiveApiNumber(
-          'tboMapFallbackDinnerPerNight',
-          'tboMapFallbackDinnerTotal',
-          'totalHotelMealPlanCost',
-          'hotelMealPlanCost',
-        ) ?? 0
+  const explicitFallbackDinnerComponent = tboMapFallbackApplied
+    ? [row, pricingSnapshot]
+        .map((source) => readApiNumber(source, 'tboMapFallbackDinnerComponentPerNight'))
+        .find((value) => value !== null)
+    : null;
+  const fallbackMealPerNight = tboMapFallbackApplied
+    ? readPositiveApiNumber('tboMapFallbackDinnerPerNight', 'tboMapFallbackDinnerTotal', 'totalHotelMealPlanCost', 'hotelMealPlanCost') ?? 0
     : 0;
+  const tboMapFallbackDinnerPerNight = explicitFallbackDinnerComponent ?? Math.max(
+    fallbackMealPerNight - tboMapFallbackBreakfastPerNight - tboMapFallbackLunchPerNight,
+    0,
+  );
   const selectedOfflineMeal = provider === 'offline'
     ? selectOfflineMealBreakdown({
         aggregate: mealPlanBreakdown,
@@ -128,6 +140,8 @@ export const HotelRowPriceTooltip: React.FC<{
   const fallbackMealSummary = tboMapFallbackApplied
     ? buildTboFallbackMealSummary({
         planCode: tboMapFallbackTargetMealPlan,
+        breakfastRate: tboMapFallbackBreakfastRate,
+        breakfastCostPerNight: tboMapFallbackBreakfastPerNight,
         lunchRate: tboMapFallbackLunchRate,
         lunchCostPerNight: tboMapFallbackLunchPerNight,
         dinnerRate: tboMapFallbackDinnerRate,
@@ -140,6 +154,27 @@ export const HotelRowPriceTooltip: React.FC<{
   const roomTypeBreakdown = Array.isArray(pricingSnapshot.roomTypeBreakdown)
     ? pricingSnapshot.roomTypeBreakdown.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     : [];
+  const rawTboRoomNightBreakdown = row.tboRoomNightBreakdown ?? pricingSnapshot.tboRoomNightBreakdown;
+  const requestedNight = String(routeDate ?? row.routeDate ?? row.date ?? row.checkInDate ?? '').slice(0, 10);
+  const rawTboDates = Array.isArray(rawTboRoomNightBreakdown)
+    ? new Set(rawTboRoomNightBreakdown.map((item) => String((item as Record<string, unknown>)?.date || '').slice(0, 10)).filter(Boolean))
+    : new Set<string>();
+  const tboRoomNightBreakdown = isVsr && Array.isArray(rawTboRoomNightBreakdown) &&
+    (Boolean(requestedNight) || rawTboDates.size <= 1)
+    ? rawTboRoomNightBreakdown.filter((item): item is Record<string, unknown> => (
+        Boolean(item && typeof item === 'object') &&
+        (!requestedNight || String(item.date || '').slice(0, 10) === requestedNight)
+      ))
+    : [];
+  const hasTboRoomNightBreakdown = tboRoomNightBreakdown.length > 0 &&
+    tboRoomNightBreakdown.every((item) => readApiNumber(item, 'allInAmount') !== null);
+  const hasTboFallbackRoomAmounts = tboMapFallbackApplied && hasTboRoomNightBreakdown &&
+    tboRoomNightBreakdown.every((item) => readApiNumber(item, 'payableAmount') !== null);
+  const hasEqualRatesForDifferentOccupancies = hasTboRoomNightBreakdown &&
+    new Set(tboRoomNightBreakdown.map((item) => JSON.stringify([
+      item.adults, item.children, item.childrenAges || [],
+    ]))).size > 1 &&
+    new Set(tboRoomNightBreakdown.map((item) => readApiNumber(item, 'allInAmount'))).size === 1;
   const groupedRoomTypes = Array.from(roomTypeBreakdown.reduce((groups, item) => {
     const name = String(item.roomType || item.roomTypeName || '').trim() || 'Room type';
     const group = groups.get(name) || {
@@ -266,9 +301,15 @@ export const HotelRowPriceTooltip: React.FC<{
   const childrenWithoutBed = count(["childWithoutBedCount", "child_without_bed_count"], childWithoutBedCount);
   const showOccupancyLine = (occupancyCount: number, occupancyCost: number | null) =>
     occupancyCount > 0 && occupancyCost !== null && !isVsr;
+  const tooltipHeight = batchMeals
+    ? 255 + batchMeals.groups.length * 52 + batchMeals.lines.length * 24
+    : hasEqualRatesForDifferentOccupancies ? 440 : 280;
+  const scrollable = Boolean(batchMeals) || hasEqualRatesForDifferentOccupancies;
+  const positionTooltip = (x: number, y: number) =>
+    setPosition(getFloatingTooltipPosition(x, y, 330, tooltipHeight));
 
   const show = (event: React.MouseEvent<HTMLElement>) => {
-    setPosition(getFloatingTooltipPosition(event.clientX, event.clientY, 330, 280));
+    positionTooltip(event.clientX, event.clientY);
   };
 
   return (
@@ -280,17 +321,52 @@ export const HotelRowPriceTooltip: React.FC<{
       onMouseLeave={() => setPosition(null)}
       onFocus={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
-        setPosition(getFloatingTooltipPosition(rect.right, rect.top, 330, 280));
+        positionTooltip(rect.right, rect.top);
       }}
       onBlur={() => setPosition(null)}
       aria-label="Show hotel price breakdown"
     >
       {children}
       {position && (
-        <FloatingHoverTooltip left={position.left} top={position.top} className="w-[330px] max-w-[calc(100vw-24px)]" style={{ pointerEvents: "auto" }}>
+        <FloatingHoverTooltip left={position.left} top={position.top} className="w-[330px] max-w-[calc(100vw-24px)]" style={{ pointerEvents: "auto", ...(scrollable ? { maxHeight: `calc(100vh - ${position.top + 12}px)`, overflowY: "auto" } : {}) }}>
           <div className="space-y-2 text-xs">
              <div className="flex justify-between"><span>Total No. of Rooms</span><span>{rooms}</span></div>
-             {groupedRoomTypes.length > 0 && groupedRoomTypes.map((group) => (
+             {hasEqualRatesForDifferentOccupancies && (
+               <div className="whitespace-normal rounded-md bg-slate-50 p-2 text-slate-600">
+                 <div className="font-medium">Combined quote · room allocations</div>
+                 <p>VSR returned equal day rates for these different occupancies. Room amounts are allocated from the combined quote; separate room searches may return different prices.</p>
+               </div>
+             )}
+             {hasTboRoomNightBreakdown && tboRoomNightBreakdown.map((item) => {
+               const roomNumber = readApiNumber(item, 'roomNumber') ?? 0;
+               const adults = readApiNumber(item, 'adults') ?? 0;
+               const children = readApiNumber(item, 'children') ?? 0;
+               const ages = Array.isArray(item.childrenAges)
+                 ? item.childrenAges.map(Number).filter(Number.isFinite)
+                 : [];
+               const occupancy = [
+                 adults > 0 ? `${adults} ${adults === 1 ? 'adult' : 'adults'}` : '',
+                 children > 0
+                   ? `${children} ${children === 1 ? 'child' : 'children'}${ages.length ? `, age${ages.length === 1 ? '' : 's'} ${ages.join(', ')}` : ''}`
+                   : '',
+               ].filter(Boolean).join(' + ');
+               return (
+                 <div key={`${String(item.date)}-${roomNumber}`} className="space-y-1 border-t border-gray-100 pt-2 first:border-t-0 first:pt-0">
+                   <div className="flex justify-between gap-4 font-medium">
+                     <span>Room {roomNumber}{occupancy ? ` · ${occupancy}` : ''}</span>
+                     <span className="shrink-0 text-right tabular-nums">{money(hasTboFallbackRoomAmounts ? item.payableAmount : item.allInAmount)}</span>
+                   </div>
+                   {hasTboFallbackRoomAmounts && <>
+                     <div className="flex justify-between"><span>Room rate</span><span>{money(item.allInAmount)}</span></div>
+                     {readApiNumber(item, 'fallbackBreakfastAmount') !== null && Number(item.fallbackBreakfastAmount) > 0 && <div className="flex justify-between"><span>Breakfast</span><span>{tboMapFallbackBreakfastRate > 0 ? `${Number((Number(item.fallbackBreakfastAmount) / tboMapFallbackBreakfastRate).toFixed(2))} × ${money(tboMapFallbackBreakfastRate)} = ` : ''}{money(item.fallbackBreakfastAmount)}</span></div>}
+                     {readApiNumber(item, 'fallbackLunchAmount') !== null && Number(item.fallbackLunchAmount) > 0 && <div className="flex justify-between"><span>Lunch</span><span>{money(item.fallbackLunchAmount)}</span></div>}
+                     {readApiNumber(item, 'fallbackDinnerAmount') !== null && Number(item.fallbackDinnerAmount) > 0 && <div className="flex justify-between"><span>Dinner</span><span>{money(item.fallbackDinnerAmount)}</span></div>}
+                     <div className="flex justify-between border-t border-gray-100 pt-1 font-semibold"><span>Room total</span><span>{money(item.payableAmount)}</span></div>
+                   </>}
+                 </div>
+               );
+             })}
+             {!hasTboRoomNightBreakdown && groupedRoomTypes.length > 0 && groupedRoomTypes.map((group) => (
                <div key={group.name} className="space-y-1 border-t border-gray-100 pt-2 first:border-t-0 first:pt-0">
                  <div className="flex justify-between font-semibold"><span>{group.name}</span><span>{group.rooms} {group.rooms === 1 ? 'room' : 'rooms'}</span></div>
                  <div className="flex justify-between"><span>Room Cost</span><span>{group.rooms} x {money(group.roomCost / Math.max(group.rooms, 1))} = {money(group.roomCost)}</span></div>
@@ -300,22 +376,64 @@ export const HotelRowPriceTooltip: React.FC<{
                  <div className="flex justify-between font-medium"><span>Subtotal</span><span>{money(group.subtotal)}</span></div>
                </div>
              ))}
-             {groupedRoomTypes.length === 0 && <>
+             {!hasTboRoomNightBreakdown && groupedRoomTypes.length === 0 && <>
             {roomCost !== null && <div className="flex justify-between"><span>Room Cost</span><span>{rooms} × {money(displayRoomRate ?? 0)} = {money(roomCost)}</span></div>}
             {showOccupancyLine(extraBeds, extraBedCost) && <div className="flex justify-between"><span>Extra Bed Cost</span><span>{extraBeds} × {money(extraBedRate ?? 0)} = {money(extraBedCost)}</span></div>}
             {showOccupancyLine(childrenWithBed, childWithBedCost) && <div className="flex justify-between"><span>With Bed Cost</span><span>{childrenWithBed} × {money(childWithBedRate ?? 0)} = {money(childWithBedCost)}</span></div>}
             {showOccupancyLine(childrenWithoutBed, childWithoutBedCost) && <div className="flex justify-between"><span>Without Bed Cost</span><span>{childrenWithoutBed} × {money(childWithoutBedRate ?? 0)} = {money(childWithoutBedCost)}</span></div>}
              </>}
-             {mealSummary && <div aria-label="Meal plan cost breakdown" className="space-y-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-1.5">
+             {batchMeals && (
+               <section aria-label="VSR meal breakdown by room group" className="space-y-2 whitespace-normal rounded-md border border-gray-200 bg-gray-50 px-2 py-1.5">
+                 <div className="font-semibold">{pendingOption ? 'Proposed VSR meals by room group' : 'VSR meals by room group'}</div>
+                 <ul className="space-y-1.5">
+                   {batchMeals.groups.map((group, index) => (
+                     <li key={index}>
+                       <div className="font-medium">
+                         {group.rooms} × {group.roomType} · {group.guests} {group.guests === 1 ? 'guest' : 'guests'}
+                       </div>
+                       <div className="text-gray-600">
+                         {group.supplierMeal}{group.addedMeals && ` · ${group.addedMeals} added by DVI`}
+                       </div>
+                     </li>
+                   ))}
+                 </ul>
+                 {batchMeals.lines.map((line) => (
+                   <div key={line.key} className="flex justify-between gap-3">
+                     <span>DVI {line.key} / night</span>
+                     <span className="text-right tabular-nums">
+                       {line.guests > 0 && line.rate ? `${line.guests} guests × ${money(line.rate)} = ` : ''}{money(line.amount)}
+                     </span>
+                   </div>
+                 ))}
+                 {batchMeals.planCode !== 'EP' && !batchMeals.breakfastAdded && (
+                   <div className="flex justify-between gap-3"><span>DVI breakfast / night</span><span>{money(0)}</span></div>
+                 )}
+                 <div className="flex justify-between gap-3 border-t border-gray-200 pt-1 font-medium">
+                   <span className="shrink-0">Final meal plan</span>
+                   <span className="text-right">
+                     {batchMeals.planCode} · {batchMeals.planName}
+                     {batchMeals.planCode !== 'EP' && ` for ${batchMeals.totalGuests} guests`}
+                   </span>
+                 </div>
+               </section>
+             )}
+             {!batchMeals && mealSummary && !hasTboFallbackRoomAmounts && <div aria-label="Meal plan cost breakdown" className="space-y-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-1.5">
                {mealSummary.lines.map((line) => <div key={line.key} className="flex justify-between gap-4"><span>{line.label}</span><span className="shrink-0 text-right tabular-nums">{line.quantity && line.rate ? `${line.quantity} × ${money(line.rate)} = ` : ''}{money(line.amount)}</span></div>)}
                <div className="flex justify-between gap-4 border-t border-gray-200 pt-1 font-medium">
                  <span>Meal Plan ({mealSummary.planCode}){mealSummary.scope === 'night' ? ' / Night' : ''}</span>
                  <span className="shrink-0 text-right tabular-nums">{mealSummary.included ? 'Included' : money(mealSummary.subtotal)}</span>
                </div>
              </div>}
-             {displaySubtotal !== null && <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold"><span>Total</span><span className="shrink-0 text-right tabular-nums">{money(displaySubtotal)}</span></div>}
+             {hasTboRoomNightBreakdown ? (
+               <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold">
+                 <span>Total</span>
+                 <span className="shrink-0 text-right tabular-nums">{money(hasTboFallbackRoomAmounts
+                   ? tboRoomNightBreakdown.reduce((sum, item) => sum + (readApiNumber(item, 'payableAmount') ?? 0), 0)
+                   : tboRoomNightBreakdown[0].nightTotal)}</span>
+               </div>
+             ) : displaySubtotal !== null && <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold"><span>Total</span><span className="shrink-0 text-right tabular-nums">{money(displaySubtotal)}</span></div>}
             {marginAmount !== null && <div className="flex justify-between gap-4"><span>Hotel Margin ({marginPercentage}%)</span><span className="shrink-0 text-right tabular-nums">{money(marginAmount)}</span></div>}
-            {tax !== null && tax > 0 && <div className="flex justify-between gap-4"><span>Service Tax</span><span className="shrink-0 text-right tabular-nums">{money(tax)}</span></div>}
+            {!hasTboRoomNightBreakdown && tax !== null && tax > 0 && <div className="flex justify-between gap-4"><span>Service Tax</span><span className="shrink-0 text-right tabular-nums">{money(tax)}</span></div>}
             <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold text-[#d546ab]"><span>Grand Total</span><span className="shrink-0 text-right tabular-nums">{money(payable)}</span></div>
           </div>
         </FloatingHoverTooltip>

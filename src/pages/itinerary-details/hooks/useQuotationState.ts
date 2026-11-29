@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+export const LEAD_GUEST_SALUTATIONS = ["Mr", "Ms", "Mrs", "Miss", "Mx", "Dr"] as const;
+
 export type AdditionalPassenger = {
   title: string;
   name: string;
@@ -60,7 +62,6 @@ export function useQuotationState() {
   const [additionalInfants, setAdditionalInfants] = useState<AdditionalPassenger[]>([]);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [prebookData, setPrebookData] = useState<any | null>(null);
-  const [tboHoldEligibilityResults, setTboHoldEligibilityResults] = useState<Array<Record<string, unknown>>>([]);
   const [isPrebooking, setIsPrebooking] = useState(false);
   const [isOpeningConfirmQuotation, setIsOpeningConfirmQuotation] = useState(false);
   const [hasAcceptedUpdatedPrice, setHasAcceptedUpdatedPrice] = useState(false);
@@ -75,7 +76,7 @@ export function useQuotationState() {
     isWalletTopUpSubmitting, setIsWalletTopUpSubmitting, agentInfo, setAgentInfo, guestDetails, setGuestDetails,
     confirmDefaultNationality, setConfirmDefaultNationality, additionalAdults, setAdditionalAdults, additionalChildren, setAdditionalChildren,
     additionalInfants, setAdditionalInfants, formErrors, setFormErrors, prebookData, setPrebookData,
-    tboHoldEligibilityResults, setTboHoldEligibilityResults, isPrebooking, setIsPrebooking,
+    isPrebooking, setIsPrebooking,
     isOpeningConfirmQuotation, setIsOpeningConfirmQuotation, hasAcceptedUpdatedPrice, setHasAcceptedUpdatedPrice,
     confirmOccupanciesTemplate, setConfirmOccupanciesTemplate,
   };

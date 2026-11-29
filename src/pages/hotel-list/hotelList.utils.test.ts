@@ -1,9 +1,13 @@
+import { getCompactSelectionRoomPricing } from './hotelList.utils';
 import { describe, expect, it } from 'vitest';
 import { findHotelRowForChangeRequest } from './hotelList.utils';
 import {
   getHotelCardGroupingIdentity,
+  getHotelOptionKey,
   getHotelRateIdentity,
+  getRoomSelectionDisplayLabel,
   findHotelSelectionForStay,
+  isMixedAxisRoomsSelection,
   isSameHotelRateIdentity,
   isSameHotelSelectionIdentity,
   isSameHotelPropertyIdentity,
@@ -12,6 +16,7 @@ import {
   isSameHotelCardIdentity,
   isSelectableHotel,
   usesAuthoritativeOccupancyPricing,
+  mergeHotelCardOptions,
   mergeHotelOptions,
   getHotelDisplayAmountPerRoom,
   getHotelBaseAmountPerRoom,
@@ -23,6 +28,7 @@ import {
   filterHotelsBySearchQuery,
   isOwnStayRow,
   applySelectedPriceSnapshotOverride,
+  buildAuthoritativeSelectedHotelRow,
 } from './hotelList.utils';
 
 describe('hotel supplier identity', () => {
@@ -39,6 +45,119 @@ describe('hotel supplier identity', () => {
     expect(row.totalExtraBedCost).toBe(1500);
     expect(row.totalChildWithoutBedCost).toBe(1000);
     expect(row.selectedPriceSnapshot).toBeUndefined();
+  });
+
+  it('does not carry previous supplier room-night rates into the new selection', () => {
+    const freshBreakdown = [{ date: '2026-11-21', roomNumber: 1, allInAmount: 1234 }];
+    const row = applySelectedPriceSnapshotOverride({
+      provider: 'tbo',
+      hotelName: 'New Family Hotel',
+      tboRoomNightBreakdown: [{ date: '2026-11-21', roomNumber: 1, allInAmount: 4447.98 }],
+    }, {
+      provider: 'tbo',
+      hotelName: 'New Family Hotel',
+      rateOptionId: 'new-rate',
+      tboRoomNightBreakdown: freshBreakdown,
+    });
+
+    expect(row.tboRoomNightBreakdown).toEqual(freshBreakdown);
+  });
+
+  it('clears previous supplier room-night rates when the new selection has no breakdown', () => {
+    const row = applySelectedPriceSnapshotOverride({
+      provider: 'tbo',
+      tboRoomNightBreakdown: [{ date: '2026-11-21', roomNumber: 1, allInAmount: 4447.98 }],
+    }, {});
+
+    expect(row.tboRoomNightBreakdown).toBeUndefined();
+  });
+
+  it('uses only the selected stay for the compact VSR batch breakdown', () => {
+    const inventory = { provider: 'tbo', tboMultiBatchStay: { hotelCode: 'previous-hotel' } };
+    const savedStay = { hotelCode: 'selected-hotel' };
+
+    expect(applySelectedPriceSnapshotOverride(inventory, {}, {
+      provider: 'tbo', tboMultiBatchStay: savedStay,
+    }).tboMultiBatchStay).toBe(savedStay);
+    expect(applySelectedPriceSnapshotOverride(inventory, {}, {
+      provider: 'tbo',
+    }).tboMultiBatchStay).toBeUndefined();
+  });
+
+  it('keeps the current server selection breakdown when snapshot identity metadata is incomplete', () => {
+    const previousRates = [{ date: '2026-11-21', roomNumber: 1, allInAmount: 4447.98 }];
+    const selectedRates = [
+      { date: '2026-11-21', roomNumber: 1, adults: 2, allInAmount: 8000 },
+      { date: '2026-11-21', roomNumber: 2, adults: 3, allInAmount: 9000 },
+    ];
+    const selected = applySelectedPriceSnapshotOverride({
+      provider: 'vsr',
+      rateOptionId: 'current-rate',
+      tboRoomNightBreakdown: previousRates,
+    }, {}, {
+      provider: 'tbo',
+      providerHotelCode: 'new-property',
+      selectedRateOptionId: 'current-rate',
+      tboRoomNightBreakdown: selectedRates,
+      selectedPriceSnapshot: {
+        provider: 'tbo',
+        providerHotelCode: 'old-property',
+        rateOptionId: 'old-rate',
+      },
+    });
+
+    expect((selected as Record<string, unknown>).selectedPriceSnapshot).toBeUndefined();
+    expect(selected.tboRoomNightBreakdown).toEqual(selectedRates);
+    expect(selected.tboRoomNightBreakdown).not.toEqual(previousRates);
+  });
+
+  it('keeps the direct selected-rate breakdown in the authoritative selection row', () => {
+    const selectedRates = [{ date: '2026-11-21', roomNumber: 2, adults: 3, allInAmount: 9000 }];
+    const selected = buildAuthoritativeSelectedHotelRow({
+      provider: 'tbo',
+      tboRoomNightBreakdown: [{ date: '2026-11-21', roomNumber: 1, allInAmount: 4447.98 }],
+    }, {
+      provider: 'tbo',
+      hotelName: 'New Family Hotel',
+      providerHotelCode: 'new-property',
+      selectedRateOptionId: 'new-rate',
+      selectedPriceSnapshot: {
+        provider: 'tbo',
+        hotelName: 'New Family Hotel',
+        providerHotelCode: 'old-property',
+        rateOptionId: 'old-rate',
+      },
+      tboRoomNightBreakdown: selectedRates,
+    });
+
+    expect((selected as Record<string, unknown>).selectedPriceSnapshot).toBeUndefined();
+    expect(selected.tboRoomNightBreakdown).toEqual(selectedRates);
+  });
+
+  it('uses the newly selected VSR breakdown and never the old inventory breakdown', () => {
+    const previousRates = [{ date: '2026-11-21', roomNumber: 1, allInAmount: 4447.98 }];
+    const currentRates = [{ date: '2026-11-21', roomNumber: 1, allInAmount: 15400.81 }];
+    const selected = buildAuthoritativeSelectedHotelRow({
+      provider: 'tbo',
+      hotelName: 'Previous Hotel',
+      tboRoomNightBreakdown: previousRates,
+    }, {
+      provider: 'tbo',
+      hotelName: 'New Family Hotel',
+      providerHotelCode: 'new-property',
+      selectedRateOptionId: 'new-rate',
+      selectedPriceSnapshot: {
+        provider: 'tbo',
+        hotelName: 'New Family Hotel',
+        providerHotelCode: 'new-property',
+        rateOptionId: 'new-rate',
+        tboRoomNightBreakdown: currentRates,
+      },
+    });
+
+    expect(selected.hotelName).toBe('New Family Hotel');
+    expect(selected.tboRoomNightBreakdown).toEqual(currentRates);
+    expect(selected.tboRoomNightBreakdown).not.toEqual(previousRates);
   });
 
   it('identifies explicitly removed stays from direct or serialized selection metadata', () => {
@@ -222,7 +341,8 @@ describe('hotel supplier identity', () => {
     ]);
     expect(options).toHaveLength(2);
     expect(options[0].rateOptions).toHaveLength(2);
-    expect(options[0].rateOptions?.map((option: any) => option.rateOptionId)).toEqual(['booking-a', 'booking-b']);
+    const rates = options[0].rateOptions;
+    expect(Array.isArray(rates) ? rates.map((option) => option.rateOptionId) : []).toEqual(['booking-a', 'booking-b']);
   });
 
   it('appends paginated pane cards without removing the first page', () => {
@@ -254,6 +374,17 @@ describe('hotel supplier identity', () => {
 
   it('keeps different supplier properties separate', () => {
     expect(getHotelCardGroupingIdentity({ provider: 'resavenue', hotelCode: '20' })).not.toBe(getHotelCardGroupingIdentity({ provider: 'resavenue', hotelCode: '21' }));
+  });
+
+  it('matches a saved offline master ID to the same property’s catalogue code', () => {
+    const saved = { provider: 'offline', canonicalHotelId: 45186, hotelCode: '45186' };
+    const catalog = { provider: 'offline', canonicalHotelId: 45186, hotelCode: '207' };
+
+    expect(isSameHotelPropertyIdentity(saved, catalog)).toBe(true);
+    expect(isSameHotelPropertyIdentity(saved, { ...catalog, canonicalHotelId: 45187 })).toBe(false);
+    expect(isSameHotelPropertyIdentity(catalog, { ...catalog, canonicalHotelId: 45187 })).toBe(false);
+    expect(isSameHotelPropertyIdentity(saved, { ...catalog, provider: 'tbo' })).toBe(false);
+    expect(isSameHotelPropertyIdentity(catalog, { ...catalog, hotelCode: '208' })).toBe(false);
   });
 
   it('uses the VSR supplier hotel code before an inconsistent internal canonical id', () => {
@@ -312,6 +443,75 @@ describe('hotel supplier identity', () => {
     const cp = getHotelRateIdentity({ provider: 'axisrooms', hotelCode: '237', rateOptionId: 'axisrooms:237:625:CP_PLAN:2026-08-25' });
     expect(map).not.toBe(cp);
     expect(map).toContain('axisrooms:237:625:map_plan:2026-08-25');
+  });
+
+  const cachedSnowLineRate = {
+    provider: 'tbo',
+    providerHotelCode: '1739775',
+    hotelName: 'Snow Line Resort',
+    roomType: 'Executive Valley View with Balcony on the Ground Floor',
+    mealPlan: 'CP',
+    totalHotelCost: 8124.01,
+    searchReference: '1739775!TB!1!TB!cached',
+    rateOptionId: '1739775!TB!1!TB!cached',
+  };
+  const savedSnowLineRate = {
+    ...cachedSnowLineRate,
+    searchReference: '1739775!TB!4!TB!saved',
+    rateOptionId: '1739775!TB!4!TB!saved',
+  };
+
+  it('keeps the saved TBO rate selected when a cached offer with the same display price comes first', () => {
+    const cached = { ...cachedSnowLineRate, bookingCode: 'shared-booking-reference' };
+    const saved = { ...savedSnowLineRate, bookingCode: 'shared-booking-reference' };
+
+    expect(mergeHotelOptions([cached], [saved]).map((option) => option.rateOptionId)).toEqual([cached.rateOptionId]);
+    expect(isSameHotelRateIdentity(cached, saved)).toBe(true);
+    expect(isSameHotelSelectionIdentity(cached, saved)).toBe(false);
+
+    const { cardOptions, selectedOption } = mergeHotelCardOptions(saved, [cached], [saved]);
+
+    expect(selectedOption).toBe(saved);
+    expect(cardOptions.map((option) => option.rateOptionId)).toEqual([saved.rateOptionId, cached.rateOptionId]);
+  });
+
+  it('uses the refreshed exact TBO rate and keeps other meal options available', () => {
+    const refreshed = { ...savedSnowLineRate, totalHotelCost: 8300 };
+    const mealUpgrade = { ...refreshed, mealPlan: 'MAP' };
+
+    const { cardOptions, selectedOption } = mergeHotelCardOptions(savedSnowLineRate, [cachedSnowLineRate, mealUpgrade, refreshed]);
+
+    expect(selectedOption).toBe(refreshed);
+    expect(cardOptions).toContain(mealUpgrade);
+    expect(isSameHotelSelectionIdentity(mealUpgrade, savedSnowLineRate)).toBe(false);
+  });
+
+  it('uses the saved AxisRooms allocation when a compact summary shares its rate reference', () => {
+    const saved = {
+      provider: 'axisrooms', canonicalHotelId: 95, hotelCode: 'AX_DVI_HOTEL_95',
+      hotelName: 'CLOUDS VALLEY', roomType: 'Valley View Double', mealPlan: 'CP',
+      rateOptionId: 'axisrooms:95:231:231|CP_PLAN:2026-12-20',
+      roomSelections: [
+        { roomId: 231, roomType: 'Valley View Double' },
+        { roomId: 232, roomType: 'Deluxe' },
+      ],
+      totalHotelCost: 9095, extraBedCount: 1, extraBedAmount: 1000,
+    };
+    const compact = { ...saved, roomType: '1 Valley View Double\n2 Deluxe', roomSelections: undefined };
+    const inventory = { ...saved, roomSelections: undefined };
+    const otherMeal = { ...compact, mealPlan: 'MAP' };
+
+    expect(isSameHotelRateIdentity(compact, saved)).toBe(true);
+    expect(isSameHotelSelectionIdentity(compact, saved)).toBe(false);
+    expect(isMixedAxisRoomsSelection(compact)).toBe(false);
+
+    const { cardOptions, selectedOption } = mergeHotelCardOptions(saved, [compact, inventory, otherMeal]);
+
+    expect(selectedOption).toBe(saved);
+    expect(cardOptions.filter((option) => getHotelOptionKey(option) === getHotelOptionKey(saved))).toEqual([saved]);
+    expect(cardOptions).toContain(otherMeal);
+    expect(getRoomSelectionDisplayLabel(cardOptions[0], '', 2)).toBe('1 Room Deluxe\n1 Room Double');
+    expect(cardOptions[0]).toMatchObject({ totalHotelCost: 9095, extraBedCount: 1, extraBedAmount: 1000 });
   });
 
   it('matches an exact MAP rate across provider hotel-code aliases', () => {
@@ -439,4 +639,18 @@ describe('findHotelRowForChangeRequest', () => {
       hotelName: 'Legacy row',
     });
   });
+});
+
+describe('persisted compact room pricing', () => {
+ const row = {hotelId: 45379, mealPlan: 'EP', totalHotelCost: 5880.02, totalRoomCost: 5250};
+ const selected = {canonicalHotelId: 45379, mealPlan: 'EP', totalPrice: 5880.02, totalRoomCost: 0};
+ it('retains the matching API room cost instead of a compact placeholder zero', () => {
+  expect(getCompactSelectionRoomPricing(row, selected)).toEqual({totalRoomCost: 5250});
+ });
+ it('does not transfer a previous hotel or rate cost into a new selection', () => {
+  expect(getCompactSelectionRoomPricing(row, {...selected, canonicalHotelId: 22})).toEqual({});
+  expect(getCompactSelectionRoomPricing(row, {...selected, totalPrice: 9000})).toEqual({});
+  expect(getCompactSelectionRoomPricing(row, {...selected, mealPlan: 'CP'})).toEqual({});
+  expect(getCompactSelectionRoomPricing(row, {...selected, provider: 'tbo', selectedPriceSnapshot: {}})).toEqual({});
+ });
 });

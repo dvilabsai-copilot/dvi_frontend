@@ -240,6 +240,8 @@ export function useHotelSelectionState({
             ...buildAuthoritativeSelectedHotelRow(base as Record<string, unknown>, selected),
             groupType,
             itineraryRouteId: Number(route.routeId || 0),
+            day: routeCandidate?.day || exactCandidate?.day || '',
+            destination: exactCandidate?.destination || routeCandidate?.destination || '',
             routeId: Number(route.routeId || 0),
             date: String(route.routeDate || '').slice(0, 10),
             checkInDate: String(route.routeDate || '').slice(0, 10),
@@ -247,6 +249,8 @@ export function useHotelSelectionState({
             // explicit property identity matched; never substitute a provider
             // property code for the canonical internal ID.
             hotelId: Number(selected.canonicalHotelId || exactCandidate?.hotelId || 0),
+            itineraryPlanHotelDetailsId: selected.itineraryPlanHotelDetailsId
+              ?? exactCandidate?.itineraryPlanHotelDetailsId,
             hotelName: String(selected.hotelName || ''),
             category: (base as any).category ?? 0,
             roomType: String(selected.roomType || ''),

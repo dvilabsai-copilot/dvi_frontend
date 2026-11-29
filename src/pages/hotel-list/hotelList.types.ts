@@ -1,8 +1,9 @@
 import type { AgentOption } from "@/services/accountsManagerApi";
 import type { StayExtensionPreviewResponse } from "@/services/itinerary";
 import type { ItineraryHotelRow, ItineraryHotelTab } from "../ItineraryDetails";
-import type { ItineraryHotelIndexEntry, ItineraryHotelSelectionGroupState } from "../itinerary-details/itinerary-details.types";
-import type { HotelAvailabilityChangeSummary } from "../itinerary-details/itinerary-details.types";
+import type { ItineraryHotelIndexEntry, ItineraryHotelSelectionGroupState, TboBatchMealPlanQuote } from "../itinerary-details/itinerary-details.types";
+import type { CostBreakdown, HotelAvailabilityChangeSummary } from "../itinerary-details/itinerary-details.types";
+import type { SavedTboMultiBatchStay } from "../itinerary-details/utils/tboMultiBatchBookingSelection.utils";
 import type {
   HotelSelectionPreviewOptions,
   HotelSelectionPreviewResult,
@@ -19,6 +20,8 @@ export type HotelSelectionUpdate = {
   checkInDate: string;
   checkOutDate: string;
   groupType: number;
+  tboMultiBatchStay?: SavedTboMultiBatchStay;
+  itineraryPlanHotelDetailsId?: number;
   mealPlan?: string;
   /** Supplier-specific rate identity used to match the current snapshot. */
   rateOptionId?: string;
@@ -58,6 +61,7 @@ export type HotelListProps = {
   showHotelMargins?: boolean;
   hotelAvailability?: {
     sharedHotelInventory?: ItineraryHotelRow[];
+    vsrHotelCardLimit?: number;
     hasSupplierHotels: boolean;
     supplierHotelCount: number;
     placeholderRowCount: number;
@@ -122,9 +126,10 @@ export type HotelListProps = {
   onResetHotels?: () => Promise<unknown>;
   onShowOfflineHotels?: (routeId?: number) => void | Promise<void>;
   onAcknowledgeAvailabilityChanges?: (selectionIds: number[], previewId?: string) => Promise<{ appliedCount: number; selectionIds: number[] }>;
-  onRefreshHotelAvailability?: () => Promise<unknown>;
+  onRefreshHotelAvailability?: () => Promise<{ ratesUnchanged: boolean } | null>;
   offlineVisibleRouteIds?: number[];
-  onGroupTypeChange?: (groupType: number) => void;
+  selectedGroupType?: number | null;
+  onGroupTypeChange?: (groupType: number, tabTotal: number) => Promise<number | null>;
   onGetSaveFunction?: (saveFn: () => Promise<boolean>) => void;
   readOnly?: boolean;
   isExpiredItinerary?: boolean;
@@ -170,7 +175,7 @@ export type HotelListProps = {
   childWithoutBedCount?: number;
   onHotelSelectionsChange?: (
     selections: Record<number, HotelSelectionUpdate | null>,
-    financialSummary?: { overallCost?: number | string | null; costBreakdown?: Record<string, unknown> | null },
+    financialSummary?: { overallCost?: number | string | null; costBreakdown?: CostBreakdown | null },
   ) => void;
   onTemporarySelectionCostPreview?: (
     selections: Record<number, HotelSelectionUpdate | null>,
@@ -210,6 +215,12 @@ export type HotelRoomDetail = {
   itineraryPlanHotelRoomDetailsId?: number;
   hotelId?: number;
   hotelName?: string;
+  hotelCode?: string;
+  roomType?: string;
+  houseboatOnly?: boolean;
+  tboRoomBatches?: unknown;
+  batchSupplierQuote?: { amount: number; currency: string } | null;
+  batchMealPlanQuotes?: TboBatchMealPlanQuote[];
   images?: string[];
   primaryImageUrl?: string | null;
   hotelCategory?: number | null;
@@ -250,19 +261,12 @@ export type PendingHotelAction = {
   routeDate: string;
   groupType?: number;
   multiNightPreview?: StayExtensionPreviewResponse | null;
+  operationPricing?: { dates: string[] };
   skipCostPreview?: boolean;
   keepExpanded?: boolean;
   keepExpandedRowKey?: string | null;
   manualRoomMealMismatchWarning?: ManualRoomMealMismatchWarning | null;
   selectionIntent?: 'HOTEL' | 'ROOM_TYPE' | 'MEAL_PLAN' | 'RATE_OPTION';
-  /** Fresh VSR PreBook hold check for the rate shown in the confirmation dialog. */
-  vsrHoldEligibility?: {
-    holdable: boolean;
-    reason?: string;
-    lastCancellationDeadline?: string | null;
-    bufferDays?: number;
-    error?: string;
-  } | null;
   singleNightOnly?: boolean;
   onSelectionApplied?: () => void;
   onBeforeSelectionConfirm?: (action: PendingHotelAction) => Promise<boolean>;

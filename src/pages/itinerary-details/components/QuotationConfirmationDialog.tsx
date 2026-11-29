@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { getSavedTboMultiBatchStay } from "../utils/tboMultiBatchBookingSelection.utils";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import { AlertTriangle, UserRound, WalletCards, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { hasOfflineConfirmation, offlineHotelBookingApi, type OfflineStayIdentity } from "@/pages/hotel-list/offlineHotelBooking";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { getAuthenticatedRoleId, getAuthenticatedUser, isTravelExpertUIAccount } from "@/services/accessControl";
 import { QuotationConfirmationDialogShell } from "../QuotationConfirmationDialogShell";
@@ -11,11 +13,14 @@ import { QuotationPassengerForm } from "../QuotationPassengerForm";
 import { QuotationTravelDetailsForm } from "../QuotationTravelDetailsForm";
 import { QuotationDialogFooter } from "../QuotationDialogFooter";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { applyContinuousVsrRefundability, getHotelHoldEligibility, resolveHotelDetailsIdsFromRows } from "../utils/hotelHoldEligibility.utils";
+import { applyContinuousVsrRefundability, getHotelHoldEligibility, resolveHotelDetailsIdsFromRows, resolveHotelHoldCheckInDate } from "../utils/hotelHoldEligibility.utils";
 import { hasStaleHotelHoldForSelection } from "../utils/hotelHoldStatus.utils";
 import { ItineraryService } from "@/services/itinerary";
 import { HotelierContactDialog } from "./HotelierContactDialog";
 import type { OfflineHotelPaymentConfirmation } from "../utils/offlineHotelPaymentConfirmation.types";
+import type { HoldPriceChange, ReviewHoldPrices } from "../utils/tboHoldPriceApproval";
+import type { VsrConfirmationReview } from "../hooks/useQuotationConfirmationSubmission";
+import { HotelAvailabilityReviewDialog } from "@/pages/hotel-list/HotelAvailabilityReviewDialog";
 
 type HotelHoldPolicyDecision = {
   allowed: boolean;
@@ -40,6 +45,7 @@ const getProfileInitials = (name: string): string => {
 };
 
 type QuotationConfirmationDialogProps = {
+  offlineBookingScope?: { planId: number; groupType: number };
   open: ComponentProps<typeof QuotationConfirmationDialogShell>["open"];
   onOpenChange: ComponentProps<typeof QuotationConfirmationDialogShell>["onOpenChange"];
   overview: ComponentProps<typeof QuotationConfirmationOverview>;
@@ -47,10 +53,14 @@ type QuotationConfirmationDialogProps = {
   passenger: ComponentProps<typeof QuotationPassengerForm>;
   travel: ComponentProps<typeof QuotationTravelDetailsForm>;
   footer: ComponentProps<typeof QuotationDialogFooter>;
-  onHoldHotels: (options?: { acknowledgePaymentRequired?: boolean }) => Promise<boolean>;
+  onHoldHotels: (options?: { acknowledgePaymentRequired?: boolean; excludedHotelDetailsIds?: readonly number[]; reviewHoldPrices?: ReviewHoldPrices }) => Promise<boolean>;
   onSaveGuestDetails: () => Promise<boolean>;
   requestHotelListChange: (routeId: number, routeDate: string) => void;
   isPrebooking: boolean;
+  vsrConfirmationReview?: VsrConfirmationReview | null;
+  clearVsrConfirmationReview?: () => void;
+  onReviewVsrRates?: () => void;
+  onApproveVsrFare?: (approvalToken: string) => void;
 };
 
 /**
@@ -70,8 +80,19 @@ export function QuotationConfirmationDialog({
   onSaveGuestDetails,
   requestHotelListChange,
   isPrebooking,
+  vsrConfirmationReview,
+  clearVsrConfirmationReview,
+  onReviewVsrRates,
+  onApproveVsrFare,
+  offlineBookingScope,
 }: QuotationConfirmationDialogProps) {
+  const fareApprovalToken = vsrConfirmationReview?.approvalToken;
   const [isHoldingHotels, setIsHoldingHotels] = useState(false);
+  const [holdPriceChanges, setHoldPriceChanges] = useState<HoldPriceChange[]>([]);
+  const holdPriceDecision = useRef<((approved: boolean) => void) | null>(null);
+  const holdActionInFlight = useRef(false);
+  const bookingOpen = useRef(open);
+  bookingOpen.current = open;
   const [isSavingGuestDetails, setIsSavingGuestDetails] = useState(false);
   const [holdPolicyMessage, setHoldPolicyMessage] = useState<string | null>(null);
   const [nonHoldableVsrHotels, setNonHoldableVsrHotels] = useState<string[]>([]);
@@ -89,6 +110,52 @@ export function QuotationConfirmationDialog({
   const [offlinePaymentQueue, setOfflinePaymentQueue] = useState<Array<Record<string, unknown>>>([]);
   const [offlinePaymentConfirmations, setOfflinePaymentConfirmations] = useState<OfflineHotelPaymentConfirmation[]>([]);
   const hasHotelBookingFlow = hotelReview.requiresHotelBookingFlow;
+  const [offlineConfirmations, setOfflineConfirmations] = useState<{
+    key: string; stays: OfflineStayIdentity[]; failed?: boolean;
+  }>();
+  const { planId: offlinePlanId = 0, groupType: offlineGroupType = 0 } = offlineBookingScope ?? {};
+  const offlineKey = hasHotelBookingFlow && offlinePlanId > 0 && offlineGroupType > 0 ? `${offlinePlanId}:${offlineGroupType}` : "";
+  useEffect(() => {
+    if (!open || !offlineKey) {
+      setOfflineConfirmations(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    void offlineHotelBookingApi.confirmedStays(offlinePlanId, offlineGroupType, controller.signal).then(
+      (stays) => { if (!controller.signal.aborted) setOfflineConfirmations({ key: offlineKey, stays }); },
+      () => { if (!controller.signal.aborted) setOfflineConfirmations({ key: offlineKey, stays: [], failed: true }); },
+    );
+    return () => controller.abort();
+  }, [open, offlineKey, offlinePlanId, offlineGroupType]);
+  const savedConfirmations = offlineConfirmations?.key === offlineKey ? offlineConfirmations.stays : [];
+  const offlineLookupFailed = offlineConfirmations?.key === offlineKey && offlineConfirmations.failed === true;
+  const holdStatusReady = !offlineKey || (offlineConfirmations?.key === offlineKey && !offlineLookupFailed);
+  const confirmedOfflineIds = new Set((hotelReview.hotelRows || []).flatMap((row) =>
+    Number(row.groupType) === offlineGroupType &&
+    hasOfflineConfirmation(row, String(row.date || row.itineraryRouteDate || row.checkInDate || ""), savedConfirmations)
+      ? resolveHotelDetailsIdsFromRows(row)
+      : [],
+  ));
+  const settleHoldPriceReview = useCallback((approved: boolean) => {
+    const decide = holdPriceDecision.current;
+    holdPriceDecision.current = null;
+    decide?.(approved);
+    setHoldPriceChanges([]);
+  }, []);
+  useEffect(() => {
+    if (!open) settleHoldPriceReview(false);
+    return () => {
+      holdPriceDecision.current?.(false);
+      holdPriceDecision.current = null;
+    };
+  }, [open, settleHoldPriceReview]);
+  const reviewHoldPrices: ReviewHoldPrices = (changes) => {
+    if (holdPriceDecision.current || !bookingOpen.current) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      holdPriceDecision.current = resolve;
+      setHoldPriceChanges(changes);
+    });
+  };
   const refreshHoldRequests = hotelReview.refreshHoldRequests;
   useEffect(() => {
     if (!open || !hasHotelBookingFlow || !refreshHoldRequests) return;
@@ -131,6 +198,11 @@ export function QuotationConfirmationDialog({
     [...hotelReview.prebookHotelEntries, ...hotelReview.nonTboSelectedHotelEntries],
     reviewRouteOrder,
   );
+  const hasSplitVsrStay = selectedReviewHotels.some((hotel) => getSavedTboMultiBatchStay(hotel as unknown as Record<string, unknown>));
+  const hotelsToReviewForHold = selectedReviewHotels.filter((hotel) =>
+    !resolveHotelDetailsIdsFromRows(hotel, hotelReview.hotelRows || []).some((id) => confirmedOfflineIds.has(id)),
+  );
+  const allStaysConfirmedOffline = selectedReviewHotels.length > 0 && hotelsToReviewForHold.length === 0;
   const selectedHotelDetailsIds = Array.from(new Set(selectedReviewHotels.flatMap((hotel) => (
     resolveHotelDetailsIdsFromRows(hotel, hotelReview.hotelRows || [])
   ))));
@@ -138,7 +210,7 @@ export function QuotationConfirmationDialog({
     hotelName: String(hotel.hotelName || ""),
     hotelDetailsIds: resolveHotelDetailsIdsFromRows(hotel, hotelReview.hotelRows || []),
   }));
-  const staleHotelHoldBlocksConfirmation = hasHotelBookingFlow && hasStaleHotelHoldForSelection(
+  const staleHotelHoldBlocksConfirmation = hasHotelBookingFlow && !hasSplitVsrStay && hasStaleHotelHoldForSelection(
     selectedHotelDetailsIds,
     (hotelReview.holdRequests || []) as Record<string, unknown>[],
     Date.now(),
@@ -230,17 +302,17 @@ export function QuotationConfirmationDialog({
       : undefined,
   };
   const nonHoldableVsrNames = Array.from(new Set(
-    selectedReviewHotels
+    hotelsToReviewForHold
       .map((entry) => ({ entry, eligibility: getHotelHoldEligibility(entry) }))
       .filter(({ eligibility }) => eligibility.provider === "tbo" && !eligibility.holdable)
+      .filter(({ eligibility }) => eligibility.reason !== "VSR_HOTEL_UNAVAILABLE")
       .map(({ entry }) => String(entry.hotelName || "VSR hotel").trim())
       .filter(Boolean),
   ));
-  const hasHoldableHotel = selectedReviewHotels.some((entry) => getHotelHoldEligibility(entry).holdable);
-  const holdCheckInDates = Array.from(new Set(selectedReviewHotels.map((entry) => {
-    const snapshot = (entry.selectedPriceSnapshot || entry.selected_price_snapshot) as Record<string, unknown> | undefined;
-    return String(entry.checkInDate || entry.check_in || snapshot?.checkInDate || snapshot?.check_in || "").slice(0, 10);
-  }).filter(Boolean))).sort();
+  const hasHoldableHotel = hotelsToReviewForHold.some((entry) => getHotelHoldEligibility(entry).holdable);
+  const holdCheckInDates = Array.from(new Set(hotelsToReviewForHold
+    .map((entry) => resolveHotelHoldCheckInDate(entry))
+    .filter(Boolean))).sort();
   const holdCheckInDateKey = holdCheckInDates.join("|");
 
   useEffect(() => {
@@ -281,9 +353,11 @@ export function QuotationConfirmationDialog({
   }, [open, hasHotelBookingFlow, holdCheckInDateKey]);
 
   const handleHoldHotels = async (acknowledgePaymentRequired = false) => {
+    if (holdActionInFlight.current || !holdStatusReady) return;
+    holdActionInFlight.current = true;
     setIsHoldingHotels(true);
     try {
-      await onHoldHotels({ acknowledgePaymentRequired });
+      await onHoldHotels({ acknowledgePaymentRequired, excludedHotelDetailsIds: [...confirmedOfflineIds], reviewHoldPrices });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error || "");
       if (/HOTEL_HOLD_PAYMENT_REQUIRED/i.test(message)) {
@@ -294,7 +368,18 @@ export function QuotationConfirmationDialog({
         setHoldPolicyMessage(message.replace(/^HOTEL_HOLD_NOT_ALLOWED:\s*/i, ""));
       }
     } finally {
+      holdActionInFlight.current = false;
       setIsHoldingHotels(false);
+    }
+  };
+
+  const handleHoldHotel: NonNullable<QuotationConfirmationDialogProps["hotelReview"]["onHoldHotel"]> = async (selectionIds, hotelierContact) => {
+    if (holdActionInFlight.current || !holdStatusReady || selectionIds.some((id) => confirmedOfflineIds.has(id))) return false;
+    holdActionInFlight.current = true;
+    try {
+      return await hotelReview.onHoldHotel?.(selectionIds, hotelierContact, reviewHoldPrices);
+    } finally {
+      holdActionInFlight.current = false;
     }
   };
 
@@ -326,19 +411,18 @@ export function QuotationConfirmationDialog({
   const holdPolicyCouldNotBeVerified = holdPolicyBlocked
     && holdPolicyDecisions.some((decision) => !decision.verified);
 
-  // Reuse the same hold/confirm actions in the hotel header for Travel Expert accounts only.
-  // All API calls, disabled states, and validation stay unchanged.
+  // Travel Experts have the package actions in the hotel header.
   const travelExpertHeaderActions = moveActionsToHotelHeader ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <Button
+      {!allStaysConfirmedOffline && <Button
         type="button"
         className="bg-[#ff9900] font-bold text-white hover:bg-[#e68a00]"
         onClick={() => void handleHoldHotels()}
-        disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked}
-        title={holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : allHotelsHeld ? "All hotels already have an active hold request." : undefined}
+        disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady}
+        title={allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
       >
         {overview.isOpeningConfirmQuotation ? "Preparing Package..." : isCheckingHoldPolicy ? "Checking Hold..." : isPrebooking || isHoldingHotels ? "Holding Hotels..." : holdPolicyBlocked ? "Hold Unavailable" : "Hold Hotels"}
-      </Button>
+      </Button>}
       <QuotationDialogFooter {...confirmationFooter} showCancel={false} stitchStyle />
     </div>
   ) : null;
@@ -388,9 +472,13 @@ export function QuotationConfirmationDialog({
 
         {hasHotelBookingFlow && <section className="space-y-4">
           <div id="hotel-review-details" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-            {holdPolicyBlocked && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{holdPolicyCouldNotBeVerified ? "Hold eligibility could not be verified. Refresh the itinerary and try again; immediate payment remains available." : "Hold not available for this stay. Immediate payment is required."}</p>}
+            {offlineLookupFailed && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="alert">Could not check offline confirmations. Reopen the popup to retry.</p>}
+            {holdPolicyBlocked && !allHotelsHeld && holdStatusReady && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{holdPolicyCouldNotBeVerified ? "Hold eligibility could not be verified. Refresh the itinerary and try again; immediate payment remains available." : "Hold not available for this stay. Immediate payment is required."}</p>}
             <QuotationHotelReviewSections
               {...hotelReview}
+              onHoldHotel={hotelReview.onHoldHotel && holdStatusReady ? handleHoldHotel : undefined}
+              offlineConfirmedStays={savedConfirmations}
+              offlineConfirmedHotelDetailsIds={confirmedOfflineIds}
               onBeforeHoldOfflineHotel={validatePrimaryGuestBeforeOfflineHold}
               holdPolicyBlocked={holdPolicyBlocked}
               headerActions={travelExpertHeaderActions}
@@ -428,12 +516,12 @@ export function QuotationConfirmationDialog({
           </details>
           {!moveActionsToHotelHeader && (
             <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-end">
-              {hasHotelBookingFlow && <Button
+              {hasHotelBookingFlow && !allStaysConfirmedOffline && <Button
                 type="button"
                 className="bg-[#ff9900] font-bold text-white hover:bg-[#e68a00]"
                 onClick={() => void handleHoldHotels()}
-                disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked}
-                title={holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : allHotelsHeld ? "All hotels already have an active hold request." : undefined}
+                disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady}
+                title={allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
               >
                 {overview.isOpeningConfirmQuotation ? "Preparing Package..." : isCheckingHoldPolicy ? "Checking Hold..." : isPrebooking || isHoldingHotels ? "Holding Hotels..." : holdPolicyBlocked ? "Hold Unavailable" : "Hold Hotels"}
               </Button>}
@@ -442,6 +530,61 @@ export function QuotationConfirmationDialog({
           )}
         </section>
       </div>
+      <HotelAvailabilityReviewDialog
+        open={holdPriceChanges.length > 0}
+        dismissible
+        onOpenChange={(nextOpen) => { if (!nextOpen) settleHoldPriceReview(false); }}
+        description="VSR returned updated prices for these stays. Approve them to place the holds."
+        actions={<>
+          <Button type="button" variant="outline" onClick={() => settleHoldPriceReview(false)}>Keep saved prices</Button>
+          <Button type="button" onClick={() => settleHoldPriceReview(true)}>Approve and Hold</Button>
+        </>}
+      >
+          <ul className="max-h-80 space-y-3 overflow-y-auto">
+            {holdPriceChanges.map((change) => {
+              const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: change.currency });
+              return (
+                <li key={change.selectionIds.join(",")} className="rounded-lg border p-3">
+                  <p className="mb-2 font-medium">{change.hotelName}</p>
+                  <dl className="grid grid-cols-2 gap-2 text-sm">
+                    <dt>Previous supplier rate</dt><dd>{money.format(change.previousAmount)}</dd>
+                    <dt>Latest supplier rate</dt><dd className="font-semibold">{money.format(change.newAmount)}</dd>
+                  </dl>
+                </li>
+              );
+            })}
+          </ul>
+      </HotelAvailabilityReviewDialog>
+      <HotelAvailabilityReviewDialog
+        open={open && Boolean(vsrConfirmationReview)}
+        onOpenChange={(nextOpen) => { if (!nextOpen) clearVsrConfirmationReview?.(); }}
+        description={vsrConfirmationReview?.message ?? ""}
+        actions={<>
+          <Button type="button" variant="outline" onClick={clearVsrConfirmationReview}>Close</Button>
+          {fareApprovalToken && onApproveVsrFare ? (
+            <Button type="button" disabled={footer.isConfirmingQuotation}
+              onClick={() => onApproveVsrFare(fareApprovalToken)}>
+              Approve fares &amp; confirm
+            </Button>
+          ) : (
+            <Button type="button" onClick={onReviewVsrRates}>Check Availability</Button>
+          )}
+        </>}
+      >
+        {Boolean(vsrConfirmationReview?.rates.length) && (
+          <ul className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
+            {vsrConfirmationReview?.rates.map((rate, index) => (
+              <li key={rate.routeId + "-" + index} className="rounded-lg border border-[#ddd6fe] bg-[#faf9ff] p-3 text-sm">
+                <p className="font-semibold text-[#4a4260]">{rate.hotelName}{rate.roomCount ? ' · ' + rate.roomCount + ' rooms' : ''}</p>
+                <div className="mt-2 grid gap-2 md:grid-cols-2">
+                  <div className="rounded border bg-white p-2">{rate.roomCount ? "Previous hotel total" : "Previous supplier rate"} <span className="block">{overview.formatCurrency(rate.previousAmount)}</span></div>
+                  <div className="rounded border bg-white p-2">{rate.roomCount ? "Revised hotel total" : "Latest supplier rate"} <span className="block font-semibold">{overview.formatCurrency(rate.newAmount)}</span></div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </HotelAvailabilityReviewDialog>
       <Dialog open={Boolean(holdPolicyMessage)} onOpenChange={(nextOpen) => { if (!nextOpen) setHoldPolicyMessage(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

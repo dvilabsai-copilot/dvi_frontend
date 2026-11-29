@@ -1,0 +1,97 @@
+name: Deploy Hostinger frontend
+
+on:
+  push:
+    branches: [staging]
+    tags: ['hostinger-web-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hostinger-frontend-${{ github.ref_type }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.deleted != true
+    environment: ${{ github.ref_type == 'tag' && 'hostinger-production-web' || 'hostinger-staging-web' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require a repository admin to initiate the production frontend deploy
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$PRODUCTION_ACTOR/permission" --jq '.permission')
+          if [[ "$permission" != admin ]]; then
+            echo 'Only repository admins can deploy the production frontend.' >&2
+            exit 1
+          fi
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose public domain
+        id: release
+        run: |
+          set -euo pipefail
+          revision=$(git rev-parse HEAD)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              git merge-base --is-ancestor "$revision" origin/staging
+              target=apex
+              ssh_user=dvi-web-production
+              origin=https://dvi.travel
+          else
+              target=staging
+              ssh_user=dvi-web-staging
+              origin=https://staging.dvi.travel
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "ssh_user=$ssh_user" >> "$GITHUB_OUTPUT"
+          echo "origin=$origin" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Build frontend
+        env:
+          VITE_TRANSPORT_EARLY_ARRIVAL_CUTOFF: ${{ vars.STAGING_TRANSPORT_EARLY_ARRIVAL_CUTOFF || '08:00' }}
+          VITE_API_DVI_BASE_URL: ${{ steps.release.outputs.origin }}
+          VITE_ADMIN_ORIGIN: ${{ steps.release.outputs.origin }}
+          VITE_IMPERSONATION_ORIGIN: ${{ steps.release.outputs.origin }}
+          VITE_IMPERSONATION_API_BASE_URL: ${{ steps.release.outputs.origin }}
+        run: npm run build
+
+      - name: Publish frontend to Hostinger
+        env:
+          DEPLOY_KEY: ${{ secrets.HOSTINGER_WEB_DEPLOY_KEY }}
+          revision: ${{ steps.release.outputs.revision }}
+          target: ${{ steps.release.outputs.target }}
+          ssh_user: ${{ steps.release.outputs.ssh_user }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY"
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' '189.72.156.212 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHHd537bqKbawb+/Gm0tZdF8KFcorPOWVHujQVrUQOAZ' > "$ssh_dir/known_hosts"
+          tar --create --gzip --file=- --directory=dist . |
+            ssh -T -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+              -o ConnectTimeout=20 -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
+              "$ssh_user@189.72.156.212" "deploy $revision $target"

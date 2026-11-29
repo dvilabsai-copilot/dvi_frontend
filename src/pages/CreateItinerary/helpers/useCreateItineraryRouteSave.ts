@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useRef } from "react";
+import { startDviJourney, awaitDviJourneyDetails, cancelDviJourney, completeDviJourneyWithoutDetails, getDviJourneySnapshot } from "@/lib/dviJourneyEvents";
 import { api, ApiError } from "@/lib/api";
 import {
   quickOnboardAgent,
@@ -12,6 +13,7 @@ import {
   invalidateDetailsDeduped,
 } from "@/pages/itinerary-details/utils/details-dedupe";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
+import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -308,6 +310,7 @@ const buildInlineRoutePayloads = (basePayload: any) => {
       itinerary_route_id: 0,
       location_name: String(row.source).trim(),
       next_visiting_location: String(row.next).trim(),
+      prefer_houseboats: dayIndex < rows.length - 1 ? row.preferHouseboats : false,
       itinerary_route_date: routeDateToIso(row.date),
       no_of_days: dayIndex + 1,
       no_of_km: Number(row.no_of_km || 0),
@@ -378,6 +381,24 @@ const handleSaveWithType = async (
 if (isSavingRef.current) return; // sync guard prevents double-fire before setState re-render
 
 isSavingRef.current = true;
+// This begins only after the final route choice, immediately before the actual save API.
+if (context.dviEnableJourneyAnimation) {
+  // DVI_ENTERED_ROUTES_INFINITY_V1: the preview must not change saving or persistence.
+  // Read main day-by-day rows plus validated Add Route drafts, if any.
+  const dviEnteredRoutes = Array.isArray(routeDetails) ? [...routeDetails] : [];
+  if (typeof getAdditionalLegPayloads === "function") {
+    try {
+      const additional = getAdditionalLegPayloads();
+      if (Array.isArray(additional)) for (const leg of additional) {
+        if (leg && Array.isArray(leg.routes)) dviEnteredRoutes.push(...leg.routes);
+      }
+    } catch {
+      // Never block the actual save because of decorative route visualization.
+    }
+  }
+  startDviJourney({ from: context.dviJourneyFrom, to: context.dviJourneyTo,
+    preference: itineraryPreference, routes: dviEnteredRoutes });
+}
 
 let pendingAgentForActivation:
   | {
@@ -948,25 +969,32 @@ if (isAppending) {
         const normalizeLocation = (value: unknown) =>
           String(value ?? "").trim().toLowerCase();
 
-        const savedDate = String(
-          savedRoute.itinerary_route_date ?? ""
-        ).slice(0, 10);
+   const normalizeRouteDate = (value: unknown) =>
+  String(value ?? "").trim().slice(0, 10);
 
-        return (
-          savedDate === nextRoute?.itinerary_route_date &&
-          normalizeLocation(savedRoute.location_name) ===
-            normalizeLocation(nextRoute?.location_name) &&
-          normalizeLocation(savedRoute.next_visiting_location) ===
-            normalizeLocation(nextRoute?.next_visiting_location)
-        );
+return (
+  normalizeRouteDate(savedRoute.itinerary_route_date) ===
+    normalizeRouteDate(nextRoute?.itinerary_route_date) &&
+  normalizeLocation(savedRoute.location_name) ===
+    normalizeLocation(nextRoute?.location_name) &&
+  normalizeLocation(savedRoute.next_visiting_location) ===
+    normalizeLocation(nextRoute?.next_visiting_location) &&
+  Boolean(savedRoute.prefer_houseboats) === Boolean(nextRoute?.prefer_houseboats)
+);
       });
 
-    if (!sameRoutes) {
-      throw new Error(
-        `Route ${index + 1} was modified. ` +
-        "Save changes to existing legs before appending new routes."
-      );
-    }
+if (!sameRoutes) {
+  const proceed = window.confirm(
+    `Leg ${index + 1} has differences from its saved version.\n\n` +
+    "Do you want to add the new Leg while keeping this " +
+    "previous Leg's already-saved details unchanged?\n\n" +
+    "Any unsaved edits to this previous Leg will NOT be saved."
+  );
+
+  if (!proceed) {
+    return;
+  }
+}
   }
 
   // Reuse existing legs. Do not rebuild them merely
@@ -1306,8 +1334,10 @@ setSaveProgressPercent(100);
 // Do not show the "Itinerary created" popup after creating a new itinerary.
 if (isUpdate) {
   toast({
-    title: "Itinerary updated",
-    description: "The itinerary has been updated successfully.",
+    title: res?.revisionCreated === true ? "Revision saved" : "Itinerary updated",
+    description: res?.revisionCreated === true && quoteId
+      ? `Saved as ${quoteId}. Open Revision History to see the previous quote.`
+      : "The itinerary has been updated successfully.",
   });
 }
 setSaveErrorMessage(null);
@@ -1331,6 +1361,7 @@ if (addRouteAfterSaveRef?.current) {
     dviPreference: String(itineraryPreference),
   });
 
+  completeDviJourneyWithoutDetails();
   navigate(`/create-itinerary?${params.toString()}`, {
     replace: true,
   });
@@ -1403,6 +1434,7 @@ try {
   );
 }
 
+awaitDviJourneyDetails(String(quoteId));
 navigate(`/itinerary-details/${quoteId}`, {
   replace: true,
   state: {
@@ -1425,6 +1457,7 @@ return;
 
     // Fallback: if quoteId is missing, keep old behavior (stay on edit page)
     if (nextId) {
+      completeDviJourneyWithoutDetails();
       navigate(`/create-itinerary?id=${nextId}`, { replace: true });
     }
 } catch (err) {
@@ -1493,6 +1526,7 @@ if (addRouteAfterSaveRef) {
             ? "Open the saved itinerary to retry hotel availability automatically."
             : "Vehicle pricing failed. Use the explicit retry on the recovery page.",
         });
+        awaitDviJourneyDetails(partialQuoteId);
         navigate(`/itinerary-details/${partialQuoteId}`, {
           replace: true,
           state: { partialSave: partialSaveState } satisfies ItineraryDetailsLocationState,
@@ -1500,10 +1534,7 @@ if (addRouteAfterSaveRef) {
         return;
       }
     }
-    const errorMessage =
-      err instanceof Error && err.message.trim()
-        ? err.message
-        : "There was an error while saving the itinerary.";
+    const errorMessage = getItinerarySaveErrorMessage(err);
     setSaveErrorMessage(errorMessage);
 
     if (errorMessage.includes(VEHICLE_PRICING_UNAVAILABLE_MESSAGE)) {
@@ -1514,6 +1545,8 @@ if (addRouteAfterSaveRef) {
       });
     }
   } finally {
+    // Never display a false arrival if no persisted itinerary ID was returned.
+    if (context.dviEnableJourneyAnimation && getDviJourneySnapshot()?.phase === "saving") cancelDviJourney();
     stopSaveProgress();
     isSavingRef.current = false;
     setIsSaving(false);

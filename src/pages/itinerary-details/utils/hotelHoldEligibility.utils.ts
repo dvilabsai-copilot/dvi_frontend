@@ -1,9 +1,10 @@
 import { isHoldableVsrRate } from "@/utils/hotelProviderDisplay";
+import { getSavedTboMultiBatchStay } from "./tboMultiBatchBookingSelection.utils";
 
 export type HotelHoldEligibility = {
   provider: string;
   holdable: boolean;
-  reason?: "VSR_RATE_NOT_REFUNDABLE" | "VSR_LCD_MISSING" | "VSR_LCD_WITHIN_BUFFER" | "VSR_ELIGIBILITY_CHECK_FAILED";
+  reason?: "VSR_RATE_NOT_REFUNDABLE" | "VSR_LCD_MISSING" | "VSR_LCD_WITHIN_BUFFER" | "VSR_ELIGIBILITY_CHECK_FAILED" | "VSR_HOTEL_UNAVAILABLE";
 };
 
 const asRecord = (value: unknown): Record<string, unknown> | null => (
@@ -30,6 +31,8 @@ export const resolveHotelHoldCheckInDate = (
     persistedStay?.selectedPriceSnapshot || persistedStay?.selected_price_snapshot,
   ) || {};
   const candidates = [
+    persistedStay && getSavedTboMultiBatchStay(persistedStay)?.checkInDate,
+    getSavedTboMultiBatchStay(selection)?.checkInDate,
     persistedStay?.hotel_check_in_date,
     persistedStay?.hotelCheckInDate,
     persistedStay?.checkInDate,
@@ -112,12 +115,19 @@ const resolveProvider = (hotel: Record<string, unknown>): string => {
  * the paid confirmation flow instead.
  */
 export const getHotelHoldEligibility = (hotel: Record<string, unknown>): HotelHoldEligibility => {
+  const stay = getSavedTboMultiBatchStay(hotel);
+  if (stay) {
+    return stay.isRefundable === true && stay.batches.length > 1 && stay.batches.every((batch) => batch.isRefundable === true)
+      ? { provider: "tbo", holdable: true }
+      : { provider: "tbo", holdable: false, reason: "VSR_RATE_NOT_REFUNDABLE" };
+  }
   const provider = resolveProvider(hotel);
   if (provider === "tbo") {
     const holdCheck = asRecord(hotel.holdEligibilityCheck);
     if (holdCheck && typeof holdCheck.holdable === "boolean") {
       const reason = String(holdCheck.reason || "").toUpperCase();
       if (holdCheck.holdable) return { provider, holdable: true };
+      if (reason === "HOTEL_UNAVAILABLE") return { provider, holdable: false, reason: "VSR_HOTEL_UNAVAILABLE" };
       if (reason === "CHECK_FAILED") return { provider, holdable: false, reason: "VSR_ELIGIBILITY_CHECK_FAILED" };
       if (reason === "LCD_MISSING") return { provider, holdable: false, reason: "VSR_LCD_MISSING" };
       if (reason === "LCD_WITHIN_BUFFER") return { provider, holdable: false, reason: "VSR_LCD_WITHIN_BUFFER" };
@@ -232,7 +242,7 @@ export const applyContinuousVsrRefundability = <T extends Record<string, unknown
       const [knownValue] = knownValues;
       indexes.forEach((index) => {
         if (getHotelRefundableRateValue(result[index]) === undefined) {
-          result[index].isRefundable = knownValue;
+          Object.assign(result[index], { isRefundable: knownValue });
         }
       });
     }
@@ -246,7 +256,7 @@ export const applyContinuousVsrRefundability = <T extends Record<string, unknown
         : checks[0];
       indexes.forEach((index) => {
         if (!asRecord(result[index].holdEligibilityCheck)) {
-          result[index].holdEligibilityCheck = sharedCheck;
+          Object.assign(result[index], { holdEligibilityCheck: sharedCheck });
         }
       });
     }

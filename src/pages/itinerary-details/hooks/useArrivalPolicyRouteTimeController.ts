@@ -6,7 +6,7 @@ import { isEarlyMorningTime, normalizeDateToYmd, parseDisplayTimeToHms } from ".
 import type { RouteTimeChangeType, RouteTimePatchOptions } from "./useRouteTimePatchMutation";
 import {
   TRANSPORT_DEFAULT_HOTEL_REST_MINUTES,
-  isTransportEarlyArrivalTime,
+  requiresTransportEarlyArrivalPreference,
   type TransportEarlyArrivalOption,
 } from "../../CreateItinerary/helpers/transportEarlyArrival";
 import type { TransportEarlyArrivalPreferenceValue } from "../components/TransportEarlyArrivalPreferenceDialog";
@@ -114,6 +114,14 @@ export function useArrivalPolicyRouteTimeController({
     const endTimeHms = parseDisplayTimeToHms(endTimeDisplay);
     const routeDay = itinerary?.days?.find((day) => Number(day.id) === Number(routeId))
       || itinerary?.days?.find((day) => Number(day.dayNumber) === Number(dayNumber));
+    // Departure has its own saved value and must not trigger arrival policies,
+    // including on an itinerary whose first day is also its final day.
+    if (changeType === "FINAL_DAY_DEPARTURE") {
+      const savedDeparture = parseDisplayTimeToHms(routeDay?.departureTime || "");
+      if (endTimeHms === savedDeparture) return;
+      await applyRouteTimePatch(planId, routeId, dayNumber, startTimeHms, endTimeHms, { changeType });
+      return;
+    }
     const currentStartTimeHms = parseDisplayTimeToHms(routeDay?.startTime || "");
     const currentEndTimeHms = parseDisplayTimeToHms(routeDay?.endTime || "");
     const hasTimeChanged = startTimeHms !== currentStartTimeHms || endTimeHms !== currentEndTimeHms;
@@ -121,9 +129,8 @@ export function useArrivalPolicyRouteTimeController({
     console.log(`Updating route times: planId=${planId}, routeId=${routeId}, day=${dayNumber}, start=${startTimeHms}, end=${endTimeHms}`);
     if (!hasTimeChanged) return;
 
- const isTransportOnly = Number(itinerary?.itineraryPreference) === 2;
-const isTransportEarlyArrival = isTransportEarlyArrivalTime(startTimeHms);
-    if (isTransportOnly && dayNumber === 1 && isTransportEarlyArrival) {
+    if (dayNumber === 1 && Number(itinerary?.itineraryPreference) === 2 &&
+        requiresTransportEarlyArrivalPreference("vehicle", startTimeHms, routeDay?.departure, routeDay?.arrival)) {
       const existingOption = itinerary?.transport_early_arrival_option;
       const option: TransportEarlyArrivalOption | "" =
         existingOption === "HOTEL_REST" ||

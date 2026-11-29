@@ -28,6 +28,7 @@ import {
 import {
   Check,
   ChevronsUpDown,
+  X,
 } from "lucide-react";
 import {
   locationsApi,
@@ -127,6 +128,7 @@ type CitySearchSelectProps = {
   selectedLabel: string;
   placeholder: string;
   disabledCityId?: number;
+  selectedCityIds?: readonly number[];
   onSelect: (
     city: CityAutosuggestOption,
   ) => void;
@@ -136,6 +138,7 @@ const CitySearchSelect = ({
   selectedLabel,
   placeholder,
   disabledCityId,
+  selectedCityIds,
   onSelect,
 }: CitySearchSelectProps) => {
   const [open, setOpen] = useState(false);
@@ -204,7 +207,7 @@ if (!cancelled) {
   }, [open, search]);
 
   const visibleOptions = options.filter(
-    (city) => city.id !== disabledCityId,
+    (city) => city.id !== disabledCityId && !selectedCityIds?.includes(city.id),
   );
 
   return (
@@ -894,12 +897,51 @@ const handleEditExtraMarginRule = (
           </CardContent>
         </Card>
 
-        {/* TBO MAP fallback */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-pink-600">TBO MAP Fallback</CardTitle>
+            <CardTitle className="text-pink-600">Houseboat cities</CardTitle>
+            <CardDescription>Offer a houseboat preference for overnight stays in these cities. Both property types remain available in the hotel picker.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <CitySearchSelect
+              value={0}
+              selectedLabel=""
+              placeholder="Search cities to add"
+              selectedCityIds={settings.houseboat_only_cities.map(city => city.id)}
+              onSelect={city => setSettings(previous => previous && ({
+                ...previous,
+                houseboat_only_cities: [...previous.houseboat_only_cities, city],
+              }))}
+            />
+            <div className="flex flex-wrap gap-2">
+              {settings.houseboat_only_cities.map(city => (
+                <span key={city.id} className="inline-flex items-center gap-2 rounded-full bg-muted py-1 pl-3 pr-1 text-sm">
+                  {[city.name, city.stateName].filter(Boolean).join(", ")}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 rounded-full"
+                    aria-label={`Remove ${city.name}`}
+                    onClick={() => setSettings(previous => previous && ({
+                      ...previous,
+                      houseboat_only_cities: previous.houseboat_only_cities.filter(selected => selected.id !== city.id),
+                    }))}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </span>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* VSR meal-plan fallback */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-pink-600">VSR Meal Plan Fallback</CardTitle>
             <CardDescription>
-              When MAP or AP is requested but TBO returns CP, add the configured meal supplements using the per-person nightly rates.
+              When CP or MAP is requested but VSR returns EP, add breakfast and, for MAP, the configured dinner supplement. Existing CP-to-MAP/AP rates remain unchanged.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -917,6 +959,18 @@ const handleEditExtraMarginRule = (
                   <SelectItem value="0">Disabled</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div>
+              <Label htmlFor="global-vsr-map-breakfast">Breakfast (₹ per guest / night)</Label>
+              <Input
+                id="global-vsr-map-breakfast"
+                type="number"
+                min={0}
+                step="0.01"
+                value={settings.tbo_map_breakfast_rate}
+                onChange={(e) => setSettings({ ...settings, tbo_map_breakfast_rate: Math.max(0, Number(e.target.value) || 0) })}
+              />
+              <p className="mt-1 text-xs text-slate-500">Default: ₹400 per guest per night. Used only for VSR EP-to-CP/MAP fallback.</p>
             </div>
             <div>
               <Label htmlFor="global-tbo-map-dinner-3">3-Star Dinner (₹)</Label>
@@ -1006,6 +1060,19 @@ const handleEditExtraMarginRule = (
                 onChange={(e) => setSettings({ ...settings, tbo_hold_lcd_buffer_days: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })}
               />
               <p className="mt-1 text-xs text-slate-500">Default: 1 day. VSR hold requires a refundable rate whose cancellation deadline meets this buffer.</p>
+            </div>
+            <div>
+              <Label htmlFor="global-hotel-choose-rate-reuse">Reuse checked hotel rates (minutes)</Label>
+              <Input
+                id="global-hotel-choose-rate-reuse"
+                type="number"
+                min={0}
+                max={1440}
+                step="1"
+                value={settings.hotel_choose_rate_reuse_minutes}
+                onChange={(event) => setSettings({ ...settings, hotel_choose_rate_reuse_minutes: Math.min(1440, Math.max(0, Math.trunc(Number(event.target.value) || 0))) })}
+              />
+              <p className="mt-1 text-xs text-slate-500">Applies to Choose on hotel cards. Use 0 to check each time.</p>
             </div>
             <div>
               <Label htmlFor="global-hotel-hold-no-block-hours">No hold within (hours)</Label>

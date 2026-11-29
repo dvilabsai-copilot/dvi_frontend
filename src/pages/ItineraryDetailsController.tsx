@@ -1,4 +1,6 @@
 import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
+import { USER_ROLES } from "@/constants/systemRoles";
 // FILE: src/pages/ItineraryDetails.tsx
 // Keep this as a named + default export module for router compatibility across HMR reloads.
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -61,6 +63,7 @@ import {
 } from "./itinerary-details/utils/activityFormatting.utils";
 import { autoLoadStartedQuotes, getDetailsDeduped } from "./itinerary-details/utils/details-dedupe";
 import { ItineraryPageLoader } from "./itinerary-details/components/ItineraryPageLoader";
+import { completeDviJourneyForDetails, failDviJourneyDetails } from "@/lib/dviJourneyEvents";
 import { ItineraryDetailsErrorState } from "./itinerary-details/components/ItineraryDetailsErrorState";
 import { useHotspotState } from "./itinerary-details/hooks/useHotspotState";
 import { useFitHereProgressTimer } from "./itinerary-details/hooks/useFitHereProgressTimer";
@@ -108,6 +111,7 @@ import { buildItineraryModifyHref } from "./itinerary-details/utils/pageGuards.u
 import { parseItineraryDetailsLocationState } from "./itinerary-details/itinerary-details-route-state";
 import { extractTravelFromToFromText as extractTravelFromToFromTextUtil, extractTravelToFromText as extractTravelToFromTextUtil } from "./itinerary-details/utils/hotspotText.utils";
 import { useItinerarySummaryValues } from "./itinerary-details/hooks/useItinerarySummaryValues";
+import { applyVehicleCostPreview } from "./itinerary-details/utils/vehicleCostPreview.utils";
 import { useParaRecommendations } from "./itinerary-details/hooks/useParaRecommendations";
 import { useItineraryDisplayMode } from "./itinerary-details/hooks/useItineraryDisplayMode";
 import { dedupeItineraryHotelRows } from "./itinerary-details/utils/hotelRows.utils";
@@ -124,32 +128,72 @@ export type { ItineraryHotelRow, ItineraryHotelTab, ItineraryVehicleRow } from "
 // ----------------- Main Component -----------------
 // Note: keep explicit named + default export shape for router/HMR compatibility.
 
-export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({ readOnly = false, presentationMode = 'standard' }) => {
-const { id: quoteId } = useParams();
-const location = useLocation();
-const navigate = useNavigate();
-const locationState = parseItineraryDetailsLocationState(location.state);
-const partialSave = locationState.partialSave;
+type EmbeddedLegProps = ItineraryDetailsProps & {
+  quoteIdOverride?: string;
+  embeddedLeg?: boolean;
+  dayDisplayOffset?: number;
+};
+
+export const ItineraryDetails: React.FC<EmbeddedLegProps> = ({
+  readOnly = false,
+  presentationMode = "standard",
+  quoteIdOverride,
+  embeddedLeg = false,
+  dayDisplayOffset = 0,
+}) => {
+  const { id: urlQuoteId } = useParams();
+
+  const quoteId = quoteIdOverride || urlQuoteId;
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const locationState = parseItineraryDetailsLocationState(location.state);
+
+  const partialSave = embeddedLeg
+    ? undefined
+    : locationState.partialSave;
 const [activeHotelListTotal, setActiveHotelListTotal] = useState(0);
 const [previousLegs, setPreviousLegs] = useState<PreviousLegItem[]>([]);
+
+// null = show all Legs; an array = show only selected Legs.
+const [visibleLegIndices, setVisibleLegIndices] =
+  useState<number[] | null>(null);
+
 const [pendingClipboardMode, setPendingClipboardMode] =
   useState<ItineraryClipboardMode | null>(null);
   //Extra
 
   const routeState = useItineraryRouteState(quoteId);
-  const {
-    itinerary, hotelDetails, setHotelDetails,
-    loading, error, setError, pageLoaderStage, pageLoaderDetail,
-    pageLoaderHistory, pageReady,
-    activeRouteQuoteId, isSwitchingRouteOption,
-    latestRouteOptions, itineraryDaysCountRef, fetchCompleteHotelDetailsRef,
-  } = routeState;
 const {
-  isConfirmedItinerary, canViewCostBreakdown, isAdminLogin, isAgentLogin, hotelReadOnly,
+  itinerary, hotelDetails, setHotelDetails,
+  loading, error, setError, pageLoaderStage, pageLoaderDetail,
+  pageLoaderHistory, pageReady,
+  activeRouteQuoteId, isSwitchingRouteOption,
+  latestRouteOptions, itineraryDaysCountRef, fetchCompleteHotelDetailsRef,
+} = routeState;
+// DVI Journey: arrival is shown only after the real itinerary details are ready.
+useEffect(() => {
+  if (!quoteId || embeddedLeg) return;
+  if (error || (pageReady && !loading && !itinerary)) {
+    failDviJourneyDetails(String(quoteId));
+  } else if (pageReady && !loading && itinerary) {
+    completeDviJourneyForDetails(String(quoteId));
+  }
+}, [quoteId, embeddedLeg, pageReady, loading, itinerary, error]);
+
+useEffect(() => {
+  setVisibleLegIndices(null);
+  setPreviousLegs([]);
+}, [quoteId, itinerary?.continuedFromPlanId]);
+const {
+   isConfirmedItinerary, canViewCostBreakdown, isAdminLogin, isAgentLogin, hotelReadOnly: baseHotelReadOnly,
   isConfirmedPresentation, shouldShowHotels, shouldShowVehicles,
   isVehicleOnlyItinerary, requiresHotelBookingFlow, isExpiredItinerary,
 } = useItineraryDisplayMode(itinerary, readOnly, presentationMode);
-  const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary);
+  const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
+  const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
+  const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
 
   const routeSupportWorkflow = useItineraryRouteSupportWorkflow({
     routeState,
@@ -356,7 +400,7 @@ const hotspotState = useHotspotState();
   const returnToQuotationAfterHotelChangeRef = useRef(false);
   const {
     setLastArrivalPolicyDecisionKey,
-    loadingHotels, setLoadingHotels, hotelError, isRebuildingHotels, setRoomSelectionModal,
+    loadingHotels, setLoadingHotels, isRebuildingHotels, setRoomSelectionModal,
     isApplyingRouteTimeUpdate, routeTimeProgressPercent,
     routeTimeEstimatedMs, routeProgressTitle,
     routeProgressDetail, routeProgressHistory,
@@ -453,6 +497,254 @@ const {
   displayDays,
   displayItinerary,
 } = costViewModel;
+
+// Vehicle Include is a local preview, not a booking mutation.
+// Remember its tick choices across page refreshes in this browser tab.
+const [excludedVehicleTypeIds, setExcludedVehicleTypeIds] =
+  React.useState<number[]>([]);
+
+const confirmedVehiclePreviewRows = (
+  itinerary as (typeof itinerary & {
+    confirmedVehiclePreviewRows?: Array<{
+      vehicleTypeId: number | string;
+      quantity: number | string;
+      amount: number | string;
+      name?: string;
+    }> | null;
+  })
+)?.confirmedVehiclePreviewRows;
+
+const vehicleTickRows = React.useMemo(() => {
+  const vehicles = itinerary?.vehicles ?? [];
+
+  // Confirmed previews must use persisted prices, never draft prices.
+  if (isConfirmedItinerary) {
+    if (!Array.isArray(confirmedVehiclePreviewRows)) return [];
+
+    const seen = new Set<number>();
+    const rows: Array<{
+      vehicleTypeId: number;
+      name: string;
+      amount: number;
+      quantity: number;
+    }> = [];
+
+    for (const saved of confirmedVehiclePreviewRows) {
+      if (!saved || typeof saved !== "object") return [];
+      const vehicleTypeId = Number(saved.vehicleTypeId);
+      const quantity = Number(saved.quantity);
+      const amount = Number(saved.amount);
+      const vehicle = vehicles.find(
+        (item) => Number(item.vehicleTypeId) === vehicleTypeId,
+      );
+
+      if (
+        !Number.isSafeInteger(vehicleTypeId) || vehicleTypeId <= 0 ||
+        seen.has(vehicleTypeId) ||
+        !Number.isSafeInteger(quantity) || quantity <= 0 ||
+        !Number.isFinite(amount) || amount <= 0 || !vehicle
+      ) return [];
+
+      seen.add(vehicleTypeId);
+      rows.push({
+        vehicleTypeId,
+        name: vehicle.vehicleTypeName || saved.name || `Vehicle Type ${vehicleTypeId}`,
+        amount,
+        quantity,
+      });
+    }
+    return rows;
+  }
+
+  const selections = itinerary?.vehicleSelections ?? [];
+  const typeIds = new Set<number>();
+  selections.forEach((selection) => {
+    if (Number(selection.vehicleTypeId) > 0) typeIds.add(Number(selection.vehicleTypeId));
+  });
+  vehicles.forEach((vehicle) => {
+    if (vehicle.isAssigned && Number(vehicle.vehicleTypeId) > 0) {
+      typeIds.add(Number(vehicle.vehicleTypeId));
+    }
+  });
+
+  return [...typeIds].flatMap((vehicleTypeId) => {
+    const sameType = vehicles.filter((vehicle) =>
+      Number(vehicle.vehicleTypeId) === vehicleTypeId,
+    );
+    const selection = selections.find((item) =>
+      Number(item.vehicleTypeId) === vehicleTypeId,
+    );
+    const selectedIds = new Set([
+      ...(selection?.assignedVendorEligibleIds ?? []),
+      selection?.selectedVendorEligibleId,
+    ].map((id) => Number(id)).filter((id) => id > 0));
+    const byId = selectedIds.size > 0
+      ? sameType.filter((vehicle) => selectedIds.has(Number(vehicle.vendorEligibleId)))
+      : [];
+    const selected = byId.length > 0
+      ? byId
+      : sameType.filter((vehicle) => vehicle.isAssigned);
+    const chosen = selected.length > 0
+      ? selected
+      : sameType.length === 1 && selection ? sameType : [];
+    if (!chosen.length) return [];
+
+    const total = chosen.reduce((sum, vehicle) => {
+      const raw = (vehicle as typeof vehicle & { grandTotal?: number | string | null }).grandTotal;
+      const parsePrice = (value: number | string | null | undefined) =>
+        Number(String(value ?? "").replace(/,/g, "").replace(/[^\d.-]/g, ""));
+      const grandTotal = parsePrice(raw);
+      const totalAmount = parsePrice(vehicle.totalAmount);
+      const unitPrice = grandTotal > 0 ? grandTotal : totalAmount;
+      const quantity = Number(vehicle.totalQty ?? 1);
+      if (!(unitPrice > 0) || !Number.isFinite(quantity) || quantity <= 0) {
+        return NaN;
+      }
+      return sum + unitPrice * quantity;
+    }, 0);
+    const quantity = chosen.reduce((sum, row) =>
+      sum + Number(row.totalQty ?? 1), 0);
+    if (!Number.isFinite(total) || total <= 0 ||
+        !Number.isFinite(quantity) || quantity <= 0) return [];
+
+    return [{
+      vehicleTypeId,
+      name: chosen[0].vehicleTypeName || `Vehicle Type ${vehicleTypeId}`,
+      amount: Number(total.toFixed(2)),
+      quantity,
+    }];
+  });
+}, [
+  itinerary?.vehicles,
+  itinerary?.vehicleSelections,
+  isConfirmedItinerary,
+  confirmedVehiclePreviewRows,
+]);
+
+// A changed saved quotation must not inherit stale checkbox preferences.
+const vehicleTickStorageKey =
+  quoteId && Number(itinerary?.planId) > 0
+    ? `dvi:vehicle-include-preview:${quoteId}:${itinerary?.planId}${isConfirmedItinerary ? ":confirmed" : ""}`
+    : "";
+const vehicleTickSignature = vehicleTickRows
+  .map(({ vehicleTypeId, amount, quantity }) => `${vehicleTypeId}:${amount}:${quantity}`)
+  .sort()
+  .join("|");
+
+React.useEffect(() => {
+  let excluded: number[] = [];
+  if (vehicleTickStorageKey && vehicleTickSignature) {
+    try {
+      const saved = window.sessionStorage.getItem(vehicleTickStorageKey);
+      const data: unknown = saved ? JSON.parse(saved) : null;
+      if (data && typeof data === "object" &&
+          "signature" in data && "excluded" in data &&
+          data.signature === vehicleTickSignature &&
+          Array.isArray(data.excluded)) {
+        const validIds = new Set(vehicleTickRows.map((row) => row.vehicleTypeId));
+        excluded = [...new Set(data.excluded
+          .map((id: unknown) => Number(id))
+          .filter((id: number) => Number.isInteger(id) && validIds.has(id)))];
+      }
+    } catch {
+      // Storage can be blocked; use normal default ticks in that case.
+    }
+  }
+  setExcludedVehicleTypeIds(excluded);
+}, [vehicleTickStorageKey, vehicleTickSignature]);
+
+const canPreviewConfirmedVehicles =
+  isConfirmedItinerary &&
+  !isHistoricalRevision &&
+  !isExpiredItinerary &&
+  !embeddedLeg &&
+  Array.isArray(confirmedVehiclePreviewRows) &&
+  confirmedVehiclePreviewRows.length > 0 &&
+  confirmedVehiclePreviewRows.length === vehicleTickRows.length;
+
+const isSuperAdminVehicleTick =
+  shouldShowVehicles &&
+  (
+    (
+      !effectiveReadOnly &&
+      !isConfirmedItinerary
+    ) ||
+    canPreviewConfirmedVehicles
+  ) &&
+  (
+    isAdminLogin ||
+    isTravelExpertUIAccount() ||
+    isAgentLogin
+  );
+const savedVehicleAmount = Number(
+  itinerary?.costBreakdown?.totalVehicleAmount ??
+  itinerary?.costBreakdown?.totalVehicleCost ??
+  0,
+);
+
+const calculatedVehicleAmount = Number(
+  computedVehicleAmount ?? 0,
+);
+
+const originalVehicleAmount =
+  isAgentLogin &&
+  !(savedVehicleAmount > 0) &&
+  Number.isFinite(calculatedVehicleAmount) &&
+  calculatedVehicleAmount > 0
+    ? calculatedVehicleAmount
+    : savedVehicleAmount;
+const originalTickRowTotal = Number(
+  vehicleTickRows.reduce((sum, row) => sum + row.amount, 0).toFixed(2),
+);
+const vehicleTickParityValid =
+  isSuperAdminVehicleTick &&
+  vehicleTickRows.length > 0 &&
+  (
+    isConfirmedItinerary
+      ? canPreviewConfirmedVehicles &&
+        !isExpiredItinerary &&
+        !isHistoricalRevision
+      : originalVehicleAmount > 0 &&
+        Math.abs(
+          originalTickRowTotal - originalVehicleAmount
+        ) < 0.02
+  );
+
+const vehicleTickItems = vehicleTickRows.map((row) => ({
+  ...row,
+  included: !excludedVehicleTypeIds.includes(row.vehicleTypeId),
+}));
+const selectedVehicleTickItems = vehicleTickItems.filter((item) => item.included);
+const selectedVehicleTickAmount = Number(selectedVehicleTickItems.reduce(
+  (sum, row) => sum + row.amount, 0,
+).toFixed(2));
+const selectedVehicleTickQty = selectedVehicleTickItems.reduce(
+  (sum, row) => sum + row.quantity, 0,
+);
+const vehicleTickHasExclusions =
+  vehicleTickParityValid &&
+  vehicleTickItems.some((item) => !item.included);
+
+const vehicleTickChanged =
+  !isConfirmedItinerary && vehicleTickHasExclusions;
+const vehicleTickDifference = vehicleTickChanged
+  ? Number((selectedVehicleTickAmount - originalVehicleAmount).toFixed(2))
+  : 0;
+const vehicleTickPreview =
+  vehicleTickParityValid && !isConfirmedItinerary
+  ? {
+      items: vehicleTickItems,
+      amount: selectedVehicleTickAmount,
+      quantity: selectedVehicleTickQty,
+      changed: vehicleTickChanged,
+    }
+  : undefined;
+const vehicleTickFinancialTotals = vehicleTickChanged
+  ? applyVehicleCostPreview(financialTotals, vehicleTickDifference)
+  : financialTotals;
+const vehicleTickIncludeByType = vehicleTickParityValid
+  ? Object.fromEntries(vehicleTickItems.map((item) => [item.vehicleTypeId, item.included]))
+  : {};
 
 const profitStorageKey = quoteId
   ? `public-itinerary-profit:${quoteId}`
@@ -589,8 +881,13 @@ const [
 
 React.useEffect(() => {
   const planId = Number(itinerary?.planId || 0);
-  if (!isAgentLogin || planId <= 0 || !profitDirtyRef.current ||
-      liveFinalSellingPrice === null) return;
+if (
+  !isAgentLogin ||
+  planId <= 0 ||
+  !profitDirtyRef.current ||
+  liveFinalSellingPrice === null ||
+  vehicleTickChanged
+) return;
 
   const revision = profitRevisionRef.current;
   const profit = safeProfitAmount;
@@ -620,7 +917,13 @@ React.useEffect(() => {
       });
   }, 750);
   return () => window.clearTimeout(timer);
-}, [isAgentLogin, itinerary?.planId, safeProfitAmount, liveFinalSellingPrice]);
+}, [
+  isAgentLogin,
+  itinerary?.planId,
+  safeProfitAmount,
+  liveFinalSellingPrice,
+  vehicleTickChanged,
+]);
 
 // ✅ Para should use recommendation GROUPS, not first 4 random hotels
 const paraRecommendations = useParaRecommendations(hotelDetails);
@@ -866,9 +1169,16 @@ const handleOpenVoucher = () => {
     hotelWorkflowState,
     hotelSelectionState,
     hotelDetails,
-    initialHotelDetails: locationState.initialHotelDetails as any,
-    initialHotelDetailsAt: locationState.initialHotelDetailsAt,
-    initialHotelReset: Boolean((location.state as any)?.skipInitialHotelAvailabilityValidation),
+   initialHotelDetails: embeddedLeg
+  ? undefined
+  : locationState.initialHotelDetails as any,
+
+initialHotelDetailsAt: embeddedLeg
+  ? undefined
+  : locationState.initialHotelDetailsAt,
+
+initialHotelReset: !embeddedLeg &&
+  Boolean((location.state as any)?.skipInitialHotelAvailabilityValidation),
     quoteId,
     pathname: location.pathname,
     isMountedRef,
@@ -1189,9 +1499,15 @@ const handleOpenVoucher = () => {
     isSupplierBookableHotel: isSupplierBookableHotel as (hotel: Record<string, unknown>) => boolean,
     parseStaahSearchReference, getHotelSelectionAmount: getHotelSelectionAmount as (hotel: Record<string, unknown>) => number,
     inferHotelProvider: inferHotelProvider as (hotel: Record<string, unknown>) => string,
-    walletTopUp: { handleWalletTopUpAndContinue, prepareWalletTopUpPanel, refreshConfirmWalletBalance, resetConfirmWalletTopUpPanel },
-  });
-  const { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, handleConfirmQuotation, holdRequests, refreshHoldRequests } = quotationConfirmationWorkflow;
+  walletTopUp: {
+  handleWalletTopUpAndContinue,
+  prepareWalletTopUpPanel,
+  refreshConfirmWalletBalance,
+  resetConfirmWalletTopUpPanel,
+},
+confirmRequiredAmount,
+});
+  const { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, handleConfirmQuotation, holdRequests, refreshHoldRequests, vsrConfirmationReview, clearVsrConfirmationReview } = quotationConfirmationWorkflow;
   const hotelConfirmationLinkConsumedRef = useRef(false);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -1295,13 +1611,13 @@ onClipboardLegContinue:
     requiresHotelBookingFlow,
     shouldEnableWalletTopUpOnConfirm,
     confirmation: { confirmRequiredAmount, isWalletInsufficientForConfirm, confirmRoomCount, confirmPassengerMix, confirmOccupancyPreview, requiresDetailedPassengerFlow, isOpeningConfirmQuotation, isPrebooking, hasPrebookPriceChanged, canConfirmQuotation },
-    hotelContext: {
-      hotelRows: (hotelDetails?.hotels || []) as readonly Record<string, unknown>[],
-      externalStayEntries,
-      nonTboSelectedHotelEntries,
-      prebookHotelEntries,
-      holdRequests,
-    },
+hotelContext: {
+  hotelRows: quotationHotelContext.hotelRows,
+  externalStayEntries,
+  nonTboSelectedHotelEntries,
+  prebookHotelEntries,
+  holdRequests,
+},
     actions: {
       handleWalletTopUpAndContinue,
       refreshConfirmWalletBalance,
@@ -1345,9 +1661,23 @@ onClipboardLegContinue:
       onManualRetry: handleRetryFitHere,
       onAutomaticConfirm: (options, attempt) => { void handleConfirmFitHere(options, attempt); },
     },
-    arrivalHandlers: { applyRouteTimePatch, persistArrivalPolicyDecision, resolveArrivalPolicyForArrivalTimeChange },
-    hotelHandlers: { handleSelectHotelFromSearch },
-  });
+ arrivalHandlers: {
+  applyRouteTimePatch,
+  persistArrivalPolicyDecision,
+  resolveArrivalPolicyForArrivalTimeChange,
+},
+hotelHandlers: {
+  handleSelectHotelFromSearch: async (hotel, mealPlan) => {
+    await handleSelectHotelFromSearch(
+      {
+        ...hotel,
+        canonicalHotelId: hotel.canonicalHotelId ?? undefined,
+      },
+      mealPlan,
+    );
+  },
+},
+});
   const { arrivalPolicyDialogProps, fitHereDialogProps, hotelDialogProps, ancillaryModalProps } = supportingDialogProps;
 const publicShareGroupType = Number(
   activeHotelGroupType ??
@@ -1473,9 +1803,26 @@ const {
       dayDestinationFallback[dayNumber] = destination;
     }
   });
-  const hotelDetailsMealPlanCode = (hotelDetails as (typeof hotelDetails & { meal_plan_code?: string }))?.meal_plan_code;
-  const itineraryMealPlanCode = (itinerary as typeof itinerary & { mealPlanCode?: string }).mealPlanCode;
-  return <ItineraryDetailsPageView
+const hotelDetailsMealPlanCode = (hotelDetails as (typeof hotelDetails & { meal_plan_code?: string }))?.meal_plan_code;
+const itineraryMealPlanCode = (itinerary as typeof itinerary & { mealPlanCode?: string }).mealPlanCode;
+
+const previousLegCount = previousLegs.length;
+
+const currentLegVisible =
+  visibleLegIndices === null ||
+  visibleLegIndices.includes(previousLegCount);
+
+const previousDaysOffset = previousLegs.reduce(
+  (total, leg) =>
+    total + Math.max(0, (leg.details.days?.length ?? 1) - 1),
+  0
+);
+
+const effectiveDayDisplayOffset = embeddedLeg
+  ? dayDisplayOffset
+  : previousDaysOffset;
+
+return <ItineraryDetailsPageView
       isConfirmedPresentation={isConfirmedPresentation}
       routeProgress={{
         visible: isApplyingRouteTimeUpdate || isRebuilding || isSwitchingRouteOption,
@@ -1490,10 +1837,15 @@ travelSections={{
   isConfirmedPresentation,
   isAdminLogin,
   isAgentLogin,
- header: {
+  hideHeader: embeddedLeg,
+   hideActions: embeddedLeg || isHistoricalRevision,
+  hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
+  header: {
   summaryStickyRef,
   itineraryRouteOptions,
   onPreviousLegsChange: setPreviousLegs,
+  visibleLegIndices,
+  onVisibleLegIndicesChange: setVisibleLegIndices,
   activeRouteQuoteId,
   quoteId,
   isSwitchingRouteOption,
@@ -1505,7 +1857,7 @@ travelSections={{
   Number(itineraryPreference) === 2 &&
   Number(itinerary.planId) > 0
     ? `/create-itinerary?id=${itinerary.planId}&dviPreference=vehicle`
-    : modifyItineraryHref,
+    : isHistoricalRevision ? "/latest-itinerary" : modifyItineraryHref,
   itinerary,
 isAgentLogin,
 handleDownloadPluckCard,
@@ -1515,9 +1867,23 @@ setIncidentalModal,
 modifyItineraryHref,
 handleDownloadInvoice,
   hotelReadOnly,
-  overallTripCostWithHotels,
+   overallTripCostWithHotels: isHistoricalRevision
+    ? (
+        isAgentLogin && savedAgentPricing?.finalSellingPrice != null
+          ? savedAgentPricing.finalSellingPrice
+          : Math.round(Number(itinerary.overallCost || 0))
+      ).toFixed(2)
+    : vehicleTickChanged
+      ? (vehicleTickFinancialTotals.netPayable + safeProfitAmount).toFixed(2)
+      : overallTripCostWithHotels,
 },
-        daysContext: { displayDays: Number(itineraryPreference || 0) === 1 ? [] : displayDays, getDisplayDistances, getGuestFoodPreferenceText, itinerary, guideAssignments, readOnly: effectiveReadOnly, guideAvailability, guideAvailabilityLoading, isGuidePriceAvailableForDay, getGuideAssignmentForDay, routeNeedsRebuild, summaryStickyHeight, isRebuilding, handleRebuildRoute, handleUpdateRouteTimesDirectFromHook, openSourcePreview, openAddHotspotModal, handleWholeItineraryGuideClick, handleAddGuideClick, openGuideModal, setDeleteGuideModal, destinationHotelDisplayName: hotspotPreviewViewModel.destinationHotelDisplayName, selectedHotelMetaByRoute, selectedHotelBookings, hotelDetails, hotelsForDisplay, hotelReadOnly, openDeleteHotspotModal, openAddActivityModal, openGalleryModal, openVideoModal, openDeleteActivityModal, toImgSrc, isAttractionCoveredByGuide, requestHotelListChange: hotelWorkflowState.requestHotelListChange, setRoomSelectionModal, toast, extractTravelFromToFromText, extractTravelToFromText },
+     daysContext: {
+  displayDays: Number(itineraryPreference || 0) === 1 ? [] : displayDays,
+  dayDisplayOffset: effectiveDayDisplayOffset,
+  getDisplayDistances,
+  getGuestFoodPreferenceText,
+  itinerary,
+          guideAssignments, readOnly: effectiveReadOnly, guideAvailability, guideAvailabilityLoading, isGuidePriceAvailableForDay, getGuideAssignmentForDay, routeNeedsRebuild, summaryStickyHeight, isRebuilding, handleRebuildRoute, handleUpdateRouteTimesDirectFromHook, openSourcePreview, openAddHotspotModal, handleWholeItineraryGuideClick, handleAddGuideClick, openGuideModal, setDeleteGuideModal, destinationHotelDisplayName: hotspotPreviewViewModel.destinationHotelDisplayName, selectedHotelMetaByRoute, selectedHotelBookings, hotelDetails, hotelsForDisplay, hotelReadOnly, openDeleteHotspotModal, openAddActivityModal, openGalleryModal, openVideoModal, openDeleteActivityModal, toImgSrc, isAttractionCoveredByGuide, requestHotelListChange: hotelWorkflowState.requestHotelListChange, setRoomSelectionModal, toast, extractTravelFromToFromText, extractTravelToFromText },
         specialInstructionsText,
         earlyArrivalPreferenceMessage,
         transportEarlyArrivalDialog: {
@@ -1532,7 +1898,6 @@ handleDownloadInvoice,
         summaryStickyHeight,
          shouldShowHotels,
          loadingHotels: loadingHotels || isRebuildingHotels,
-         hotelError,
          hotelDetailsPresent: Boolean(hotelDetails),
         // The hotel pane must consume the complete top-level snapshot returned
         // by Reset/check-availability. hotelsForDisplay is intentionally
@@ -1543,9 +1908,14 @@ handleDownloadInvoice,
             onHotelChangeRequestHandled: () => hotelWorkflowState.setHotelChangeRequest(null),
             onHotelChangeDialogClosed: handleHotelChangeDialogClosed,
             onResetHotels: handleResetHotels,
+            selectedGroupType: activeHotelGroupType ?? itinerary.selectedHotelGroupType,
             onRemoveHotelSelection: handleRemoveHotelSelection,
             onRefreshSelectedHotel: refreshSelectedHotelRates, allowSelectedRateRefresh: true,
-onShowOfflineHotels: handleShowOfflineHotels, onAcknowledgeAvailabilityChanges: acknowledgeHotelAvailabilityChanges, onRefreshHotelAvailability: refreshHotelAvailability, onGroupTypeChange: handleHotelGroupTypeChange, onGetSaveFunction: handleGetSaveFunction, readOnly: hotelReadOnly, isExpiredItinerary, onCreateVoucher: handleCreateVoucher, onCancelVoucher: handleCancelVoucherSingle, onBulkCancelVouchers: handleCancelVoucherItems, onHotelSelectionsChange: handleHotelSelectionsChange, onTemporarySelectionCostPreview: previewTemporarySelectionCost, onTotalChange: setActiveHotelListTotal, hotelAvailability: hotelDetails?.hotelAvailability, hotelAvailabilityChangeSummary, hotelSearchRecoveryMessage:
+onShowOfflineHotels: handleShowOfflineHotels, onAcknowledgeAvailabilityChanges: acknowledgeHotelAvailabilityChanges, onRefreshHotelAvailability: refreshHotelAvailability, onGroupTypeChange: handleHotelGroupTypeChange, onGetSaveFunction: handleGetSaveFunction, readOnly: hotelReadOnly, isExpiredItinerary,
+onCreateVoucher: isHistoricalRevision ? undefined : handleCreateVoucher,
+onCancelVoucher: isHistoricalRevision ? undefined : handleCancelVoucherSingle,
+onBulkCancelVouchers: isHistoricalRevision ? undefined : handleCancelVoucherItems,
+onHotelSelectionsChange: handleHotelSelectionsChange, onTemporarySelectionCostPreview: previewTemporarySelectionCost, onTotalChange: setActiveHotelListTotal, hotelAvailability: hotelDetails?.hotelAvailability, hotelAvailabilityChangeSummary, hotelSearchRecoveryMessage:
   partialSave?.hotelSearch?.status === "FAILED" &&
   !(
     String(
@@ -1578,6 +1948,32 @@ onShowOfflineHotels: handleShowOfflineHotels, onAcknowledgeAvailabilityChanges: 
   canViewCostBreakdown,
   showVendorDetails: !isAgentLogin,
   onRefresh: refreshVehicleData,
+    confirmedVehicleCostPreview:
+    canPreviewConfirmedVehicles && vehicleTickHasExclusions
+      ? { amount: selectedVehicleTickAmount, quantity: selectedVehicleTickQty }
+      : undefined,
+
+vehicleCostSelection: vehicleTickParityValid ? {
+    includeByType: vehicleTickIncludeByType,
+    onChange: (vehicleTypeId: number, included: boolean) => {
+      const next = included
+        ? excludedVehicleTypeIds.filter((id) => id !== vehicleTypeId)
+        : excludedVehicleTypeIds.includes(vehicleTypeId)
+          ? excludedVehicleTypeIds
+          : [...excludedVehicleTypeIds, vehicleTypeId];
+      setExcludedVehicleTypeIds(next);
+      if (vehicleTickStorageKey) {
+        try {
+          window.sessionStorage.setItem(
+            vehicleTickStorageKey,
+            JSON.stringify({ signature: vehicleTickSignature, excluded: next }),
+          );
+        } catch {
+          // Keep working in memory if browser storage is unavailable.
+        }
+      }
+    },
+  } : undefined,
 },
         incidentalHistory:
   isConfirmedPresentation && !isAgentLogin && itinerary.planId
@@ -1595,7 +1991,8 @@ cost: {
   },
   canViewCostBreakdown,
   financialTotals: isAgentLogin ? financialTotals : displayFinancialTotals,
-  adminFinancialTotals: financialTotals,
+  adminFinancialTotals: vehicleTickFinancialTotals,
+  vehicleSelectionPreview: vehicleTickPreview,
   liveGuideCost,
   liveActivityCost,
   onFinalSellingPriceChange:
@@ -1605,7 +2002,7 @@ actions: { isConfirmedPresentation, onCopyClipboard: handleClipboardModeWithLegS
   if (!isAgentLogin) {
     setIncidentalModal(true);
   }
-}, modifyItineraryHref, continueItineraryHref, onDownloadInvoice: handleDownloadInvoice, readOnly: effectiveReadOnly, isConfirmedItinerary, onExtendTrip: () => setCancelModalOpen(true), onConfirmQuotation: () => { void openConfirmQuotationModal({ performPrebook: true }); }, isOpeningConfirmQuotation, canConfirmQuotation, isExpiredItinerary, itineraryDateRange: itinerary.dateRange,
+}, modifyItineraryHref, continueItineraryHref, onDownloadInvoice: handleDownloadInvoice, readOnly: effectiveReadOnly, isConfirmedItinerary, onExtendTrip: () => setCancelModalOpen(true), onConfirmQuotation: () => { void openConfirmQuotationModal(); }, isOpeningConfirmQuotation, canConfirmQuotation, isExpiredItinerary, itineraryDateRange: itinerary.dateRange,
 onCopyLink: handleCopyLink,
 onDownloadPdf: handleDownloadPdf,
 onShareEmail: handleShareEmail,
@@ -1654,7 +2051,28 @@ onBackToTop: () =>
       arrivalPolicyDialog={arrivalPolicyDialogProps}
       hotelDialogs={hotelDialogProps}
       mediaDialogs={mediaDialogProps}
-      quotation={{ open: confirmQuotationModal, onOpenChange: setConfirmQuotationModal, ...quotationDialogProps }}
+      quotation={{
+        open: confirmQuotationModal,
+        onOpenChange: (open) => {
+          if (!open) clearVsrConfirmationReview();
+          setConfirmQuotationModal(open);
+        },
+        ...quotationDialogProps,
+        offlineBookingScope: {
+          planId: Number(itinerary.planId || 0),
+          groupType: Number(activeHotelGroupType || itinerary.selectedHotelGroupType || hotelDetails?.hotelTabs?.[0]?.groupType || 0),
+        },
+        vsrConfirmationReview,
+        clearVsrConfirmationReview,
+        onApproveVsrFare: (approvalToken) => {
+          void handleConfirmQuotation({ vsrBatchFareApprovalToken: approvalToken });
+        },
+        onReviewVsrRates: () => {
+          clearVsrConfirmationReview();
+          setConfirmQuotationModal(false);
+          void refreshHotelAvailability();
+        },
+      }}
       fitHereDialogs={fitHereDialogProps}
       ancillaryModals={ancillaryModalProps}
       routeRestrictionError={routeRestrictionError}

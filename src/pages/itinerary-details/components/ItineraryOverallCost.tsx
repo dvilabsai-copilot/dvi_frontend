@@ -1,3 +1,4 @@
+import { HotelMealSupplementSummary } from "./HotelMealSupplementSummary";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Calculator,
@@ -44,7 +45,15 @@ type ItineraryOverallCostProps = {
   financialTotals: FinancialTotals;
 
   vehicles?: ItineraryVehicleRow[];
-  vehicleSelections?: VehicleSelection[];
+vehicleSelections?: VehicleSelection[];
+
+vehicleCostSelection?: {
+  includeByType: Record<number, boolean>;
+  onChange: (
+    vehicleTypeId: number,
+    included: boolean,
+  ) => void;
+};
 
   liveGuideCost?: number;
   liveActivityCost?: number;
@@ -81,8 +90,9 @@ export const ItineraryOverallCost: React.FC<
   itinerary,
   financialTotals,
   vehicles = [],
-  vehicleSelections = [],
-  liveGuideCost,
+vehicleSelections = [],
+vehicleCostSelection,
+liveGuideCost,
   liveActivityCost,
   showHotelCost = true,
   showVehicleCost = true,
@@ -164,6 +174,9 @@ const backendGuideCost = toNumber(
 const backendActivityCost = toNumber(
   cost?.totalActivityCost,
 );
+
+// The API bills hotspot entry tickets separately from activities and transport.
+const entryTicketCost = Math.max(0, toNumber(cost?.totalHotspotCost));
 
 /*
  * Prefer the live itinerary values so Cost Summary updates
@@ -367,9 +380,19 @@ if (rows.size === 0) {
   showVehicleCost,
 ]);
 
- const visibleVehicles = selectedVehicles.filter(
-  (vehicle) =>
-    !removedVehicleKeys.includes(vehicle.key),
+const visibleVehicles = selectedVehicles.filter(
+  (vehicle) => {
+    const included =
+      vehicleCostSelection?.includeByType[
+        vehicle.vehicleTypeId
+      ];
+
+    if (typeof included === "boolean") {
+      return included;
+    }
+
+    return !removedVehicleKeys.includes(vehicle.key);
+  },
 );
 
 const vehicleTotal = visibleVehicles.reduce(
@@ -417,6 +440,7 @@ const profitAmount = Math.max(
  * + Vehicle
  * + Guide
  * + Activity
+ * + Entry tickets
  * = Net Package Cost
  *
  * Do not inject the persisted backend additionalMargin
@@ -436,6 +460,7 @@ const netPackageCost =
   vehicleTotal +
   guideCost +
   activityCost +
+  entryTicketCost +
   persistedAdditionalMargin;
 
 const amountBeforeRoundOff =
@@ -471,6 +496,24 @@ const totalProfit = Math.round(profitAmount);
       : 0;
 
 const removeVehicle = (vehicleKey: string) => {
+  const vehicle = selectedVehicles.find(
+    (item) => item.key === vehicleKey,
+  );
+
+  if (
+    vehicle &&
+    vehicleCostSelection &&
+    typeof vehicleCostSelection.includeByType[
+      vehicle.vehicleTypeId
+    ] === "boolean"
+  ) {
+    vehicleCostSelection.onChange(
+      vehicle.vehicleTypeId,
+      false,
+    );
+    return;
+  }
+
   setRemovedVehicleKeys((current) =>
     current.includes(vehicleKey)
       ? current
@@ -531,6 +574,7 @@ const costFlowGridClassName =
   <div className="mt-2 min-w-0 whitespace-nowrap text-[clamp(11px,0.95vw,15px)] font-bold tracking-tight text-[#29205d]">
   ₹ {formatMoney(hotelCost)}
 </div>
+    <HotelMealSupplementSummary cost={cost} />
 
     <div className="absolute -right-[23px] top-1/2 z-20 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-[#f5efff] text-lg font-bold text-[#6f3bd7] lg:flex">
       +
@@ -650,6 +694,13 @@ const costFlowGridClassName =
   <div className="mt-2 whitespace-nowrap text-[14px] font-bold text-[#29205d]">
     ₹ {formatMoney(activityCost)}
   </div>
+
+  {entryTicketCost > 0 && (
+    <div className="mt-2 flex min-w-0 justify-between gap-2 border-t border-[#ddd2eb] pt-2 text-xs text-[#32286b]">
+      <span>Entry Ticket Cost</span>
+      <span className="shrink-0 font-semibold">₹ {formatMoney(entryTicketCost)}</span>
+    </div>
+  )}
 
   <div className="absolute -right-[18px] top-1/2 z-20 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-[#f5efff] text-lg font-bold text-[#6f3bd7] lg:flex">
     +

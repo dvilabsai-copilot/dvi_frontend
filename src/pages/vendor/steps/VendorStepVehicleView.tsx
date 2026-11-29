@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState } from "react";
 import { locationsApi, type VehicleOriginOption } from "@/services/locations";
+import { OriginCoordinateFields } from "../OriginCoordinateFields";
 export function VendorStepVehicleView({ context }: { context: Record<string, any> }) {
   const { DatePickerField, branches, chassisNumber, cityOptions, countryOptions, deleteVehicleId, earlyMorningCharges, editingVehicleId, engineNumber, eveningCharges, extraKmCharge, filteredRows, getVehicleTypeLabel, handleCloseVehicleList, handleCopy, handleCsvExport, handleDeleteVehicle, handleEditVehicle, handleExcelExport, handleFieldChange, handleOpenAddVehicle, handlePdfExport, handleSaveVehicle, handleSaveVehicleDocument, handleToggleVehicleStatus, handleVehicleDocumentsChange, insuranceContactNumber, insurancePolicyNumber, isAddMode, isUploadModalOpen, isVehicleListOpen, items, loading, ownerContactNumber, ownerEmailId, ownerPincode, registrationNumber, rtoCode, saving, search, selectedBranch, selectedBranchId, selectedVehicleOrigin, setDeleteVehicleId, setIsAddMode, setIsUploadModalOpen, setIsVehicleListOpen, setSearch, setSelectedBranchId, setSelectedVehicleOrigin, setUploadDocumentFile, setUploadDocumentType, setVehicleDocuments, setVehicleForm, setVehicleFormErrors, stateOptions, statusUpdatingId, uploadDocumentType, vehicleDocuments, vehicleForm, vehicleFormErrors, vehicleOriginFilterOptions, vehicleTypeOptions, vehicleVideoUrl } = context;
   const { vendorId, onBack, onNext } = context;
@@ -533,6 +534,23 @@ className="rounded-lg border border-slate-300 px-4 py-3 text-[16px] outline-none
     </p>
   ) : null}
 </div>
+
+<OriginCoordinateFields
+  idPrefix="vehicle-origin" labelPrefix="Vehicle Origin"
+  latitude={vehicleForm.vehicleOriginLatitude || ""}
+  longitude={vehicleForm.vehicleOriginLongitude || ""}
+  latitudeError={vehicleFormErrors.vehicleOriginLatitude}
+  longitudeError={vehicleFormErrors.vehicleOriginLongitude}
+  onChange={(latitude, longitude) => {
+    setVehicleForm((prev: any) => ({ ...prev, vehicleOriginLatitude: latitude, vehicleOriginLongitude: longitude }));
+    setVehicleFormErrors((prev: any) => {
+      const next = { ...prev };
+      delete next.vehicleOriginLatitude;
+      delete next.vehicleOriginLongitude;
+      return next;
+    });
+  }}
+/>
 
   <div className="space-y-1">
   <label className="text-sm text-slate-600">Chassis Number</label>

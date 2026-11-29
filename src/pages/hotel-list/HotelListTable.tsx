@@ -1,5 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
+import { getHotelCardPricing } from "./hotelCardPricing";
+import { getVerifiedTboSupplierOffer } from "./tboSupplierBatchOffer.util";
+import { getSavedTboAssignedRoomTypes, getSavedTboMultiBatchStay } from "../itinerary-details/utils/tboMultiBatchBookingSelection.utils";
+import type { TboStayBlock } from "./tboMultiDestinationStay.util";
+import { ItineraryService } from '@/services/itinerary';
 import { Image as ImageIcon, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { AutoSuggestSelect } from "@/components/AutoSuggestSelect";
 import type { ItineraryHotelRow } from "../ItineraryDetails";
@@ -22,6 +27,7 @@ import {
   getMealPlanFilterOptions,
   getRoomTypeFilterOptions,
   getRoomSelectionDisplayLabel,
+  getRoomCategoryEditorTarget,
   getSelectedRoomTypeLabels,
   shouldShowRoomTypeEditor,
   getRoomTypeEditorProvider,
@@ -35,12 +41,17 @@ import {
   getAuthoritativeSelectedHotelForCards,
   getAuthoritativeSelectedOccupancyAmount,
   applySelectedPriceSnapshotOverride,
+  getCompactSelectionRoomPricing,
   getIdentitySafeSelectedPriceSnapshot,
   getHotelCardGroupingIdentity,
+  getHotelSupplierPropertyCode,
   isSameHotelCardIdentity,
+  isSameHotelPropertyIdentity,
   isSameHotelRateIdentity,
   isSameHotelSelectionIdentity,
+  isMixedAxisRoomsSelection,
   findHotelSelectionForStay,
+  mergeHotelCardOptions,
   mergeHotelOptions,
   getHotelPaneKey,
   normalizeHotelIdentity,
@@ -63,11 +74,11 @@ const HOTEL_CARD_BATCH_SIZE = 20;
 
 const parseHoldSelectionIds = (value: unknown): number[] => {
   let parsed = value;
-  if (typeof parsed === "string") {
+  if (typeof value === "string") {
     try {
-      parsed = JSON.parse(parsed);
+      parsed = JSON.parse(value);
     } catch {
-      parsed = parsed.split(",");
+      parsed = value.split(",");
     }
   }
   if (typeof parsed === "number" && Number.isInteger(parsed) && parsed > 0) return [parsed];
@@ -169,9 +180,14 @@ const [editingCardMealPlanByHotel, setEditingCardMealPlanByHotel] =
   const [mealPlanPreviewKey, setMealPlanPreviewKey] = React.useState<string | null>(null);
   const [refreshedOptionsByStay, setRefreshedOptionsByStay] = React.useState<Record<string, HotelRoomDetail[]>>({});
   const [refreshingStayKey, setRefreshingStayKey] = React.useState<string | null>(null);
+  const stayRefreshSequenceRef = React.useRef(0);
   const [hotelCardLimit, setHotelCardLimit] = React.useState(HOTEL_CARD_BATCH_SIZE);
   const [galleryHotel, setGalleryHotel] = React.useState<{ name: string; images: string[] } | null>(null);
+  const [pendingBatchCard, setPendingBatchCard] = React.useState<string | null>(null);
+  const [batchSelectionError, setBatchSelectionError] = React.useState<{ key: string; message: string } | null>(null);
   const [intentUnavailableByCard, setIntentUnavailableByCard] = React.useState<Record<string, { message: string; dates: string[] }>>({});
+  const [offlineTarget, setOfflineTarget] = React.useState<{ key: string; quoteId: string; paneKey: string; routeId: number } | null>(null);
+  const [offlineResult, setOfflineResult] = React.useState<{ key: string; hotels: ItineraryHotelRow[]; failed?: boolean } | null>(null);
   const previousExpandedRowKeyRef = React.useRef<string | null>(null);
 
   const {
@@ -235,6 +251,7 @@ const [editingCardMealPlanByHotel, setEditingCardMealPlanByHotel] =
     hotelPaginationMessage,
     onLoadMore,
     handleChooseOrUpdateHotel,
+    getCheckedHotelCardQuote,
     onTemporarySelectionCostPreview,
     onRefreshSelectedHotel,
     allowSelectedRateRefresh = false,
@@ -260,6 +277,7 @@ setRoomSelectionModal,
     childWithoutBedCount: contextChildWithoutBedCount = 0,
     costBreakdown: contextCostBreakdown,
     planId: contextPlanId,
+    quoteId: contextQuoteId,
     selectionResetKey,
     searchRunId: contextSearchRunId = '',
     mealPlanAutoSelectionBlocks = [],
@@ -268,6 +286,20 @@ setRoomSelectionModal,
     hotelIndex = [],
     hotelSelectionState = [],
   } = context;
+  React.useEffect(() => {
+    if (!offlineTarget || offlineTarget.quoteId !== contextQuoteId ||
+      (offlineTarget.paneKey !== expandedRowKey && offlineTarget.paneKey !== hotelChangeDialogPaneKey)) return;
+    const controller = new AbortController();
+    setOfflineResult(null);
+    void ItineraryService.getOfflineHotelCatalogue(offlineTarget.quoteId, offlineTarget.routeId, controller.signal)
+      .then(({ hotels }) => {
+        if (!controller.signal.aborted) setOfflineResult({ key: offlineTarget.key, hotels });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOfflineResult({ key: offlineTarget.key, hotels: [], failed: true });
+      });
+    return () => controller.abort();
+  }, [contextQuoteId, offlineTarget, expandedRowKey, hotelChangeDialogPaneKey]);
   const markIntentUnavailable = React.useCallback((failedRoom: HotelRoomDetail, preview: any, fallbackRouteId: number) => {
     const affectedRouteIds = Array.isArray(preview?.affectedRouteIds) && preview.affectedRouteIds.length > 0
       ? preview.affectedRouteIds.map((id: unknown) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0)
@@ -495,6 +527,7 @@ const handleProfitAmountChange = React.useCallback(
             mealPlan: String(selected.mealPlan || snapshot.mealPlan || '').trim(),
             pricePerNight,
             totalPrice,
+            cardQuote: selected.cardQuote,
             totalHotelCost: totalPrice || pricePerNight,
             provider,
             requestedCategory: Number(selected.requestedCategory || snapshot.requestedCategory || 0) || null,
@@ -520,10 +553,17 @@ React.useEffect(() => {
     setMealPlanPreviewAmountByHotel({});
     setMealPlanPreviewKey(null);
     setRefreshedOptionsByStay({});
+    stayRefreshSequenceRef.current += 1;
     setRefreshingStayKey(null);
     setHotelCardLimit(HOTEL_CARD_BATCH_SIZE);
     setIntentUnavailableByCard({});
   }, [selectionResetKey, contextSearchRunId]);
+
+  React.useEffect(() => {
+    stayRefreshSequenceRef.current += 1;
+    setRefreshingStayKey(null);
+    setIntentUnavailableByCard({});
+  }, [contextQuoteId, activeGroupType]);
 
   React.useEffect(() => {
     // Pagination can temporarily clear and restore the expanded key while
@@ -681,6 +721,7 @@ const refreshCardHotelRates = async (
     return;
   }
 
+  const requestId = ++stayRefreshSequenceRef.current;
   setRefreshingStayKey(stayKey);
 
   try {
@@ -690,7 +731,8 @@ const refreshCardHotelRates = async (
   hotelCode,
 });
 
-    const returnedHotels = Array.isArray(response?.hotels)
+    if (!response || requestId !== stayRefreshSequenceRef.current) return;
+    const returnedHotels = Array.isArray(response.hotels)
       ? response.hotels as HotelRoomDetail[]
       : [];
 
@@ -710,7 +752,11 @@ const refreshCardHotelRates = async (
         ""
       ).trim();
 
-      return sameProvider && candidateCode === hotelCode;
+      return sameProvider && (
+        provider === 'offline'
+          ? isSameHotelPropertyIdentity(candidate, targetHotel)
+          : candidateCode === hotelCode
+      );
     });
 
     const flattenedOptions = matchingHotels.flatMap((parent) => {
@@ -753,7 +799,7 @@ const refreshCardHotelRates = async (
     console.error("[HotelCardRates] Refresh failed", error);
     toast.error("Unable to refresh hotel room and meal rates.");
   } finally {
-    setRefreshingStayKey(null);
+    if (requestId === stayRefreshSequenceRef.current) setRefreshingStayKey(null);
   }
 };
 
@@ -823,13 +869,14 @@ const refreshCardHotelRates = async (
                 const holdStatus = String(holdRequest?.status || '').trim().toUpperCase();
                 const isConfirmedHold = holdStatus === 'CONFIRMED';
                 const holdRequestId = Number(holdRequest?.id || 0);
-                const canEditHotelRow = !readOnly && !isConfirmedHold;
+                const canEditHotelRow = !readOnly && !isConfirmedHold && !context.isDraftTboGroup;
                 const isExpanded = !isConfirmedHold && expandedRowKey === paneKey;
                 const isExternalStay = isExternalStayRow(hotel);
                 const isEmptyStay = !String(hotel.hotelName || '').trim();
                 const resolvedDestination = getResolvedDestination(hotel);
                 const effectiveRooms = getEffectiveRoomCount(hotel, roomCount);
                 const rowRouteId = Number(hotel.itineraryRouteId || hotel.routeId || 0);
+                const batchStay = (context.tboBatchStays as Map<number, TboStayBlock> | undefined)?.get(rowRouteId);
                const routeMeta = routeDateMeta.get(rowRouteId);
 
 const rawDisplayDay =
@@ -1056,8 +1103,9 @@ const routeDate = String(
                       // different API projection. Keep only the selected
                       // response's snapshot, if one was supplied.
                       const selectedRow = applySelectedPriceSnapshotOverride(
-                        { ...hotel, ...effectiveRowSelection },
+                        { ...hotel, ...effectiveRowSelection, ...getCompactSelectionRoomPricing(hotel, effectiveRowSelection as Record<string, unknown>) },
                         selectedPriceSnapshot,
+                        effectiveRowSelection as Record<string, unknown>,
                       );
 
                       return {
@@ -1175,7 +1223,14 @@ const routeDate = String(
                 // persisted options authoritative, while retaining any fresh
                 // room details loaded for the currently expanded stay.
                 const paneSearchQuery = String(hotelSearchQuery || '').trim();
-                const isHobsePaneSearchActive = paneSearchQuery.length >= 3;
+                const offlineKey = JSON.stringify([contextQuoteId, paneKey, rowRouteId, routeDate]);
+                const isOfflineCatalogue = offlineTarget?.key === offlineKey;
+                const currentOfflineResult = offlineResult?.key === offlineKey ? offlineResult : null;
+                const houseboatPreference: boolean | undefined = context.houseboatPreferences?.[rowRouteId];
+                const offlineCatalogueOptions = currentOfflineResult
+                  ? getHotelsForStay(currentOfflineResult.hotels, rowRouteId, routeDate, 0, Number(contextPlanId || 0), effectiveRooms)
+                  : [];
+                const isHobsePaneSearchActive = !isOfflineCatalogue && paneSearchQuery.length >= 3;
                 const hobsePaneSearchOptions = isHobsePaneSearchActive
                   ? (hobseSearchResultsByPane[paneKey] || [])
                   : [];
@@ -1210,6 +1265,9 @@ const selectedStayHotel = {
                 });
 
 const isOwnStay = isOwnStayRow(hotel) || isOwnStayRow(selectedStayHotel);
+                const canOpenBatchStay = batchStay && !readOnly && !isConfirmedHold &&
+                  !isOwnStay && !isExternalStay &&
+                  (context.isDraftTboGroup || isEmptyStay || !selectedStayHotel.hotelName);
 
 
                 // Continuous rows can receive a stale merged selection after
@@ -1224,8 +1282,28 @@ const isOwnStay = isOwnStayRow(hotel) || isOwnStayRow(selectedStayHotel);
                 const roomTypeFilter = getHotelRoomTypeValue(
                   selectedStayHotel as Record<string, unknown>,
                 );
-                const mealPlanFilter =
-                  getHotelMealPlanValue(authoritativeSelectedStayHotel as Record<string, unknown> | undefined) || rowMealPlan;
+                const savedAssignedRoomTypes = getSavedTboAssignedRoomTypes(
+                  selectedStayHotel,
+                  effectiveRooms,
+                );
+                const openRoomCategoryEditor = (
+                  property: HotelRoomDetail,
+                  displayedRoomType: string,
+                  assignedRoomTypes?: string[],
+                ) => {
+                  setRoomSelectionModal({
+                    open: true,
+                    ...getRoomCategoryEditorTarget(
+                      hotel as Record<string, unknown>,
+                      property as Record<string, unknown>,
+                      Number(context.planId || 0),
+                      rowGroupType,
+                    ),
+                    selected_room_type_title: displayedRoomType.trim() || undefined,
+                     assignedRoomTypes,
+                  });
+                };
+                const mealPlanFilter = getHotelMealPlanValue(authoritativeSelectedStayHotel as Record<string, unknown> | undefined) || rowMealPlan;
                 // One API/DB-backed property list is shared by the row editor
                 // and the expanded pane. Keep the persisted property when a
                 // refresh temporarily omits its availability record.
@@ -1255,7 +1333,7 @@ const isOwnStay = isOwnStayRow(hotel) || isOwnStayRow(selectedStayHotel);
                 // non-empty persisted row, only the expanded editor can show
                 // the filtered-inventory warning.
                 const showAvailabilityWarning = noMatchingHotelCards &&
-                  (isEmptyStay || isExpanded);
+                  (isEmptyStay || (isExpanded && houseboatPreference === undefined));
                 // Keep every selectable rate for the persisted hotel here.
                 // Card-level room/meal dropdowns are built from this complete
                 // set; visibility de-duplication must not hide header choices.
@@ -1672,6 +1750,29 @@ const orderedHotelEditorOptions = sortHotelOptionsByPrice(
 
                 const handleRefreshSelectedRate = async () => {
                   if (!canRefreshSelectedRate || isUpdatingHotel || isRefreshingSelectedHotel) return;
+                  const savedStay = getSavedTboMultiBatchStay(pricedRow || selectedStayHotel);
+                  if (savedStay && context.onChooseTboBatchOffer) {
+                    // Review the full saved stay using the same approval as a split hotel card.
+                    setRefreshingStayKey(rowKey);
+                    try {
+                      const saved = await context.onChooseTboBatchOffer({
+                        routeId: savedStay.anchorRouteId,
+                        hotelCode: savedStay.hotelCode,
+                        hotelName: selectedStayHotel.hotelName,
+                        roomType: savedStay.roomType,
+                        mealPlan: savedStay.dviMealSupplement?.mealPlan || savedStay.mealPlan,
+                        checkInDate: savedStay.checkInDate,
+                        stayRouteIds: savedStay.routeIds,
+                        targetGroupType: rowGroupType,
+                      });
+                      if (saved) onHotelChangeSelectionApplied?.();
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : "Unable to refresh hotel rates.");
+                    } finally {
+                      setRefreshingStayKey(previous => previous === rowKey ? null : previous);
+                    }
+                    return;
+                  }
                   await handleChooseOrUpdateHotel(selectedStayHotel, {
                     selectionIntent: 'ROOM_TYPE',
                     keepExpanded: true,
@@ -1739,12 +1840,12 @@ const canonicalRoomType = String(
                     onSelectionUnavailable: (failedRoom, preview) => markIntentUnavailable(failedRoom, preview, rowRouteId),
                   });
                 };
-const handleOpenMealPlanEditor = async () => {
+const handleOpenSelectedRateEditor = async (field: 'mealPlan' | 'roomType' = 'mealPlan') => {
   if (isUpdatingHotel || refreshingStayKey === rowKey) return;
 
   setEditingFieldByStay((previous) => ({
     ...previous,
-    [rowKey]: "mealPlan",
+    [rowKey]: field,
   }));
 
 
@@ -1780,6 +1881,7 @@ if (!rowRouteId || !provider || !hotelCode) {
 }
 
 
+  const requestId = ++stayRefreshSequenceRef.current;
   setRefreshingStayKey(rowKey);
 
   try {
@@ -1789,8 +1891,9 @@ if (!rowRouteId || !provider || !hotelCode) {
       hotelCode,
     });
 
+    if (!response || requestId !== stayRefreshSequenceRef.current) return;
     const refreshedHotels = Array.isArray(
-      (response as any)?.hotels
+      (response as any).hotels
     )
       ? (response as any).hotels as HotelRoomDetail[]
       : [];
@@ -1927,7 +2030,7 @@ setRefreshedOptionsByStay((previous) => ({
     console.error("Failed to refresh selected hotel rates", error);
     toast.error("Unable to refresh hotel meal-plan rates");
   } finally {
-    setRefreshingStayKey(null);
+    if (requestId === stayRefreshSequenceRef.current) setRefreshingStayKey(null);
   }
 };
 
@@ -1964,6 +2067,9 @@ const matchingRateOption = [...matchingRateOptions].sort(
                   await handleChooseOrUpdateHotel({
                     ...selectedStayHotel,
                     ...matchingRateOption,
+                    // A refreshed rate may have no search run. Never send it
+                    // with the automatic selection's older inventory snapshot.
+                    searchRunId: (matchingRateOption as any).searchRunId,
                     mealPlan: selectedMealPlan,
                     mealPlanCode: selectedMealPlan,
                   }, {
@@ -2016,6 +2122,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
 
                 const canShowHotelCancelAction =
                   readOnly &&
+                  Boolean(onCancelVoucher || onBulkCancelVouchers) &&
                   !isExternalStay &&
                   Boolean(String(hotel.hotelName || '').trim()) &&
                   (
@@ -2120,18 +2227,12 @@ const matchingRateOption = [...matchingRateOptions].sort(
                         </td>
                         {showRates && (
                           <td className={`${tableCellClass} whitespace-nowrap font-bold text-amber-900`}>
-                            <HotelRowPriceTooltip
-                              hotel={pricedRow || hotel}
-                              grandTotal={aggregateRowTotal}
-                              routeDate={routeDate}
-                              roomCount={Number(contextRoomCount || roomCount || 1)}
-                              extraBedCount={Number(contextExtraBedCount)}
-                              childWithBedCount={Number(contextChildWithBedCount)}
-                              childWithoutBedCount={Number(contextChildWithoutBedCount)}
-                              hotelMarginPercentage={contextHotelMarginPercentage}
-                            >
-                              {rowTotal > 0 ? formatCurrency(rowTotal) : '—'}
-                            </HotelRowPriceTooltip>
+                            {hotel.previousDayBilling.earlyCheckInPaymentStatus === 'RATE_VERIFIED'
+                              ? 'Included in stay total'
+                              : hotel.previousDayBilling.earlyCheckInPaymentStatus === 'RATE_PENDING'
+                                || !hotel.previousDayBilling.earlyCheckInExtraPaymentApplicable
+                                ? 'Availability pending'
+                                : rowTotal > 0 ? formatCurrency(rowTotal) : '—'}
                           </td>
                         )}
                         <td className={`${tableCellClass} text-amber-900`}>
@@ -2232,22 +2333,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                     onClick={(event) => {
                                       event.stopPropagation();
                                       if (effectiveRooms > 1) {
-                                        setRoomSelectionModal({
-                                          open: true,
-                                          itinerary_plan_hotel_details_ID: Number((selectedStayHotel as any).itineraryPlanHotelDetailsId || (selectedStayHotel as any).itinerary_plan_hotel_details_ID || 0),
-                                          itinerary_plan_id: Number((selectedStayHotel as any).itineraryPlanId || (selectedStayHotel as any).itinerary_plan_id || context.planId || 0),
-                                          itinerary_route_id: Number((selectedStayHotel as any).itineraryRouteId || (selectedStayHotel as any).routeId || 0),
-                                          hotel_id: Number((selectedStayHotel as any).hotelId || (selectedStayHotel as any).hotel_id || 0),
-                                          group_type: Number(activeGroupType || 1),
-                                          hotel_name: String((selectedStayHotel as any).hotelName || ''),
-                                          hotel_code: String(
-                                            (selectedStayHotel as any).hotelCode ||
-                                            (selectedStayHotel as any).providerHotelCode ||
-                                            '',
-                                          ).trim() || undefined,
-                                          provider: String((selectedStayHotel as any).provider || '').trim().toLowerCase() || undefined,
-                                          selected_room_type_title: String(roomTypeFilter || getRoomTypeDisplay(selectedStayHotel) || '').trim() || undefined,
-                                        });
+                                        openRoomCategoryEditor(selectedStayHotel, String(roomTypeFilter || getRoomTypeDisplay(selectedStayHotel) || ''));
                                         return;
                                       }
                                       setEditingFieldByStay((previous) => ({ ...previous, [rowKey]: 'roomType' }));
@@ -2293,7 +2379,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                   className="rounded p-1 text-[#7c3aed] hover:bg-[#f1e9fb] disabled:cursor-not-allowed disabled:opacity-50"
                                   disabled={isUpdatingHotel || isRefreshingSelectedHotel}
                                     onClick={(event) => {event.stopPropagation();
-                                      void handleOpenMealPlanEditor();
+                                      void handleOpenSelectedRateEditor();
                                     }}
 
                                 >
@@ -2372,13 +2458,17 @@ const matchingRateOption = [...matchingRateOptions].sort(
                             ) : showAvailabilityWarning ? (
                               <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
                                 <div className="font-semibold">
-                                  {isEmptyStay
-                                    ? `No live or offline hotels are available for this place${resolvedDestination !== '-' ? ` (${resolvedDestination})` : ''}`
+                                  {isEmptyStay && houseboatPreference !== undefined
+                                    ? `No ${houseboatPreference ? 'houseboat' : 'regular hotel'} was auto-selected for this stay.`
+                                    : isEmptyStay
+                                    ? (roomCount >= 7
+                                        ? `No hotel selected for this stay${resolvedDestination !== '-' ? ` (${resolvedDestination})` : ''}`
+                                        : `No live or offline hotels are available for this place${resolvedDestination !== '-' ? ` (${resolvedDestination})` : ''}`)
                                     : 'No hotel options are available for this stay'}
                                 </div>
                                 <div className="mt-1 text-xs text-amber-800">
                                   {isEmptyStay
-                                    ? String(hotel.availabilityMessage || 'No hotel options were found for this stay. Try another destination or route date.')
+                                    ? (roomCount >= 7 ? 'Use Check Availability for fresh rates.' : String(hotel.availabilityMessage || 'No hotel options were found for this stay. Try another destination or route date.'))
                                     : `No live or offline hotel cards are available for ${[
                                         roomTypeFilter ? `room type “${roomTypeFilter}”` : '',
                                         displayMealPlanFilter ? `meal plan “${displayMealPlanFilter}”` : '',
@@ -2478,8 +2568,24 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                      )}
                                   </div>
                                 )
-                              : "-"}
+                              : batchStay ? "No hotel selected" : "-"}
                           </div>
+                          {canOpenBatchStay && (
+                            <button
+                              type="button"
+                              aria-label={`Choose hotel for ${hotel.day || 'this stay'}`}
+                              title="Choose a hotel for this stay"
+                              className="mt-1 inline-flex min-h-6 min-w-6 items-center justify-center rounded p-1 text-[#7c3aed] hover:bg-[#f1e9fb] disabled:cursor-not-allowed disabled:opacity-50"
+                              aria-expanded={isExpanded}
+                              disabled={isUpdatingHotel || loadingRowKey !== null}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleRowClick(hotel);
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
                           {isExternalStay && !isOwnStay && (
                             <span className="mt-1 inline-flex text-xs px-2 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200">
                               Stay arranged externally
@@ -2520,43 +2626,24 @@ const matchingRateOption = [...matchingRateOptions].sort(
                           ) : (
                             <div className="flex items-center gap-2">
                               <span className="whitespace-pre-line">
-                                      {isDisplayOnlyFallback
+                                      {isDisplayOnlyFallback && !savedAssignedRoomTypes
                                         ? (roomTypeFilter || getRoomTypeDisplay(selectedStayHotel) || 'Not selected')
                                         : getRoomSelectionDisplayLabel(
                                             selectedStayHotel as Record<string, unknown>,
                                             roomTypeFilter,
                                             effectiveRooms,
+                                            savedAssignedRoomTypes,
                                           )}
                               </span>
-                              {canEditHotelRow && canEditRoomType && <button type="button" aria-label={`Edit room type for ${hotel.day || 'day'}`} className="rounded p-1 text-[#7c3aed] hover:bg-[#f1e9fb] disabled:cursor-not-allowed disabled:opacity-50" disabled={isUpdatingHotel || isRefreshingSelectedHotel} onClick={(event) => {
+                              {canEditHotelRow && (canEditRoomType || savedAssignedRoomTypes) && <button type="button" aria-label={`${savedAssignedRoomTypes ? 'View room categories' : 'Edit room type'} for ${hotel.day || 'day'}`} className="rounded p-1 text-[#7c3aed] hover:bg-[#f1e9fb] disabled:cursor-not-allowed disabled:opacity-50" disabled={isUpdatingHotel || isRefreshingSelectedHotel} onClick={(event) => {
                                 event.stopPropagation();
                                 if (effectiveRooms > 1) {
-                                  setRoomSelectionModal({
-                                    open: true,
-                                    itinerary_plan_hotel_details_ID: Number((selectedStayHotel as any).itineraryPlanHotelDetailsId || (selectedStayHotel as any).itinerary_plan_hotel_details_ID || 0),
-                                    itinerary_plan_id: Number((selectedStayHotel as any).itineraryPlanId || (selectedStayHotel as any).itinerary_plan_id || context.planId || 0),
-                                    itinerary_route_id: Number((selectedStayHotel as any).itineraryRouteId || (selectedStayHotel as any).routeId || 0),
-                                    hotel_id: Number((selectedStayHotel as any).hotelId || (selectedStayHotel as any).hotel_id || 0),
-                                    group_type: Number(activeGroupType || 1),
-                                    hotel_name: String((selectedStayHotel as any).hotelName || ''),
-                                    hotel_code: String(
-                                      (selectedStayHotel as any).hotelCode ||
-                                      (selectedStayHotel as any).providerHotelCode ||
-                                      '',
-                                    ).trim() || undefined,
-                                    provider: String((selectedStayHotel as any).provider || '').trim().toLowerCase() || undefined,
-                                    selected_room_type_title: String(roomTypeFilter || getRoomTypeDisplay(selectedStayHotel) || '').trim() || undefined,
-                                  });
+                                  openRoomCategoryEditor(selectedStayHotel, String(roomTypeFilter || getRoomTypeDisplay(selectedStayHotel) || ''), savedAssignedRoomTypes);
                                   return;
                                 }
-                                setEditingFieldByStay((previous) => ({ ...previous, [rowKey]: 'roomType' }));
-                                // After a page refresh the persisted row contains only
-                                // the selected room. Load the stay inventory on demand so
-                                // the editor can still offer Deluxe/Suite (and future
-                                // supplier room types) without changing the selection.
-                                if ((!canEditRoomType || isDisplayOnlyFallback) && expandedRowKey !== paneKey) {
-                                  void handleRowClick(hotel);
-                                }
+                                // Persisted rows contain only the selected rate. Load
+                                // this property's current rooms just as for meal edits.
+                                void handleOpenSelectedRateEditor('roomType');
                               }}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></button>}
                             </div>
                           )}
@@ -2634,7 +2721,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                           disabled={isUpdatingHotel || isRefreshingSelectedHotel}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                void handleOpenMealPlanEditor();
+                                void handleOpenSelectedRateEditor();
                               }}
                         >
                           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2724,12 +2811,51 @@ const matchingRateOption = [...matchingRateOptions].sort(
                           colSpan={tableColumnCount}
                           className="px-4 py-3 text-sm text-[#4a4260]"
                         >
-                          {loadingRowKey === paneKey ? (
-                            <div className="text-center py-4 text-[#6c6c6c]">
+                          {contextQuoteId && rowRouteId > 0 && !readOnly && (
+                            <div className="mb-3 flex items-center gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isOfflineCatalogue ? 'outline' : 'secondary'}
+                                aria-pressed={!isOfflineCatalogue}
+                                onClick={() => setOfflineTarget(null)}
+                              >
+                                All hotels
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isOfflineCatalogue ? 'secondary' : 'outline'}
+                                aria-pressed={isOfflineCatalogue}
+                                onClick={() => {
+                                  if (!isOfflineCatalogue) {
+                                    setOfflineResult(null);
+                                    setOfflineTarget({ key: offlineKey, quoteId: contextQuoteId, paneKey, routeId: rowRouteId });
+                                  }
+                                }}
+                              >
+                                Offline catalogue
+                              </Button>
+                            </div>
+                          )}
+                          {isOfflineCatalogue && !currentOfflineResult ? (
+                            <p className="py-4 text-center" role="status">Loading offline rates…</p>
+                          ) : isOfflineCatalogue && currentOfflineResult?.failed ? (
+                            <div className="py-4 text-center">
+                              <p role="status">Offline rates could not be loaded.</p>
+                              <Button type="button" variant="outline" onClick={() => {
+                                setOfflineResult(null);
+                                setOfflineTarget({ key: offlineKey, quoteId: contextQuoteId, paneKey, routeId: rowRouteId });
+                              }}>Retry offline catalogue</Button>
+                            </div>
+                          ) : isOfflineCatalogue && offlineCatalogueOptions.length === 0 ? (
+                            <p className="py-4 text-center" role="status">No offline rates found for this stay.</p>
+                          ) : !isOfflineCatalogue && loadingRowKey === paneKey ? (
+                            <div className="flex items-center justify-center gap-2 py-4 text-[#6c6c6c]" role="status">
+                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                               Loading room details…
                             </div>
-                          ) : String(hotelSearchQuery || '').trim().length >= 3 &&
-                            hobseSearchStatusByPane[paneKey] === 'loading' ? (
+                          ) : isHobsePaneSearchActive && hobseSearchStatusByPane[paneKey] === 'loading' ? (
                             <div className="py-4 text-[#6c6c6c]">
                               <div className="text-center mb-3">Searching HOBSE hotels…</div>
                               <input
@@ -2745,7 +2871,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                 className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg text-sm focus:outline-none focus:border-[#7c3aed]"
                               />
                             </div>
-                          ) : rowOptions.length === 0 ? (
+                          ) : !isOfflineCatalogue && rowOptions.length === 0 ? (
                             <div className="py-4 text-[#6c6c6c]">
                               <div className="text-center mb-3">
                                 {String(hotelSearchQuery || '').trim().length >= 3
@@ -2770,7 +2896,9 @@ const matchingRateOption = [...matchingRateOptions].sort(
                               {/* Search Box + Sync Button */}
                               <div className="flex justify-between items-center mb-4 gap-3">
                                 <div className="text-xs text-[#6c6380] whitespace-nowrap">
-                                  Showing {displayMealPlanFilter || 'all meal plans'}
+                                  {houseboatPreference === undefined
+                                    ? `Showing ${displayMealPlanFilter || 'all meal plans'}`
+                                    : 'Showing houseboats and hotels'}
                                 </div>
                                 <input
                                   type="text"
@@ -2780,7 +2908,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                   onChange={(e) => {
                                     const query = e.target.value;
                                     setHotelSearchQuery(query);
-                                    searchHobseHotels?.({ query, paneKey, row: hotel });
+                                    if (!isOfflineCatalogue) searchHobseHotels?.({ query, paneKey, row: hotel });
                                   }}
                                   className="flex-1 px-3 py-2 border border-[#e5d9f2] rounded-lg text-sm focus:outline-none focus:border-[#7c3aed]"
                                 />
@@ -2851,10 +2979,9 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                   directSharedStayOptions,
                                   indexedStayOptions,
                                 );
-                                const visibleRoomDetails = mergeHotelOptions(
-                                  pickerInventoryOptions,
-                                  selectedForStay ? [selectedForStay] : [],
-                                );
+                                const visibleRoomDetails = isOfflineCatalogue
+                                  ? offlineCatalogueOptions
+                                  : mergeHotelOptions(pickerInventoryOptions, selectedForStay ? [selectedForStay] : []);
 
                                 // The query is applied to the complete merged
                                 // list. HOBSE results are additive, so the
@@ -3167,6 +3294,11 @@ const cardSupplierCode = String(
 ).trim();
 
 const belongsToCardProperty = (option: HotelRoomDetail): boolean => {
+  // The visual property group can also contain offline catalog rates. AX room
+  // controls must expose only rates belonging to this supplier property.
+  if (cardProvider === "axisrooms" || cardProvider === "ax" || cardProvider === "offline") {
+    return isSameHotelIdentity(option, cardPropertyAnchor);
+  }
   if (cardProvider !== "tbo" && cardProvider !== "vsr") {
     return true;
   }
@@ -3196,7 +3328,15 @@ const belongsToCardProperty = (option: HotelRoomDetail): boolean => {
   );
 };
 
-const cardOptions = mergeHotelOptions(
+const savedCardOption = selectedForStay &&
+  (isVsrHotel(selectedForStay) || (hasPersistedHotelIdentity && isMixedAxisRoomsSelection(selectedForStay))) &&
+  isSameHotelCardIdentity(cardPropertyAnchor, selectedForStay) &&
+  belongsToCardProperty(selectedForStay as HotelRoomDetail)
+  ? selectedForStay as HotelRoomDetail
+  : undefined;
+
+const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
+  savedCardOption,
   options.filter(belongsToCardProperty),
   matchingRefreshedOptions.filter(belongsToCardProperty),
   persistedCardOption && belongsToCardProperty(persistedCardOption)
@@ -3206,10 +3346,9 @@ const cardOptions = mergeHotelOptions(
                                   const manualKey = selectedRoomTypeByHotel[identKey];
                                   const manualMealPlan = normalizeMealPlanLabel(selectedMealPlanByHotel[identKey] || '').trim().toLowerCase();
 
-                                const selectedOption =
-                                    selectedOptionKey !== ''
-                                      ? cardOptions.find((o) => isSameHotelRateIdentity(o, selectedForStay as any))
-                                      : undefined;
+                                const selectedOption = savedOptionMatch ?? (selectedForStay
+                                  ? cardOptions.find((option) => isSameHotelRateIdentity(option, selectedForStay))
+                                  : undefined);
 
                                   const manualOption =
                                     manualKey
@@ -3238,6 +3377,9 @@ const cardOptions = mergeHotelOptions(
   if (!option) return option;
 
   const supplierCode = (value: HotelRoomDetail): string => {
+    if (String(value.provider || '').trim().toLowerCase() === 'axisrooms') {
+      return getHotelSupplierPropertyCode(value);
+    }
     const references = [
       (value as any).searchReference,
       (value as any).bookingCode,
@@ -3259,7 +3401,11 @@ const cardOptions = mergeHotelOptions(
   const cardCode = supplierCode(cardPropertyAnchor);
   const optionCode = supplierCode(option);
 
-  if (cardCode && optionCode && cardCode !== optionCode) {
+  const propertyMismatch = cardProvider === 'offline'
+    ? !isSameHotelPropertyIdentity(cardPropertyAnchor, option)
+    : (cardProvider === 'axisrooms' && !isSameHotelIdentity(cardPropertyAnchor, option)) ||
+      Boolean(cardCode && optionCode && cardCode !== optionCode);
+  if (propertyMismatch) {
     console.error("[HotelCard] Cross-hotel rate rejected", {
       cardHotel: cardPropertyAnchor.hotelName,
       cardCode,
@@ -3392,10 +3538,23 @@ const cardOptions = mergeHotelOptions(
                                   hotelCardLimit,
                                   getHotelCardLimitForPage(loadedPage, HOTEL_CARD_BATCH_SIZE),
                                 );
-                                const visibleHotelCards = hasHotelSearch
+                                const visibleHotelCards = hasHotelSearch || isOfflineCatalogue
                                   ? cappedVsrCards
                                   : cappedVsrCards.slice(0, effectiveHotelCardLimit);
+                                const preferredTypeAvailable = pricedHotelCandidates.some(option =>
+                                  (option.houseboatOnly === true || option.isHouseboat === true) === houseboatPreference &&
+                                  (isSelectableHotel(option) || Boolean(getVerifiedTboSupplierOffer(option, effectiveRooms))));
                                 return (<>
+                                  {houseboatPreference !== undefined && !isOfflineCatalogue && !hasHotelSearch &&
+                                    !preferredTypeAvailable && (
+                                      <p className="col-span-full text-sm text-amber-800" role="status">
+                                        {houseboatPreference ? 'No houseboat rate covers this stay.' : 'No regular hotel rate covers this stay.'}
+                                        {' Choose from the available options below.'}
+                                      </p>
+                                    )}
+                                  {isOfflineCatalogue && visibleHotelCards.length === 0 && (
+                                    <p className="col-span-full py-4 text-center" role="status">No offline hotels match this search.</p>
+                                  )}
                                   {visibleHotelCards.map(({ identKey, active: hotel, options: roomTypeOptions, selectedOption }) => {
                                 const roomKey = `hotel-${identKey}`;
                                 const galleryImages = getHotelGalleryImages(hotel, roomTypeOptions);
@@ -3468,6 +3627,9 @@ const cardOptions = mergeHotelOptions(
                                   : [];
                                 const actionMessage = String((cardAvailabilitySource?.hotelStayAvailabilityMessage ?? (hotel as any)?.availabilityMessage) || '').trim();
                                 const availabilityStatus = String((cardAvailabilitySource?.hotelStayAvailabilityStatus ?? (hotel as any)?.availabilityStatus) || '').trim().toUpperCase();
+                                const requiresHotelApproval = String(hotel.provider || '').trim().toLowerCase() === 'offline' ||
+                                  availabilityStatus === 'OFFLINE_APPROVAL_REQUIRED' ||
+                                  hotel.bookingMode === 'MANUAL_APPROVAL' || hotel.requiresHotelApproval === true;
                                 const hasStructuredAvailability = availableDates.length > 0 || unavailableDates.length > 0;
                                 // Structured dates are authoritative. A stale
                                 // legacy message must not turn a complete
@@ -3546,6 +3708,37 @@ const cardOptions = mergeHotelOptions(
                                 const hasSupplementAvailabilityRestriction = supplementAvailabilityReasons.length > 0;
                                  const intentUnavailable = intentUnavailableByCard[getIntentUnavailableCardKey(hotel, rowRouteId)];
                                  const hasAvailabilityRestriction = !completeStayBookable || hasSupplementAvailabilityRestriction || Boolean(intentUnavailable);
+                                const batchSource = !intentUnavailable && effectiveRooms > 6 &&
+                                  ['tbo', 'vsr'].includes(String(hotel.provider || '').toLowerCase())
+                                  ? [hotel, ...(refreshedOptionsByStay[rowKey] || []), ...roomTypeOptions].find(option =>
+                                    isVsrHotel(option) &&
+                                    String(option.providerHotelCode || option.hotelCode || '').trim() ===
+                                      String(hotel.providerHotelCode || hotel.hotelCode || '').trim() &&
+                                    String(option.roomType || '').trim().toLowerCase() === String(hotel.roomType || '').trim().toLowerCase() &&
+                                    getVerifiedTboSupplierOffer(option, effectiveRooms),
+                                  )
+                                  : undefined;
+                                const batchOffer = batchSource ? getVerifiedTboSupplierOffer(batchSource, effectiveRooms) : null;
+                                const batchMealPlans = batchSource?.batchMealPlanQuotes || [];
+                                const isHouseboatBatch = batchSource?.houseboatOnly === true;
+                                const preferredBatchMeal = isHouseboatBatch ? 'AP' : normalizeMealPlanLabel(
+                                  selectedMealPlanByHotel[identKey] || (isSameSelectedHotel ? selectedForStay?.mealPlan : mealPlanCode) || '',
+                                ).toUpperCase();
+                                const batchMealQuote = batchMealPlans.find(quote => quote.mealPlan === preferredBatchMeal) ||
+                                  batchMealPlans.find(quote => quote.mealPlan === (batchOffer?.needsBreakfastSupplement ? 'CP' : batchOffer?.mealPlan.toUpperCase()));
+                                const canChooseBatchOffer = Boolean(batchOffer && batchStay && !readOnly &&
+                                  !isExpiredItinerary && !isConfirmedHold && context.onChooseTboBatchOffer &&
+                                  (!batchOffer.needsBreakfastSupplement || batchMealQuote) &&
+                                  (!isHouseboatBatch || batchMealQuote?.mealPlan === 'AP'));
+                                const batchSupplierQuote = batchMealQuote || batchSource?.batchSupplierQuote;
+                                const batchMealPlan = batchMealQuote?.mealPlan || batchOffer?.mealPlan.toUpperCase();
+                                const batchRateDisplay = batchSupplierQuote && Number.isFinite(batchSupplierQuote.amount) &&
+                                  batchSupplierQuote.amount > 0 && /^[A-Z]{3}$/i.test(batchSupplierQuote.currency)
+                                  ? new Intl.NumberFormat('en-IN', {
+                                      style: 'currency', currency: batchSupplierQuote.currency,
+                                    }).format(batchSupplierQuote.amount)
+                                  : null;
+                                const isUpdatingBatchCard = pendingBatchCard === identKey;
                                 const cardAvailabilityIsComplete = cardAvailabilitySource?.hotelStayCompleteStayBookable === true;
                                 const cardAvailabilityStatus = String(cardAvailabilitySource?.hotelStayAvailabilityStatus ?? (hotel as any)?.availabilityStatus ?? '').trim().toUpperCase();
                                 const cardSelectableHotel = {
@@ -3564,7 +3757,8 @@ const cardOptions = mergeHotelOptions(
                                   availabilityMessage: cardAvailabilitySource?.hotelStayAvailabilityMessage ?? (hotel as any)?.availabilityMessage,
                                   isSelectable: cardAvailabilitySource?.hotelStayIsSelectable ?? (hotel as any)?.isSelectable,
                                 };
-                                const isSelectable = isSelectableHotel(cardSelectableHotel as any) && !hasAvailabilityRestriction;
+                                const isSelectable = canChooseBatchOffer ||
+                                  (!context.isDraftTboGroup && isSelectableHotel(cardSelectableHotel as any) && !hasAvailabilityRestriction);
                                 // A persisted selection does not override the
                                 // current card's availability. If the current
                                 // supplier has no required supplement rate,
@@ -3598,7 +3792,13 @@ const cardOptions = mergeHotelOptions(
                                    : selectedRoomTypeByHotel[identKey]
                                    ? 'ROOM_TYPE'
                                    : 'HOTEL';
-                                 const isCurrentlySelected = isSelected && !hasAvailabilityRestriction && !isPendingRateUpdate;
+                                 const isCurrentlySelected = batchOffer
+                                   ? Boolean(isSameSelectedHotel && selectedForStay &&
+                                     normalizeMealPlanLabel(selectedForStay.mealPlan || '').toUpperCase() === batchMealPlan &&
+                                     String(selectedForStay.roomType || '').trim().toLowerCase() === batchOffer.roomType.toLowerCase())
+                                   : isSelected && !hasAvailabilityRestriction && !isPendingRateUpdate;
+                                 const cardAssignedRoomTypes = (isCurrentlySelected ? savedAssignedRoomTypes : undefined) ??
+                                   batchOffer?.assignedRoomTypes;
                                 const visibleRoomMealMismatchMessage = isCurrentlySelected
                                   ? ''
                                   : roomMealMismatchMessage;
@@ -3713,169 +3913,84 @@ const cardOptions = mergeHotelOptions(
                                        hotelName: cardPropertyIdentity.hotelName || (selectedCardOption as any).hotelName,
                                         searchRunId: (selectedCardOption as any).searchRunId || (hotel as any).searchRunId,
                                      };
-                                 const apiStartingFromAmount = Number((selectedCardOption as any).startingFromAmount);
-                                 const apiStartingFromBaseAmount = Number((selectedCardOption as any).startingFromBaseAmount);
-                                 // TBO/VSR may expose both a complete-stay
-                                 // total and a nightly amount. The explicit
-                                 // stay total is authoritative for the card;
-                                 // netAmount is a persisted-selection fallback.
-                                 const apiVsrCompleteStayAmount = Number(
-                                   (selectedCardOption as any).totalStayPrice ??
-                                   (selectedCardOption as any).totalPrice ??
-                                   (selectedCardOption as any).totalHotelCost ??
-                                   (selectedCardOption as any).netAmount ??
-                                   (selectedCardOption as any).net_amount ??
-                                   0,
+                                 const chooseHotel = async () => {
+                                  if (!isSelectable || isUpdatingHotel) return;
+                                  if (canChooseBatchOffer && batchOffer && batchStay) {
+                                    setPendingBatchCard(identKey);
+                                    setBatchSelectionError(null);
+                                    try {
+                                      const saved = await context.onChooseTboBatchOffer({
+                                        routeId: batchStay.firstRouteId,
+                                        hotelCode: String(hotel.hotelCode || '').trim(),
+                                        hotelName: String(hotel.hotelName || '').trim(),
+                                        roomType: batchOffer.roomType,
+                                        mealPlan: batchMealPlan || batchOffer.mealPlan,
+                                        checkInDate: batchStay.checkInDate,
+                                        stayRouteIds: batchStay.routeIds,
+                                        targetGroupType: rowGroupType,
+                                        expectedBatchFare: {
+                                          amount: batchSupplierQuote?.amount ?? null,
+                                          currency: batchSupplierQuote?.currency || batchOffer.currency,
+                                        },
+                                      });
+                                      if (saved) onHotelChangeSelectionApplied?.();
+                                    } catch (error) {
+                                      setBatchSelectionError({
+                                        key: identKey,
+                                        message: error instanceof Error ? error.message : 'Could not choose this hotel. Check availability and try again.',
+                                      });
+                                    } finally {
+                                      setPendingBatchCard(null);
+                                    }
+                                    return;
+                                  }
+                                  handleChooseOrUpdateHotel(cardSelectionOption, {
+                                    // Choosing a hotel card selects the property. The
+                                    // room/meal dropdowns are the explicit rate intents;
+                                    // using RATE_OPTION here pins the card's default
+                                    // one-night option and can falsely reject a valid
+                                    // multi-night stay when that room is unavailable on
+                                    // another night.
+                                    selectionIntent: cardSelectionIntent,
+                                    reuseCheckedCardRate: true,
+                                    onSelectionUnavailable: (failedRoom, preview) => markIntentUnavailable(failedRoom, preview, rowRouteId),
+                                    onSelectionApplied: () => {
+                                      // The server-confirmed selection is
+                                      // authoritative now; remove only
+                                      // this card's temporary dropdown
+                                      // choice so it returns to Selected.
+                                      setSelectedRoomTypeByHotel((previous) => {
+                                        const next = { ...previous };
+                                        delete next[identKey];
+                                        return next;
+                                      });
+                                      setCardPropertyIdentityByHotel((previous) => {
+                                        const next = { ...previous };
+                                        delete next[identKey];
+                                        return next;
+                                      });
+                                      setSelectedMealPlanByHotel((previous) => {
+                                        const next = { ...previous };
+                                        delete next[identKey];
+                                        return next;
+                                      });
+                                      onHotelChangeSelectionApplied?.();
+                                    },
+                                    onBeforeSelectionConfirm: onBeforeConfirmHotelChange,
+                                  });
+                                 };
+                                 const checkedCardQuote = !isCurrentlySelected
+                                   ? getCheckedHotelCardQuote(cardSelectionOption, cardSelectionIntent)
+                                   : undefined;
+                                 const { startingFromAmount, startingFromBaseAmount, priceDifference } = getHotelCardPricing(
+                                   batchOffer ? hotel : checkedCardQuote
+                                     ? { ...selectedCardOption, cardQuote: checkedCardQuote }
+                                     : selectedCardOption as Record<string, unknown>,
+                                   selectedForStay as Record<string, unknown> | undefined,
+                                   { routeId: rowRouteId, date: routeDate, roomCount: Math.max(effectiveRooms, 1) },
+                                   isCurrentlySelected && !pendingCardOption,
                                  );
-                                 const apiPriceDifference = Number((selectedCardOption as any).priceDifference);
-                                 const isVsrCardRate = isVsrHotel(selectedCardOption) || isVsrHotel(hotel);
-                                 const cardRoomCount = Math.max(effectiveRooms, 1);
-                                 // The availability option can be a legacy
-                                 // single-night projection even when the
-                                 // clicked table row belongs to a continuous
-                                 // stay. The rendered itinerary rows are the
-                                 // authoritative source for the stay length;
-                                 // use their distinct dates for VSR/TBO card
-                                 // pricing so a complete stay fare is not
-                                 // divided by rooms only.
-                                 const continuousStayDates = new Set(
-                                   orderedHotelRows
-                                     .filter((candidate: any) => getStayKey(candidate) === rowKey)
-                                     .map((candidate: any) => String(
-                                       candidate?.date ||
-                                       routeDateMeta.get(Number(candidate?.itineraryRouteId || candidate?.routeId || 0))?.date ||
-                                       '',
-                                     ).slice(0, 10))
-                                     .filter(Boolean),
-                                 );
-                                 const continuousStayNights = continuousStayDates.size;
-                                 const explicitCardNights = Number(
-                                   (selectedCardOption as any).numberOfNights ??
-                                   (selectedCardOption as any).nights ??
-                                   (selectedCardOption as any).stayNights ??
-                                   (hotel as any).numberOfNights ??
-                                   (hotel as any).nights ??
-                                   0,
-                                 );
-                                 const cardStayTotal = Number(
-                                   (selectedCardOption as any).totalPrice ??
-                                   (selectedCardOption as any).totalStayPrice ??
-                                   (selectedCardOption as any).totalHotelCost ??
-                                   0,
-                                 );
-                                 const cardNightAmount = Number(
-                                   (selectedCardOption as any).pricePerNight ??
-                                   (selectedCardOption as any).price ??
-                                   0,
-                                 );
-                                 const inferredCardNights = cardStayTotal > 0 && cardNightAmount > 0
-                                   ? cardStayTotal / cardNightAmount
-                                   : 0;
-                                 const cardStayNights = isVsrCardRate
-                                   ? Math.max(
-                                     explicitCardNights > 0
-                                       ? Math.round(explicitCardNights)
-                                       : continuousStayNights > 1
-                                         ? continuousStayNights
-                                         : Math.round(inferredCardNights || 1),
-                                     1,
-                                   )
-                                   : 1;
-                                 // Shared inventory is group-neutral, so the
-                                 // API cannot attach one selected total to a
-                                 // card used by several recommendation tabs.
-                                 const selectedSnapshot = (() => {
-                                   const raw = (selectedCardOption as any).selectedPriceSnapshot ||
-                                     (selectedCardOption as any).selected_price_snapshot;
-                                   if (raw && typeof raw === 'object') return raw as Record<string, unknown>;
-                                   if (typeof raw === 'string' && raw.trim()) {
-                                     try {
-                                       const parsed = JSON.parse(raw);
-                                       return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
-                                     } catch {
-                                       return {};
-                                     }
-                                   }
-                                   return {};
-                                 })();
-                                 const persistedPayableAmount = Number(
-                                   (selectedCardOption as any).pricePerNight ??
-                                   (selectedCardOption as any).totalPrice ??
-                                   (selectedCardOption as any).totalAmount ??
-                                   selectedSnapshot.pricePerNight ??
-                                   selectedSnapshot.totalPrice ??
-                                   0,
-                                 );
-                                 const fallbackCardAmount = persistedPayableAmount > 0
-                                   ? persistedPayableAmount
-                                   : getHotelDisplayAmount(selectedCardOption);
-                                 const cardDisplayDivisor = cardRoomCount * cardStayNights;
-                                 const startingFromAmount = isVsrCardRate
-                                   ? (apiVsrCompleteStayAmount > 0
-                                     ? apiVsrCompleteStayAmount
-                                     : Number.isFinite(apiStartingFromBaseAmount) && apiStartingFromBaseAmount > 0
-                                     ? apiStartingFromBaseAmount
-                                     : apiStartingFromAmount > 0 ? apiStartingFromAmount : fallbackCardAmount) / cardDisplayDivisor
-                                   : Number.isFinite(apiStartingFromAmount) && apiStartingFromAmount > 0
-                                     ? apiStartingFromAmount / cardRoomCount
-                                     : fallbackCardAmount > 0 ? fallbackCardAmount / cardRoomCount : 0;
-                                 const startingFromBaseAmount = isVsrCardRate
-                                   ? (apiVsrCompleteStayAmount > 0
-                                     ? apiVsrCompleteStayAmount
-                                     : Number.isFinite(apiStartingFromBaseAmount) && apiStartingFromBaseAmount > 0
-                                     ? apiStartingFromBaseAmount
-                                     : getHotelBaseAmount(selectedCardOption)) / cardDisplayDivisor
-                                   : (Number.isFinite(apiStartingFromBaseAmount) && apiStartingFromBaseAmount > 0
-                                     ? apiStartingFromBaseAmount
-                                     : getHotelBaseAmount(selectedCardOption)) / cardRoomCount;
-                                 // The badge compares like-for-like daily
-                                 // rates. A selected VSR/TBO row can retain a
-                                 // legacy projected amount in totalPrice, while
-                                 // Normalize the selected supplier's explicit
-                                 // complete-stay total before comparing it to
-                                 // another card's per-room/day amount.
-                                 const selectedCardIsVsr = Boolean(selectedForStay && isVsrHotel(selectedForStay));
-                                 const selectedCardCompleteStayAmount = Number(
-                                   (selectedForStay as any)?.totalStayPrice ??
-                                   (selectedForStay as any)?.totalPrice ??
-                                   (selectedForStay as any)?.totalHotelCost ??
-                                   (selectedForStay as any)?.netAmount ??
-                                   (selectedForStay as any)?.net_amount ??
-                                   0,
-                                 );
-                                 const selectedCardExplicitNights = Number(
-                                   (selectedForStay as any)?.numberOfNights ??
-                                   (selectedForStay as any)?.nights ??
-                                   (selectedForStay as any)?.stayNights ??
-                                   0,
-                                 );
-                                 const selectedCardNights = selectedCardIsVsr
-                                   ? Math.max(
-                                     selectedCardExplicitNights > 0
-                                       ? Math.round(selectedCardExplicitNights)
-                                       : continuousStayNights > 1
-                                         ? continuousStayNights
-                                         : 1,
-                                     1,
-                                   )
-                                   : 1;
-                                 const selectedCardPerRoomAmount = selectedForStay
-                                   ? selectedCardIsVsr && selectedCardCompleteStayAmount > 0
-                                     ? selectedCardCompleteStayAmount / cardRoomCount / selectedCardNights
-                                     : getHotelDisplayAmount(selectedForStay) / cardRoomCount
-                                   : 0;
-                                 const computedPriceDifference = selectedCardPerRoomAmount > 0 && startingFromAmount > 0
-                                   ? Number(((startingFromAmount - selectedCardPerRoomAmount) * Math.max(effectiveRooms, 1)).toFixed(2))
-                                   : null;
-                                 // The API compares normalized payable amounts
-                                 // for the same route/group. Do not replace that
-                                 // value with a client-side per-room estimate;
-                                 // the estimate omits provider-specific
-                                 // supplements, occupancy, and margins.
-                                 const priceDifference = Number.isFinite(apiPriceDifference)
-                                   ? apiPriceDifference
-                                   : computedPriceDifference;
-                                 const showDifferenceBadge = !isSelected && priceDifference !== null;
+                                 const showDifferenceBadge = !batchOffer && !isSelected && priceDifference !== null;
                                 // The active nested option is the only valid
                                 // source for the card identity. The parent
                                 // hotel row may describe another/default rate.
@@ -3941,12 +4056,15 @@ const cardOptions = mergeHotelOptions(
                                 const rateBackedRoomTypeOptions = roomTypeScopedOptions.filter((option) =>
                                   isSelectableHotel(option) && hasOptionRequiredSupplementRates(option),
                                 );
-                                const unavailableRoomTypeSources = roomTypeOptions.filter((option) => {
+                                const restrictedRoomTypeOptions = roomTypeOptions.filter((option) =>
+                                  ![option.hotelStayAvailabilityStatus, option.availabilityStatus].includes('BATCH_SEARCH_MATCH') &&
+                                  (!isSelectableHotel(option) || !hasOptionRequiredSupplementRates(option)),
+                                );
+                                const unavailableRoomTypeSources = restrictedRoomTypeOptions.filter((option) => {
                                   const optionRoomType = String(
                                     option.roomTypeName || option.roomType || 'Standard',
                                   ).trim().toLowerCase();
-                                  return optionRoomType === activeRoomTypeValue.toLowerCase() &&
-                                    (!isSelectableHotel(option) || !hasOptionRequiredSupplementRates(option));
+                                  return optionRoomType === activeRoomTypeValue.toLowerCase();
                                 });
                                 const roomTypeRestrictionSource = unavailableRoomTypeSources[0] as any;
                                 const roomTypeUnavailableDates = Array.from(new Set(
@@ -3970,8 +4088,7 @@ const cardOptions = mergeHotelOptions(
                                   : '';
                                 const unavailableRoomTypeSummaries = Array.from(
                                   new Map(
-                                    roomTypeOptions
-                                      .filter((option) => !isSelectableHotel(option) || !hasOptionRequiredSupplementRates(option))
+                                    restrictedRoomTypeOptions
                                       .map((option: any) => {
                                         const optionRoomType = String(option.roomTypeName || option.roomType || 'Standard').trim();
                                         const optionDates = Array.from(new Set(
@@ -4150,13 +4267,13 @@ const cardOptions = mergeHotelOptions(
                                         </span>
                                       )}
                                     </div>
-                                    {!isSelectable ? (
+                                    {!isSelectable && !batchOffer && (
                                       <div className="absolute top-2 left-2 z-10">
                                         <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-amber-400 text-amber-950">
                                           UNAVAILABLE
                                         </span>
                                       </div>
-                                    ) : null}
+                                    )}
                                     <div className="absolute inset-0 flex flex-col justify-end p-3 bg-black/30">
                                       <h3 className="text-white font-semibold text-sm">
                                   {normalizeHotelDisplayName(hotel.hotelName)}
@@ -4165,11 +4282,16 @@ const cardOptions = mergeHotelOptions(
                                         Category: {formatHotelCategoryLabel(hotel as any, normalizeHotelStarCategory) || "-"}
                                       </p>
                                       <p className="mt-1 text-white text-xs font-semibold">
-                                        starting from {formatCurrency(startingFromAmount)}/d
-                                        {showHotelMargins && startingFromBaseAmount > 0 && (
-                                          <span className="ml-1 text-white/80 font-normal">
-                                            ({formatCurrency(startingFromBaseAmount)})
-                                          </span>
+                                        {batchOffer
+                                          ? batchRateDisplay
+                                            ? <>Estimated stay total <span className="tabular-nums">{batchRateDisplay}</span> · {effectiveRooms} rooms</>
+                                            : 'Price checked when you choose'
+                                          : startingFromAmount === null ? "Price on confirmation"
+                                            : <>{checkedCardQuote ? "Checked rate" : "starting from"} {formatCurrency(startingFromAmount)}/d</>}
+                                        {!batchOffer && showHotelMargins && startingFromBaseAmount > 0 && (
+                                            <span className="ml-1 text-white/80 font-normal">
+                                              ({formatCurrency(startingFromBaseAmount)})
+                                            </span>
                                         )}
                                       </p>
                                       {showDifferenceBadge && (
@@ -4217,37 +4339,22 @@ const cardOptions = mergeHotelOptions(
                                       </div>
                                     </div>
 
-                                    {!hasAvailabilityRestriction && (
+                                    {(batchOffer || !hasAvailabilityRestriction) && (
                                       <>
                                     <div className="mb-3">
                                       <div className="mb-1 flex items-center justify-between gap-2">
                                         <label className="block text-xs font-medium text-[#4a4260]">
                                           Room Type{isCurrentlySelected ? ` - ${effectiveRooms} Room${effectiveRooms === 1 ? '' : 's'} Selected` : ''}
                                         </label>
-                                         {(!readOnly && !isVsrCard && effectiveRooms > 1 && hasMultipleRoomTypeCategories) && (
+                                         {!readOnly && (cardAssignedRoomTypes || (!isVsrCard && effectiveRooms > 1 && hasMultipleRoomTypeCategories)) && (
                                           <button
                                             type="button"
                                             className="text-xs font-semibold text-[#7c3aed] underline underline-offset-2 hover:text-[#5b21b6]"
-                                            aria-label="Edit room categories"
-                                            title="Edit room categories"
+                                            aria-label={cardAssignedRoomTypes ? 'View room categories' : 'Edit room categories'}
+                                            title={cardAssignedRoomTypes ? 'View room categories' : 'Edit room categories'}
                                             onClick={(event) => {
                                               event.stopPropagation();
-                                              setRoomSelectionModal({
-                                                open: true,
-                                                itinerary_plan_hotel_details_ID: Number((hotel as any).itineraryPlanHotelDetailsId || (hotel as any).itinerary_plan_hotel_details_ID || 0),
-                                                itinerary_plan_id: Number((hotel as any).itineraryPlanId || (hotel as any).itinerary_plan_id || context.planId || 0),
-                                                itinerary_route_id: Number((hotel as any).itineraryRouteId || (hotel as any).routeId || 0),
-                                                hotel_id: Number((hotel as any).hotelId || (hotel as any).hotel_id || 0),
-                                                group_type: Number(activeGroupType || 1),
-                                                hotel_name: String((hotel as any).hotelName || ''),
-                                                hotel_code: String(
-                                                  (hotel as any).hotelCode ||
-                                                  (hotel as any).providerHotelCode ||
-                                                  '',
-                                                ).trim() || undefined,
-                                                 provider: String((hotel as any).provider || '').trim().toLowerCase() || undefined,
-                                                 selected_room_type_title: String((hotel as any).roomType || (hotel as any).roomTypeName || '').trim() || undefined,
-                                               });
+                                              openRoomCategoryEditor(hotel, String(hotel.roomType || hotel.roomTypeName || ''), cardAssignedRoomTypes);
                                             }}
                                           >
                                             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -4338,7 +4445,7 @@ onChange={(e) => {
                                         </select>
                                       ) : (
                                          <p className="whitespace-pre-line text-sm text-[#4a4260] font-medium">
-                                             {isExternalStayRow(hotel)
+                                             {isExternalStayRow(hotel) && !cardAssignedRoomTypes
                                                ? getRoomTypeDisplay(hotel)
                                                : getRoomSelectionDisplayLabel(
                                                  selectedCardOption as Record<string, unknown>,
@@ -4352,7 +4459,8 @@ onChange={(e) => {
                                                    ? getHotelRoomTypeValue(selectedCardOption as Record<string, unknown>) || roomTypeFilter
                                                    : '',
                                                  effectiveRooms,
-                                               )}
+                                                  cardAssignedRoomTypes,
+                                                )}
                                         </p>
                                       )}
                                       {unavailableRoomTypeSummaries.length > 0 && !hasAvailabilityRestriction && (
@@ -4367,7 +4475,7 @@ onChange={(e) => {
                                                 Meal Type
                                               </label>
 
-                                              {!readOnly && !isExpiredItinerary && (
+                                              {(!batchOffer || batchMealPlans.length > 1) && !readOnly && !isExpiredItinerary && (
                                                 <button
                                                   type="button"
                                                   title="Edit meal plan"
@@ -4383,7 +4491,7 @@ onChange={(e) => {
     [identKey]: isOpening,
   }));
 
-  if (isOpening && refreshingStayKey !== rowKey) {
+  if (isOpening && !batchOffer && refreshingStayKey !== rowKey) {
     void refreshCardHotelRates(hotel, rowKey);
   }
 }}
@@ -4393,7 +4501,25 @@ onChange={(e) => {
                                               )}
                                             </div>
 
-                                            {editingCardMealPlanByHotel[identKey] ? (
+                                            {batchOffer && editingCardMealPlanByHotel[identKey] && batchMealPlans.length > 1 ? (
+                                              <select
+                                                aria-label={`Meal plan for ${hotel.hotelName}`}
+                                                className="w-full rounded-md border border-[#e5d9f2] bg-white px-2 py-1 text-sm"
+                                                disabled={isUpdatingHotel}
+                                                value={batchMealPlan}
+                                                onChange={(event) => {
+                                                  const mealPlan = event.target.value;
+                                                  setSelectedMealPlanByHotel(previous => ({ ...previous, [identKey]: mealPlan }));
+                                                  setEditingCardMealPlanByHotel(previous => ({ ...previous, [identKey]: false }));
+                                                }}
+                                              >
+                                                {batchMealPlans.map(quote => (
+                                                  <option key={quote.mealPlan} value={quote.mealPlan}>
+                                                    {quote.mealPlan}{quote.dviMealSupplement > 0 ? ' · DVI meals' : ''}
+                                                  </option>
+                                                ))}
+                                              </select>
+                                            ) : !batchOffer && editingCardMealPlanByHotel[identKey] ? (
                                         <select
                                           className="w-full max-w-full truncate rounded-md border border-[#e5d9f2] bg-white px-2 py-1 text-[11px] font-semibold text-[#4a4260] outline-none focus:border-[#7c3aed]"
                                           value={activeMealPlanValue}
@@ -4618,18 +4744,25 @@ onChange={(e) => {
                                     </select>
                                               ) : (
                                                 <p className="text-sm text-[#4a4260] font-medium">
-                                                  {activeMealPlanValue || getMealPlanDisplay(hotel)}
+                                                  {batchOffer
+                                                    ? batchMealPlan === 'CP' ? 'Breakfast included' : batchMealPlan === 'EP' ? 'Room only' : batchMealPlan
+                                                    : activeMealPlanValue || getMealPlanDisplay(hotel)}
                                                 </p>
                                               )}
+                                          {batchMealQuote && batchMealQuote.dviMealSupplement > 0 && (
+                                            <p className="text-xs text-slate-600">
+                                              DVI {batchMealPlan === 'CP' ? 'breakfast' : 'meals'} included · {formatCurrency(batchMealQuote.dviMealSupplement)}
+                                            </p>
+                                          )}
 
-                                          {editingCardMealPlanByHotel[identKey] &&
+                                          {!batchOffer && editingCardMealPlanByHotel[identKey] &&
   rateBackedRoomTypeOptions.length <= 1 && (
     <p className="mt-1 text-xs text-amber-700">
       Meal plans without an available hotel rate
       cannot be selected.
     </p>
   )}
-                                      {activeCardMealLines.length > 0 && (
+                                      {!batchOffer && activeCardMealLines.length > 0 && (
                                         <div className="mt-2 rounded-md bg-[#faf7ff] px-2 py-1.5 text-[11px] text-[#4a4260]">
                                           <div className="font-semibold">Meal Details</div>
                                           {activeCardMealLines.map(([label, amount]) => (
@@ -4644,7 +4777,7 @@ onChange={(e) => {
                                       </>
                                     )}
 
-                                    {hasAvailabilityRestriction && (
+                                    {!batchOffer && hasAvailabilityRestriction && (
                                       <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-3">
                                         <div className="mb-2 rounded bg-red-600 px-3 py-1.5 text-center text-sm font-bold tracking-wide text-white">
                                           NOT AVAILABLE
@@ -4681,19 +4814,15 @@ onChange={(e) => {
                                       </div>
                                     )}
 
-                                    {actionMessage && completeStayBookable && (!hasStructuredAvailability || unavailableDates.length > 0) && (
+                                    {completeStayBookable && (
+                                      (isOfflineCatalogue && requiresHotelApproval) ||
+                                      (actionMessage && (!hasStructuredAvailability || unavailableDates.length > 0))
+                                    ) && (
                                       <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2">
                                         <p className="text-xs font-semibold text-amber-900">
-                                          {String((hotel as any)?.provider || '').trim().toLowerCase() === 'offline' ||
-                                          String((hotel as any)?.availabilityStatus || '').trim().toUpperCase() === 'OFFLINE_APPROVAL_REQUIRED' ||
-                                          (hotel as any)?.bookingMode === 'MANUAL_APPROVAL' ||
-                                          (hotel as any)?.requiresHotelApproval === true
-                                            ? 'Hotel approval required'
-                                            : 'Restricted for this stay'}
+                                          {requiresHotelApproval ? 'Hotel approval required' : 'Restricted for this stay'}
                                         </p>
-                                        <p className="mt-1 text-xs leading-5 text-amber-800">
-                                          {actionMessage}
-                                        </p>
+                                        {actionMessage && <p className="mt-1 text-xs leading-5 text-amber-800">{actionMessage}</p>}
                                       </div>
                                     )}
 
@@ -4747,11 +4876,11 @@ onChange={(e) => {
                                       </div>
                                     )}
 
-                                    {/* Choose/Update Button - Conditional based on selection status */}
                                     <div className="mt-auto pt-2">
                                       <button
+                                        type="button"
                                         className={`w-full py-2 px-4 font-medium rounded-md transition-colors text-sm ${
-                                          hasAvailabilityRestriction
+                                          (!isSelectable || (isUpdatingHotel && !isUpdatingBatchCard))
                                             ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                                         : isCurrentlySelected
                                             ? 'bg-[#22c55e] text-white cursor-default'
@@ -4761,46 +4890,18 @@ onChange={(e) => {
                                             ? 'bg-[#7c3aed] hover:bg-[#6d28d9] text-white'
                                             : 'bg-slate-200 text-slate-500 cursor-not-allowed'
                                         }`}
-                                        onClick={() => {
-                                          if (!isSelectable) return;
-                                          handleChooseOrUpdateHotel(cardSelectionOption, {
-                                            // Choosing a hotel card selects the property. The
-                                            // room/meal dropdowns are the explicit rate intents;
-                                            // using RATE_OPTION here pins the card's default
-                                            // one-night option and can falsely reject a valid
-                                            // multi-night stay when that room is unavailable on
-                                            // another night.
-                                            selectionIntent: cardSelectionIntent,
-                                             onSelectionUnavailable: (failedRoom, preview) => markIntentUnavailable(failedRoom, preview, rowRouteId),
-                                            onSelectionApplied: () => {
-                                              // The server-confirmed selection is
-                                              // authoritative now; remove only
-                                              // this card's temporary dropdown
-                                              // choice so it returns to Selected.
-                                              setSelectedRoomTypeByHotel((previous) => {
-                                                const next = { ...previous };
-                                                delete next[identKey];
-                                                return next;
-                                              });
-                                              setCardPropertyIdentityByHotel((previous) => {
-                                                const next = { ...previous };
-                                                delete next[identKey];
-                                                return next;
-                                              });
-                                              setSelectedMealPlanByHotel((previous) => {
-                                                const next = { ...previous };
-                                                delete next[identKey];
-                                                return next;
-                                              });
-                                              onHotelChangeSelectionApplied?.();
-                                            },
-                                            onBeforeSelectionConfirm: onBeforeConfirmHotelChange,
-                                          });
-                                        }}
-                                        disabled={(isCurrentlySelected && !isPendingRateUpdate) || !isSelectable || isUpdatingHotel}
+                                        onClick={chooseHotel}
+                                        aria-label={canChooseBatchOffer ? "Choose " + hotel.hotelName : undefined}
+                                        disabled={(isCurrentlySelected && !isPendingRateUpdate) || !isSelectable || isUpdatingHotel || isUpdatingBatchCard}
                                       >
-                                        {isUpdatingThisCard
+                                        {isUpdatingBatchCard
+                                          ? 'Checking rates…'
+                                          : isUpdatingThisCard
                                           ? 'Updating...'
+                                          : canChooseBatchOffer
+                                          ? isCurrentlySelected ? 'Selected' : isPendingRateUpdate ? 'Update' : 'Choose'
+                                          : batchOffer
+                                          ? 'Selection unavailable'
                                           : hasAvailabilityRestriction
                                           ? 'UNAVAILABLE'
                                           : isCurrentlySelected
@@ -4811,6 +4912,9 @@ onChange={(e) => {
                                           ? 'Choose'
                                           : 'UNAVAILABLE'}
                                       </button>
+                                      {batchSelectionError?.key === identKey && (
+                                        <p role="alert" className="mt-2 text-xs text-red-700">{batchSelectionError.message}</p>
+                                      )}
 
                                       <details className="mt-3 pt-3 border-t border-[#e9dcfb]">
                                         <summary className="cursor-pointer text-xs font-medium text-[#4a4260] select-none">
@@ -4841,6 +4945,7 @@ onChange={(e) => {
                             </div>
 
                               {!readOnly && activeGroupType !== null && (() => {
+                                if (isOfflineCatalogue) return null;
                                 const routeId = Number(hotel.itineraryRouteId || 0);
                                const routeMeta = Object.values(
   (routePagination || {}) as Record<string, {

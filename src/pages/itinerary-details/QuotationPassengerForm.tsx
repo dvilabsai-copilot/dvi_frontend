@@ -1,7 +1,7 @@
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useId, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
-import { Globe2, Mail, MessageCircle, Smartphone, UserRound } from "lucide-react";
-import type { AdditionalPassenger, GuestDetails } from "../itinerary-details/hooks/useQuotationState";
+import { Globe2, Mail, MessageCircle, Plus, Smartphone, Trash2 } from "lucide-react";
+import { LEAD_GUEST_SALUTATIONS, type AdditionalPassenger, type GuestDetails } from "./hooks/useQuotationState";
 
 type PassengerLabel = "adult" | "child" | "infant";
 type PassengerField = "title" | "name" | "age" | "nationality";
@@ -50,6 +50,9 @@ export function QuotationPassengerForm({
   compact = false,
   compactAction,
 }: QuotationPassengerFormProps) {
+  const primaryAgeInputId = useId();
+  const salutationOptions = [...new Set<string>([...LEAD_GUEST_SALUTATIONS, guestDetails.salutation].filter(Boolean))];
+
   if (compact) {
     const clearError = (key: string) => setFormErrors((previous) => {
       const next = { ...previous };
@@ -64,19 +67,23 @@ export function QuotationPassengerForm({
 
     return (
       <div className="space-y-4" data-purpose="guest-details-form">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-[minmax(11rem,1.7fr)_repeat(4,minmax(0,1fr))]">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Primary Guest Name (Lead Guest) <span className="text-red-500">*</span></label>
+            <label htmlFor="primary-guest-name" className="mb-1 block text-[11px] font-semibold text-slate-700">Primary Guest Name (Lead Guest) <span className="text-red-500" aria-hidden="true">*</span></label>
             <div className="flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm focus-within:border-[#5c24e5]">
-              <UserRound className="mr-2 h-4 w-4 shrink-0 text-[#5c24e5]" />
-              <input id="primary-guest-name" type="text" className="w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Name" value={guestDetails.name} onChange={(event) => { setGuestDetails({ ...guestDetails, name: event.target.value }); clearError("primary-name"); }} />
+              <select aria-label="Salutation" className="mr-2 max-w-20 shrink-0 border-0 bg-white p-0 text-xs font-medium text-slate-800"
+                value={guestDetails.salutation} onChange={(event) => setGuestDetails({ ...guestDetails, salutation: event.target.value })}>
+                {!guestDetails.salutation && <option value="">Title</option>}
+                {salutationOptions.map((title) => <option key={title} value={title}>{title}</option>)}
+              </select>
+              <input id="primary-guest-name" type="text" aria-required="true" className="min-w-0 w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Name" value={guestDetails.name} onChange={(event) => { setGuestDetails({ ...guestDetails, name: event.target.value }); clearError("primary-name"); }} />
             </div>
             {formErrors["primary-name"] && <p className="mt-1 text-[11px] text-red-600">{formErrors["primary-name"]}</p>}
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Age <span className="text-red-500">*</span></label>
+            <label htmlFor={primaryAgeInputId} className="mb-1 block text-[11px] font-semibold text-slate-700">Age <span className="text-red-500" aria-hidden="true">*</span></label>
             <div className="flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm focus-within:border-[#5c24e5]">
-              <input type="number" min="1" className="w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Age" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} />
+              <input id={primaryAgeInputId} type="number" min="1" aria-required="true" className="w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Age" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} />
             </div>
             {formErrors["primary-age"] && <p className="mt-1 text-[11px] text-red-600">{formErrors["primary-age"]}</p>}
           </div>
@@ -135,7 +142,7 @@ export function QuotationPassengerForm({
                 <label className="text-[10px] text-slate-500">Name<input className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs" value={adult.name} onChange={(event) => { const next = [...additionalAdults]; next[index].name = event.target.value; setAdditionalAdults(next); }} /></label>
                 <label className="text-[10px] text-slate-500">Age<input className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs" value={adult.age} onChange={(event) => { const next = [...additionalAdults]; next[index].age = event.target.value; setAdditionalAdults(next); }} /></label>
                 <label className="text-[10px] text-slate-500">Nationality<input className="mt-1 w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs" value={adult.nationality} readOnly /></label>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setAdditionalAdults(additionalAdults.filter((_, itemIndex) => itemIndex !== index))} className="self-end text-red-500">Remove</Button>
+                {!staticGuestCounts && <Button type="button" variant="ghost" size="sm" onClick={() => setAdditionalAdults(additionalAdults.filter((_, itemIndex) => itemIndex !== index))} className="self-end text-red-500">Remove</Button>}
               </div>
             ))}
             {additionalChildren.map((child, index) => (
@@ -144,7 +151,7 @@ export function QuotationPassengerForm({
                 <label className="text-[10px] text-slate-500">Name<input className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs" value={child.name} onChange={(event) => { const next = [...additionalChildren]; next[index].name = event.target.value; setAdditionalChildren(next); }} /></label>
                 <label className="text-[10px] text-slate-500">Age (default 5)<input className="mt-1 w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs" value={String(child.age ?? '').trim() || "5"} readOnly /></label>
                 <label className="text-[10px] text-slate-500">Nationality<input className="mt-1 w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs" value={child.nationality} readOnly /></label>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setAdditionalChildren(additionalChildren.filter((_, itemIndex) => itemIndex !== index))} className="self-end text-red-500">Remove</Button>
+                {!staticGuestCounts && <Button type="button" variant="ghost" size="sm" onClick={() => setAdditionalChildren(additionalChildren.filter((_, itemIndex) => itemIndex !== index))} className="self-end text-red-500">Remove</Button>}
               </div>
             ))}
             {additionalInfants.map((infant, index) => (
@@ -153,7 +160,7 @@ export function QuotationPassengerForm({
                 <label className="text-[10px] text-slate-500">Name<input className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs" value={infant.name} onChange={(event) => { const next = [...additionalInfants]; next[index].name = event.target.value; setAdditionalInfants(next); }} /></label>
                 <label className="text-[10px] text-slate-500">Age<input className="mt-1 w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs" value={infant.age} readOnly /></label>
                 <label className="text-[10px] text-slate-500">Nationality<input className="mt-1 w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs" value={infant.nationality} readOnly /></label>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setAdditionalInfants(additionalInfants.filter((_, itemIndex) => itemIndex !== index))} className="self-end text-red-500">Remove</Button>
+                {!staticGuestCounts && <Button type="button" variant="ghost" size="sm" onClick={() => setAdditionalInfants(additionalInfants.filter((_, itemIndex) => itemIndex !== index))} className="self-end text-red-500">Remove</Button>}
               </div>
             ))}
           </div>
@@ -163,7 +170,7 @@ export function QuotationPassengerForm({
           <summary className="cursor-pointer text-xs font-semibold text-[#4a4260]">Additional guest details</summary>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <label className="text-[11px] text-slate-500">Salutation<select className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.salutation} onChange={(event) => setGuestDetails({ ...guestDetails, salutation: event.target.value })}>{ALLOWED_TITLES.map((title) => <option key={title} value={title}>{title}</option>)}</select></label>
-            <label className="text-[11px] text-slate-500">Age *<input className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} /></label>
+            <label className="text-[11px] text-slate-500">Age <span className="text-red-500" aria-hidden="true">*</span><input aria-required="true" className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} /></label>
             <label className="text-[11px] text-slate-500">Alternative Contact<input className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.alternativeContactNo} onChange={(event) => setGuestDetails({ ...guestDetails, alternativeContactNo: event.target.value })} /></label>
             <label className="text-[11px] text-slate-500">PAN<input className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.panNo} onChange={(event) => setGuestDetails({ ...guestDetails, panNo: event.target.value.toUpperCase() })} /></label>
             <label className="text-[11px] text-slate-500">Passport<input className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.passportNo} onChange={(event) => setGuestDetails({ ...guestDetails, passportNo: event.target.value.toUpperCase() })} /></label>
@@ -188,12 +195,7 @@ export function QuotationPassengerForm({
         value={guestDetails.salutation}
         onChange={(e) => setGuestDetails({ ...guestDetails, salutation: e.target.value })}
       >
-        <option value="Mr">Mr</option>
-        <option value="Ms">Ms</option>
-        <option value="Mrs">Mrs</option>
-        <option value="Miss">Miss</option>
-        <option value="Mx">Mx</option>
-        <option value="Dr">Dr</option>
+        {salutationOptions.map((title) => <option key={title} value={title}>{title}</option>)}
       </select>
     </div>
 
@@ -219,11 +221,13 @@ export function QuotationPassengerForm({
     </div>
 
     <div className="sm:col-span-1">
-      <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-        Age <span className="text-red-500">*</span>
+      <label htmlFor={primaryAgeInputId} className="text-sm font-medium text-[#4a4260] mb-1 block">
+        Age <span className="text-red-500" aria-hidden="true">*</span>
       </label>
       <input
+        id={primaryAgeInputId}
         type="text"
+        aria-required="true"
         className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
         placeholder="Enter the Age"
         value={guestDetails.age}

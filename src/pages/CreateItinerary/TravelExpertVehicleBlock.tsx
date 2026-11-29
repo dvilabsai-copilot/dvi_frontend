@@ -355,10 +355,10 @@ export const VehicleBlock = ({
                   onUnavailableOpen={() =>
                     toast({
                       variant: "destructive",
-                      title: travelExpertCabs ? "Vehicle types unavailable" : "Please fill Route Details first",
+                      title: "No vehicles available",
                       description: travelExpertCabs
                         ? "Vehicle types could not be loaded. Please retry or contact support."
-                        : "Vehicle types will be available once you add at least one day in Route Details.",
+                        : "Check the route dates and the vendor rates for those dates.",
                     })
                   }
                 />
@@ -411,7 +411,7 @@ export const VehicleBlock = ({
             if (!travelExpertCabs && !hasVehicleTypes) {
               toast({
                 variant: "destructive",
-                title: travelExpertCabs ? "Vehicle types unavailable" : "Please fill Route Details first",
+                title: "No vehicles available",
                 description: travelExpertCabs
                   ? "Vehicle types could not be loaded. Please retry or contact support."
                   : "You can add vehicles only after filling the Route Details section.",

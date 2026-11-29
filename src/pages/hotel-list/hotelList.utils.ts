@@ -1,7 +1,21 @@
 import type { ItineraryHotelRow } from "../ItineraryDetails";
 import type { HotelRoomDetail } from "./hotelList.types";
+import { getSavedTboAssignedRoomTypes } from "../itinerary-details/utils/tboMultiBatchBookingSelection.utils";
 
 export type HotelLike = Partial<ItineraryHotelRow> & Record<string, unknown>;
+
+/** Legacy compact selections have no rate snapshot; retain their own persisted
+ * room cost only when property, meal plan and payable amount still agree. */
+export const getCompactSelectionRoomPricing = (row: HotelLike, selected: HotelLike): Record<string, number> => {
+  const rowId = Number(row.canonicalHotelId || row.hotelId || 0);
+  const selectedId = Number(selected.canonicalHotelId || selected.hotelId || 0);
+  const sameMeal = String(row.mealPlan || row.mealPlanCode || '') === String(selected.mealPlan || selected.mealPlanCode || '');
+  const sameTotal = Math.abs(Number(row.totalHotelCost) - Number(selected.totalPrice)) < 0.01;
+  const persistedRoomCost = Number(row.totalRoomCost);
+  if (selected.provider || selected.rateOptionId || selected.supplierBookingCode || selected.selectedPriceSnapshot ||
+    rowId <= 0 || rowId !== selectedId || !sameMeal || !sameTotal || Number(selected.totalRoomCost) > 0 || !Number.isFinite(persistedRoomCost) || persistedRoomCost <= 0) return {};
+  return { totalRoomCost: persistedRoomCost };
+};
 
 export const canRefreshSelectedTboRate = (input: {
   enabled: boolean;
@@ -61,12 +75,34 @@ export const getAuthoritativeSelectedOccupancyAmount = (
 export const applySelectedPriceSnapshotOverride = <T extends Record<string, unknown>>(
   row: T,
   selectedSnapshot: Record<string, unknown> = {},
+  authoritativeSelection?: Record<string, unknown> | null,
 ): T => {
   const normalized = { ...row } as Record<string, unknown>;
   delete normalized.selectedPriceSnapshot;
   delete normalized.selected_price_snapshot;
+  // The compact selection sends saved batches at the top level. An inventory
+  // row from before the selection can carry batches for a different rate.
+  delete normalized.tboMultiBatchStay;
+  if (authoritativeSelection?.tboMultiBatchStay) {
+    normalized.tboMultiBatchStay = authoritativeSelection.tboMultiBatchStay;
+  }
+  // Room-night rates belong to a specific supplier rate. The base row may be
+  // an inventory card for the previous hotel, so never carry its breakdown
+  // into a newly selected row. Rehydrate only the breakdown persisted with
+  // the selected rate's identity-safe snapshot.
+  delete normalized.tboRoomNightBreakdown;
+  delete normalized.tbo_room_night_breakdown;
   if (Object.keys(selectedSnapshot).length > 0) {
     normalized.selectedPriceSnapshot = selectedSnapshot;
+    const snapshotBreakdown = getSelectedVsrRoomNightBreakdown(selectedSnapshot);
+    if (snapshotBreakdown) normalized.tboRoomNightBreakdown = snapshotBreakdown;
+  }
+  // Selection responses also expose the selected rate's breakdown at the top
+  // level. Keep that server-authored value when snapshot identity metadata is
+  // incomplete, but never fall back to the old inventory row's breakdown.
+  if (!Array.isArray(normalized.tboRoomNightBreakdown)) {
+    const selectedBreakdown = getSelectedVsrRoomNightBreakdown(authoritativeSelection);
+    if (selectedBreakdown) normalized.tboRoomNightBreakdown = selectedBreakdown;
   }
   return normalized as T;
 };
@@ -213,6 +249,21 @@ export const getIdentitySafeSelectedPriceSnapshot = (
   return null;
 };
 
+const getSelectedVsrRoomNightBreakdown = (
+  selection?: Record<string, unknown> | null,
+): unknown[] | null => {
+  if (!selection) return null;
+  const provider = normalizePropertyProvider(selection.provider ?? selection.hotel_provider ?? selection.providerDisplayName);
+  const rate = normalizedRateIdentity(selection).rate;
+  const breakdown = selection.tboRoomNightBreakdown ?? selection.tbo_room_night_breakdown;
+  if (provider !== 'tbo' || !rate || !Array.isArray(breakdown) || breakdown.length === 0) return null;
+  if (!breakdown.every((item) => (
+    Boolean(item && typeof item === 'object') &&
+    Number.isFinite(Number((item as Record<string, unknown>).allInAmount))
+  ))) return null;
+  return breakdown;
+};
+
 /**
  * Build post-selection state without inheriting financial metadata from the
  * previously rendered hotel/rate. Route and itinerary presentation fields are
@@ -245,8 +296,17 @@ export const buildAuthoritativeSelectedHotelRow = <T extends Record<string, unkn
   }
   const row: Record<string, unknown> = { ...structural, ...serverSelection };
   const snapshot = getIdentitySafeSelectedPriceSnapshot(serverSelection, null);
-  if (snapshot) row.selectedPriceSnapshot = snapshot;
-  else delete row.selectedPriceSnapshot;
+  delete row.tboRoomNightBreakdown;
+  delete row.tbo_room_night_breakdown;
+  const selectedBreakdown = getSelectedVsrRoomNightBreakdown(serverSelection);
+  if (snapshot) {
+    row.selectedPriceSnapshot = snapshot;
+    const snapshotBreakdown = getSelectedVsrRoomNightBreakdown(snapshot);
+    if (snapshotBreakdown) row.tboRoomNightBreakdown = snapshotBreakdown;
+  } else delete row.selectedPriceSnapshot;
+  if (!Array.isArray(row.tboRoomNightBreakdown) && selectedBreakdown) {
+    row.tboRoomNightBreakdown = selectedBreakdown;
+  }
   delete row.selected_price_snapshot;
   return row as T & Record<string, unknown>;
 };
@@ -356,7 +416,7 @@ export const findHotelSelectionForStay = <T extends object>(
   const logicalKey = getHotelLogicalStayKey(hotel);
   if (logicalKey) {
     const logicalMatch = Object.values(selections).find((selection) =>
-    getHotelLogicalStayKey(selection) === logicalKey,
+    getHotelLogicalStayKey(selection as Record<string, unknown>) === logicalKey,
     );
     if (logicalMatch) return logicalMatch;
   }
@@ -629,6 +689,10 @@ export const getSelectedRoomTypeLabels = (hotel: Record<string, unknown> = {}): 
   return Array.from(labels.values());
 };
 
+export const isMixedAxisRoomsSelection = (hotel: HotelLike): boolean =>
+  normalizePropertyProvider(hotel.provider ?? hotel.hotel_provider) === 'axisrooms' &&
+  getSelectedRoomTypeLabels(hotel).length > 1;
+
 /**
  * Displays a concrete room type when all assigned rooms use the same
  * category. The generic room-count label is reserved for mixed assignments.
@@ -637,11 +701,14 @@ export const getRoomSelectionDisplayLabel = (
   hotel: Record<string, unknown>,
   roomTypeFilter: string,
   effectiveRooms: number,
+  assignedRoomTypes = getSavedTboAssignedRoomTypes(hotel, effectiveRooms),
 ): string => {
   const selection = hotel.selection && typeof hotel.selection === "object"
     ? hotel.selection as Record<string, unknown>
     : {};
-  const rawSelections = hotel.roomSelections ?? hotel.room_selections ?? selection.roomSelections;
+  const rawSelections = assignedRoomTypes
+    ? assignedRoomTypes.map((roomTypeTitle) => ({ roomTypeTitle }))
+    : hotel.roomSelections ?? hotel.room_selections ?? selection.roomSelections;
   if (Array.isArray(rawSelections)) {
     const counts = new Map<string, { label: string; count: number }>();
     rawSelections.forEach((room) => {
@@ -1187,6 +1254,17 @@ const normalizePropertyProvider = (value: unknown): string => {
   return provider === 'vsr' ? 'tbo' : provider;
 };
 
+/** Normalize only the API's local AX alias when the canonical ID proves it. */
+export const getHotelSupplierPropertyCode = (hotel: HotelLike): string => {
+  const code = normalizePropertyIdentityPart(
+    hotel.providerHotelCode ?? hotel.provider_hotel_code ?? hotel.hotelCode ?? hotel.hotel_code,
+  );
+  const provider = normalizePropertyProvider(hotel.provider ?? hotel.hotel_provider);
+  const canonical = normalizePropertyIdentityPart(hotel.canonicalHotelId ?? hotel.hotelId);
+  const localAlias = code.match(/^ax_dvi_hotel_(\d+)$/);
+  return provider === 'axisrooms' && canonical && localAlias?.[1] === canonical ? canonical : code;
+};
+
 export const normalizeHotelIdentity = (hotel: HotelLike): string => {
   const provider = normalizeIdentityPart(hotel.provider ?? hotel.hotel_provider);
   const canonicalHotelId = normalizeIdentityPart(hotel.canonicalHotelId ?? hotel.hotelId);
@@ -1284,19 +1362,28 @@ export const isSameHotelPropertyIdentity = (a: HotelLike, b: HotelLike): boolean
   const providerB = normalizePropertyProvider(b.provider ?? b.hotel_provider ?? b.providerDisplayName);
   if (!providerA || !providerB || providerA !== providerB) return false;
 
-  const supplierCodeA = normalizePropertyIdentityPart(
-    a.providerHotelCode ?? a.provider_hotel_code ?? a.hotelCode ?? a.hotel_code,
-  );
-  const supplierCodeB = normalizePropertyIdentityPart(
-    b.providerHotelCode ?? b.provider_hotel_code ?? b.hotelCode ?? b.hotel_code,
-  );
+  const supplierCodeA = getHotelSupplierPropertyCode(a);
+  const supplierCodeB = getHotelSupplierPropertyCode(b);
+  const canonicalA = normalizePropertyIdentityPart(a.canonicalHotelId ?? a.hotelId);
+  const canonicalB = normalizePropertyIdentityPart(b.canonicalHotelId ?? b.hotelId);
+  if (providerA === 'offline' && canonicalA && canonicalB) {
+    // Old saved cards can use the local master ID in place of the catalog
+    // code. Accept that alias only for the same verified local property.
+    return canonicalA === canonicalB && (
+      !supplierCodeA || !supplierCodeB || supplierCodeA === supplierCodeB ||
+      supplierCodeA === canonicalA || supplierCodeB === canonicalB
+    );
+  }
+  if (providerA === 'axisrooms' && supplierCodeA === supplierCodeB &&
+      [a, b].some(row => normalizePropertyIdentityPart(
+        row.providerHotelCode ?? row.provider_hotel_code ?? row.hotelCode ?? row.hotel_code,
+      ) !== getHotelSupplierPropertyCode(row)) &&
+      (!canonicalA || !canonicalB || canonicalA !== canonicalB)) return false;
   // Supplier property codes are authoritative for supplier inventory. The
   // canonical hotelId may be a shared/internal row id and must not hide every
   // unrelated supplier property that happens to carry that same id.
   if (supplierCodeA && supplierCodeB) return supplierCodeA === supplierCodeB;
 
-  const canonicalA = normalizePropertyIdentityPart(a.canonicalHotelId ?? a.hotelId);
-  const canonicalB = normalizePropertyIdentityPart(b.canonicalHotelId ?? b.hotelId);
   return Boolean(canonicalA && canonicalB && canonicalA === canonicalB);
 };
 
@@ -1309,6 +1396,31 @@ export const normalizeRoomMealIdentity = (hotel: HotelLike): string => [
 
 export const isSameHotelIdentity = (a: HotelLike, b: HotelLike): boolean =>
   isSameHotelPropertyIdentity(a, b);
+
+export function getRoomCategoryEditorTarget(
+  row: HotelLike, selected: HotelLike, planId: number, groupType: number,
+) {
+  const routeFor = (hotel: HotelLike) => Number(hotel.itineraryRouteId || hotel.routeId || hotel.itinerary_route_id || 0);
+  const targetRoute = routeFor(row) || routeFor(selected);
+  // A continuous stay shares its selected rate across rows. Its room detail
+  // parent, however, belongs to a single itinerary route.
+  const parent = [selected, row].find(candidate => {
+    const candidateGroup = Number(candidate.groupType || candidate.group_type || groupType);
+    return routeFor(candidate) === targetRoute && candidateGroup === groupType &&
+      (candidate === selected || isSameHotelPropertyIdentity(candidate, selected)) &&
+      Number(candidate.itineraryPlanHotelDetailsId || candidate.itinerary_plan_hotel_details_ID) > 0;
+  });
+  return {
+    itinerary_plan_hotel_details_ID: Number(parent?.itineraryPlanHotelDetailsId || parent?.itinerary_plan_hotel_details_ID || 0),
+    itinerary_plan_id: Number(row.itineraryPlanId || row.itinerary_plan_id || selected.itineraryPlanId || selected.itinerary_plan_id || planId),
+    itinerary_route_id: targetRoute,
+    hotel_id: Number(selected.hotelId || selected.hotel_id || selected.canonicalHotelId || 0),
+    group_type: groupType,
+    hotel_name: String(selected.hotelName || ''),
+    hotel_code: String(selected.providerHotelCode || selected.provider_hotel_code || selected.hotelCode || selected.hotel_code || '').trim() || undefined,
+    provider: String(selected.provider || selected.hotel_provider || '').trim().toLowerCase() || undefined,
+  };
+}
 
 /**
  * Returns true when a property is already selected by another recommendation
@@ -2193,8 +2305,33 @@ export const getHotelsForStay = (
 };
 
 export const mergeHotelOptions = (...hotelGroups: HotelRoomDetail[][]): HotelRoomDetail[] => {
+  const rows = hotelGroups.flat().filter(Boolean);
+  // First-wins offer de-duplication preserves card order and selection identity,
+  // but must not discard fresh quote metadata for that exact room/rate/date.
+  const quoteKeys = (row: HotelRoomDetail): string[] => {
+    const prefix = [
+      String(row.provider || '').toLowerCase(),
+      normalizeHotelDisplayName(String(row.hotelName || '')).toLowerCase(),
+      String(row.roomType || row.roomTypeName || '').toLowerCase(),
+      String(row.mealPlan || row.mealPlanCode || '').toLowerCase(),
+      Number(row.itineraryRouteId || row.routeId || 0),
+      String(row.date || row.checkInDate || '').slice(0, 10),
+    ];
+    return [...getHotelRateReferences(row)].map(reference => JSON.stringify([...prefix, reference]));
+  };
+  const quotes = new Map<string, { row: HotelRoomDetail; quote: unknown }>();
+  for (const row of rows) {
+    if (Object.prototype.hasOwnProperty.call(row, 'cardQuote')) {
+      for (const key of quoteKeys(row)) quotes.set(key, { row, quote: row.cardQuote });
+    }
+  }
   const uniqueByRateOption = new Map<string, HotelRoomDetail>();
-  hotelGroups.flat().filter(Boolean).forEach((hotel) => {
+  rows.forEach((original) => {
+    const keyWithQuote = quoteKeys(original).find(key => {
+      const source = quotes.get(key);
+      return source && isSameHotelSelectionIdentity(original, source.row);
+    });
+    const hotel = keyWithQuote ? { ...original, cardQuote: quotes.get(keyWithQuote)!.quote } : original;
     // A supplier rate identity is canonical.  Do not merge a fresh rate with
     // an older option merely because the property/room/meal/price happen to
     // look similar.  This is especially important for date-scoped offline
@@ -2245,4 +2382,32 @@ export const mergeHotelOptions = (...hotelGroups: HotelRoomDetail[][]): HotelRoo
     uniqueByRateOption.set(key, { ...existing, rateOptions: mergedOptions });
   });
   return Array.from(uniqueByRateOption.values());
+};
+
+export const mergeHotelCardOptions = (
+  savedOption: HotelRoomDetail | undefined,
+  ...hotelGroups: HotelRoomDetail[][]
+): { cardOptions: HotelRoomDetail[]; selectedOption?: HotelRoomDetail } => {
+  const cardOptions = mergeHotelOptions(...hotelGroups);
+  if (!savedOption) return { cardOptions };
+
+  if (isMixedAxisRoomsSelection(savedOption)) {
+    // A supplier reference identifies one room rate. The saved selection
+    // carries the full allocation and its route price across both categories.
+    const savedKey = getHotelOptionKey(savedOption);
+    return {
+      cardOptions: [savedOption, ...cardOptions.filter((option) => getHotelOptionKey(option) !== savedKey)],
+      selectedOption: savedOption,
+    };
+  }
+
+  const matchingOption = cardOptions.find((option) =>
+    isSameHotelRateIdentity(option, savedOption) &&
+    isSameHotelSelectionIdentity(option, savedOption),
+  );
+  if (matchingOption) return { cardOptions, selectedOption: matchingOption };
+
+  // A visually identical cached offer can hide the saved supplier reference
+  // during deduplication. Preserve the saved rate alongside the live options.
+  return { cardOptions: [savedOption, ...cardOptions], selectedOption: savedOption };
 };

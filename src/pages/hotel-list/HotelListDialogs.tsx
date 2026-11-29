@@ -5,8 +5,26 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HotelRoomSelectionModal } from "@/components/hotels/HotelRoomSelectionModal";
 import { DeleteConfirmationDialog } from "../itinerary-details/components/DeleteConfirmationDialog";
+import { getHotelRoutePayable } from "./hotelCardPricing";
+import { getSelectedRoomTypeLabels } from "./hotelList.utils";
+import type { PendingHotelAction } from "./hotelList.types";
+import type { HotelRoomBatchPrice } from "../itinerary-details/itinerary-details.types";
+import { HotelRoomBatchPrices } from "./HotelAvailabilityReviewDialog";
 
-export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ context }) => {
+export type BatchHotelFareReview = {
+  action: PendingHotelAction;
+  currency: string;
+  estimatedTotal: number | null;
+  mealSupplement: number;
+  stayLabel: string;
+  roomBatchPrices?: HotelRoomBatchPrice[];
+};
+
+export const HotelListDialogs: React.FC<{
+  context: Record<string, any>;
+  batchFareReview?: BatchHotelFareReview | null;
+  onBatchFareDecision?: (approved: boolean) => void;
+}> = ({ context, batchFareReview, onBatchFareDecision }) => {
   const {
     stayExtensionModalState,
     setStayExtensionModalState,
@@ -32,23 +50,32 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
   } = context;
 
   const getSelectionPrice = (selection: any, preview?: any): number => {
-    const amount = preview?.totalAmountAfterTax ??
-      selection?.totalPrice ??
-      selection?.totalAmountAfterTax ??
-      selection?.totalAmount ??
-      selection?.netAmount ??
-      (Number(selection?.totalHotelCost || 0) + Number(selection?.totalHotelTaxAmount || selection?.taxAmount || 0));
+    const amount = preview?.totalAmountAfterTax ?? getHotelRoutePayable(selection, true);
     const parsed = Number(amount || 0);
     return Number.isFinite(parsed) ? Number(parsed.toFixed(2)) : 0;
   };
+  const getSelectionRoomLabel = (selection: Record<string, unknown> | null | undefined) => {
+    const labels = getSelectedRoomTypeLabels(selection ?? {});
+    return labels.length > 1 ? labels.join(" + ") : String(selection?.roomTypeName || selection?.roomType || "-");
+  };
 
+  const action: PendingHotelAction | null = batchFareReview?.action ?? pendingHotelAction;
+  const updatingConfirmation = isUpdatingHotel && !batchFareReview;
+  const confirmAction = () => batchFareReview ? onBatchFareDecision?.(true) : handleConfirmHotelSelection();
+  const cancelAction = () => batchFareReview ? onBatchFareDecision?.(false) : handleCancelHotelAction();
   const isOfflineSelection = Boolean(
-    pendingHotelAction?.room && (
-      String((pendingHotelAction.room as any).provider || '').trim().toLowerCase() === 'offline' ||
-      (pendingHotelAction.room as any).requiresHotelApproval === true
+    action?.room && (
+      String(action.room.provider || '').trim().toLowerCase() === 'offline' ||
+      action.room.requiresHotelApproval === true
     ),
   );
-  const hasPreviousSelection = Boolean(pendingHotelAction?.previousSelection);
+  const hasPreviousSelection = Boolean(action?.previousSelection);
+  const currentPrice = getSelectionPrice(action?.previousSelection);
+  const newPrice = getSelectionPrice(action?.room, action?.multiNightPreview);
+  const priceDifference = Number((newPrice - currentPrice).toFixed(2));
+  const formatNewPrice = batchFareReview && batchFareReview.currency !== "INR"
+    ? (amount: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: batchFareReview.currency }).format(amount)
+    : formatCurrency;
 
   return (
     <>
@@ -180,10 +207,7 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
         </DialogContent>
       </Dialog>
 
-      {/* The preview is server-authoritative and can take a few seconds. Show
-          immediate feedback before opening the confirmation dialog so the
-          selection does not appear to have been ignored. */}
-      <Dialog open={Boolean(isUpdatingHotel)}>
+      <Dialog open={Boolean(isUpdatingHotel) && (hotelActionPhase === 'checking' || hotelActionPhase === 'applying')}>
         <DialogContent
           className="sm:max-w-sm"
           hideClose
@@ -215,11 +239,11 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
         // Auto-confirm actions originate from the stay-extension dialog,
         // whose details were already confirmed by the user. Keep the generic
         // dialog closed even if state updates arrive in separate renders.
-        open={showConfirmDialog && !pendingHotelAction?.autoConfirm}
+        open={Boolean(batchFareReview) || (showConfirmDialog && !pendingHotelAction?.autoConfirm)}
         onOpenChange={(open) => {
-          if (!open && !isUpdatingHotel) {
-            handleCancelHotelAction();
-          } else if (open) {
+          if (!open && !updatingConfirmation) {
+            cancelAction();
+          } else if (open && !batchFareReview) {
             setShowConfirmDialog(true);
           }
         }}
@@ -228,7 +252,7 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void handleConfirmHotelSelection();
+              void confirmAction();
             }}
           >
           <DialogHeader>
@@ -240,99 +264,82 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
             <DialogTitle className="text-center">
               {hasPreviousSelection
                 ? "Confirm Hotel Modification"
-                : pendingHotelAction?.multiNightPreview?.nights && pendingHotelAction.multiNightPreview.nights > 1
-                ? `Confirm ${pendingHotelAction.multiNightPreview.nights}-Night Hotel Booking?`
-                : pendingHotelAction?.isReplacing
-                ? `Confirm Hotel Modification for ${pendingHotelAction?.routeDate}?`
+                : action?.multiNightPreview?.nights && action.multiNightPreview.nights > 1
+                ? `Confirm ${action.multiNightPreview.nights}-Night Hotel Booking?`
+                : action?.isReplacing
+                ? `Confirm Hotel Modification for ${action?.routeDate}?`
                 : "Confirm Hotel Update"}
             </DialogTitle>
             <DialogDescription asChild className="text-center pt-2">
               <div className="pt-2">
-                {hasPreviousSelection ? (
+                {action && (hasPreviousSelection || batchFareReview) ? (
                 <div className="space-y-3 text-left text-sm text-slate-700">
                   <div className="text-center text-xs text-slate-600">
-                    {pendingHotelAction?.multiNightPreview?.nights && pendingHotelAction.multiNightPreview.nights > 1
-                      ? `${formatDisplayDate(pendingHotelAction.multiNightPreview.checkInDate)} to ${formatDisplayDate(pendingHotelAction.multiNightPreview.checkOutDate)} · ${pendingHotelAction.multiNightPreview.nights} nights`
-                      : pendingHotelAction?.routeDate}
+                    {batchFareReview?.stayLabel ?? (action.multiNightPreview?.nights && action.multiNightPreview.nights > 1
+                      ? `${formatDisplayDate(action.multiNightPreview.checkInDate)} to ${formatDisplayDate(action.multiNightPreview.checkOutDate)} · ${action.multiNightPreview.nights} nights`
+                      : action.routeDate)}
                   </div>
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                    <div className="mb-2 font-semibold text-slate-900">Current</div>
-                    <div>Hotel: {String(pendingHotelAction.previousHotelName || (pendingHotelAction.previousSelection as any)?.hotelName || "-")}</div>
-                    <div>Room type: {String((pendingHotelAction.previousSelection as any)?.roomType || "-")}</div>
-                    <div>Meal plan: {String((pendingHotelAction.previousSelection as any)?.mealPlan || "-")}</div>
-                    <div>Price: {formatCurrency(getSelectionPrice(pendingHotelAction.previousSelection))}</div>
-                  </div>
+                  {hasPreviousSelection && (
+                    <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                      <div className="mb-2 font-semibold text-slate-900">Current</div>
+                      <div>Hotel: {String(action.previousHotelName || action.previousSelection?.hotelName || "-")}</div>
+                      <div>Room type: {getSelectionRoomLabel(action.previousSelection)}</div>
+                      <div>Meal plan: {String(action.previousSelection?.mealPlan || "-")}</div>
+                      <div>Price: {batchFareReview && currentPrice <= 0 ? "—" : formatCurrency(currentPrice)}</div>
+                    </div>
+                  )}
                   <div className="rounded-md border border-violet-200 bg-violet-50 p-3">
                     <div className="mb-2 font-semibold text-violet-900">New</div>
-                    <div>Hotel: {String(pendingHotelAction.newHotelName || (pendingHotelAction.room as any)?.hotelName || "-")}</div>
-                    <div>Room type: {String((pendingHotelAction.room as any)?.roomTypeName || (pendingHotelAction.room as any)?.roomType || "-")}</div>
-                    <div>Meal plan: {String((pendingHotelAction.room as any)?.mealPlan || "-")}</div>
-                    <div>Price: {formatCurrency(getSelectionPrice(pendingHotelAction.room, pendingHotelAction.multiNightPreview))}</div>
+                    <div>Hotel: {String(action.newHotelName || action.room.hotelName || "-")}</div>
+                    {batchFareReview?.roomBatchPrices?.length
+                      ? <HotelRoomBatchPrices prices={batchFareReview.roomBatchPrices} />
+                      : <div>Room type: {getSelectionRoomLabel(action.room)}</div>}
+                    <div>Meal plan: {String(action.room.mealPlan || "-")}</div>
+                    <div>Price: {formatNewPrice(newPrice)}</div>
+                    {batchFareReview && batchFareReview.mealSupplement > 0 && (
+                      <div>DVI {action.room.mealPlan === 'CP' ? 'breakfast' : 'meals'} included: {formatNewPrice(batchFareReview.mealSupplement)}</div>
+                    )}
+                    {batchFareReview?.estimatedTotal != null && batchFareReview.estimatedTotal !== newPrice && (
+                      <div className="text-xs text-slate-600">Previous estimate: {formatNewPrice(batchFareReview.estimatedTotal)}</div>
+                    )}
                   </div>
-                  {(() => {
-                    const difference = Number((getSelectionPrice(pendingHotelAction.room, pendingHotelAction.multiNightPreview) - getSelectionPrice(pendingHotelAction.previousSelection)).toFixed(2));
-                    return (
+                  {hasPreviousSelection && (!batchFareReview || (currentPrice > 0 && batchFareReview.currency === "INR")) && (
                       <div className="font-semibold text-slate-900">
-                        Difference: {difference > 0
-                          ? `Increase by ${formatCurrency(difference)}`
-                          : difference < 0
-                          ? `Decrease by ${formatCurrency(Math.abs(difference))}`
+                        Difference: {priceDifference > 0
+                          ? `Increase by ${formatCurrency(priceDifference)}`
+                          : priceDifference < 0
+                          ? `Decrease by ${formatCurrency(Math.abs(priceDifference))}`
                           : "No price difference"}
                       </div>
-                    );
-                  })()}
-                  {pendingHotelAction?.vsrHoldEligibility &&
-                    pendingHotelAction.vsrHoldEligibility.holdable !== true && (
-                    <div className={`rounded-md border p-3 text-left text-xs ${
-                      pendingHotelAction.vsrHoldEligibility.reason === "CHECK_FAILED"
-                        ? "border-amber-300 bg-amber-50 text-amber-900"
-                        : "border-red-300 bg-red-50 text-red-900"
-                    }`}>
-                      <div className="font-semibold">
-                        {pendingHotelAction.vsrHoldEligibility.reason === "CHECK_FAILED"
-                          ? "Could not verify VSR hold eligibility"
-                          : "VSR rate is not holdable"}
-                      </div>
-                      <div className="mt-1">
-                        {pendingHotelAction.vsrHoldEligibility.reason === "NOT_REFUNDABLE"
-                          ? "The latest VSR PreBook rate is non-refundable."
-                          : pendingHotelAction.vsrHoldEligibility.reason === "LCD_MISSING"
-                            ? "VSR PreBook did not return a cancellation deadline."
-                            : pendingHotelAction.vsrHoldEligibility.reason === "LCD_WITHIN_BUFFER"
-                              ? `The cancellation deadline is within the configured ${pendingHotelAction.vsrHoldEligibility.bufferDays ?? 0}-day buffer.`
-                              : pendingHotelAction.vsrHoldEligibility.reason === "CHECK_FAILED"
-                                ? pendingHotelAction.vsrHoldEligibility.error || "Refresh the rate and try again."
-                                : "The latest VSR PreBook response does not allow this rate to be held."}
-                      </div>
-                      <div className="mt-1 font-medium">
-                        Last Cancellation Date (LCD) from VSR PreBook: {pendingHotelAction.vsrHoldEligibility.lastCancellationDeadline
-                          ? new Date(pendingHotelAction.vsrHoldEligibility.lastCancellationDeadline).toLocaleString()
-                          : "Not provided"}
-                      </div>
-                      {pendingHotelAction.vsrHoldEligibility.reason === "CHECK_FAILED" && (
-                        <div className="mt-1">Refresh the rate and try again. You can still choose whether to continue with this hotel.</div>
-                      )}
+                  )}
+                  {action.operationPricing && action.operationPricing.dates.length > 1 && (
+                    <div className="text-xs text-slate-600">
+                      Applies to: {action.operationPricing.dates.map(formatDisplayDate).join(", ")}
+                      <div>Prices shown are for {formatDisplayDate(action.routeDate)}.</div>
                     </div>
                   )}
                 </div>
-              ) : pendingHotelAction?.multiNightPreview?.nights && pendingHotelAction.multiNightPreview.nights > 1 ? (
+              ) : action?.multiNightPreview?.nights && action.multiNightPreview.nights > 1 ? (
                 <>
-                  Confirm booking <strong>{pendingHotelAction?.newHotelName}</strong> from{" "}
-                  <strong>{formatDisplayDate(pendingHotelAction?.multiNightPreview?.checkInDate)}</strong> to{" "}
-                  <strong>{formatDisplayDate(pendingHotelAction?.multiNightPreview?.checkOutDate)}</strong> for{" "}
-                  <strong>{pendingHotelAction?.multiNightPreview?.nights} nights</strong>?
+                  Confirm booking <strong>{action?.newHotelName}</strong> from{" "}
+                  <strong>{formatDisplayDate(action?.multiNightPreview?.checkInDate)}</strong> to{" "}
+                  <strong>{formatDisplayDate(action?.multiNightPreview?.checkOutDate)}</strong> for{" "}
+                  <strong>{action?.multiNightPreview?.nights} nights</strong>?
                 </>
-              ) : pendingHotelAction?.isReplacing ? (
+              ) : action?.isReplacing ? (
                 <>
                   Are you sure you want to modify the hotel from{" "}
-                  <strong>{pendingHotelAction?.previousHotelName}</strong> to{" "}
-                  <strong>{pendingHotelAction?.newHotelName}</strong> for{" "}
-                  <strong>{pendingHotelAction?.routeDate}</strong>?
+                  <strong>{action?.previousHotelName}</strong> to{" "}
+                  <strong>{action?.newHotelName}</strong> for{" "}
+                  <strong>{action?.routeDate}</strong>?
                 </>
               ) : (
                 <>Are you sure you want to update the hotel details?</>
               )}
 
+                {batchFareReview && String(action?.room.mealPlan || "").toUpperCase() === "EP" && (
+                  <p className="mt-4 text-left text-sm text-amber-900">Room only. Breakfast is excluded.</p>
+                )}
                 {isOfflineSelection && (
                 <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-left text-xs text-amber-900">
                   <div className="mb-1 font-semibold">Offline hotel - subject to availability</div>
@@ -342,10 +349,10 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
                 </div>
               )}
 
-                {pendingHotelAction?.manualRoomMealMismatchWarning?.enabled && (
+                {action?.manualRoomMealMismatchWarning?.enabled && (
                 <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-left text-xs text-amber-800">
                   <div className="mb-1 font-semibold">Room / meal plan mismatch warning</div>
-                  <div>{pendingHotelAction.manualRoomMealMismatchWarning.message}</div>
+                  <div>{action.manualRoomMealMismatchWarning.message}</div>
                   <div className="mt-2 font-semibold">
                     Continue only if you want.
                   </div>
@@ -359,20 +366,20 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
               type="button"
               variant="outline"
               onClick={() => {
-                handleCancelHotelAction();
+                cancelAction();
               }}
-              disabled={isUpdatingHotel}
+              disabled={updatingConfirmation}
             >
               Close
             </Button>
             <Button
               type="button"
               onClick={() => {
-                void handleConfirmHotelSelection();
+                void confirmAction();
               }}
-              disabled={isUpdatingHotel}
+              disabled={updatingConfirmation}
             >
-              {isUpdatingHotel ? (
+              {updatingConfirmation ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Updating...
@@ -422,6 +429,7 @@ export const HotelListDialogs: React.FC<{ context: Record<string, any> }> = ({ c
           hotel_code={roomSelectionModal.hotel_code}
           provider={roomSelectionModal.provider}
           selected_room_type_title={roomSelectionModal.selected_room_type_title}
+          assignedRoomTypes={roomSelectionModal.assignedRoomTypes}
           onSuccess={async () => {
             toast.success('Room categories updated successfully');
             const routeId = Number(roomSelectionModal.itinerary_route_id || 0);

@@ -25,8 +25,10 @@ import {
   safeDateFromISO,
   safeTimeFromISO,
 } from "./createItinerary.utils";
+import { UNCONFIRMED_ITINERARY_SAVE } from "./itinerarySaveError";
 import { splitViaString } from "./itineraryUtils";
-import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
+import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
+import { getAuthenticatedRoleId, getAuthenticatedUser, isTravelExpertUIAccount } from "@/services/accessControl";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { SmartBookingPackages } from "./SmartBookingPackages";
 import "./travelExpertCabs.css";
@@ -1075,6 +1077,7 @@ const renderPreviousDay = (day: any) => (
     </div>
   </div>
 );
+  const isUnconfirmedSave = saveErrorMessage === UNCONFIRMED_ITINERARY_SAVE;
   const allowedVehicleMatch = saveErrorMessage?.match(/Allowed vehicle types:\s*([\s\S]*)$/i);
   const allowedVehicleTypes = allowedVehicleMatch?.[1]
     ?.replace(/\.$/, '')
@@ -1444,6 +1447,69 @@ useEffect(() => {
     window.removeEventListener('touchstart', stopOnUserScroll);
   };
 }, [isTravelExpertTours, toursCompletedStage]);
+// DVI_SAVE_FREEZE_V6: only the approved login roles are affected. Agent remains unchanged.
+const authenticatedFreezeRole = getAuthenticatedRoleId();
+const freezeEnabledForRole =
+  (pageMode === undefined || pageMode === "create-itinerary") &&
+  // DVI_TRAVEL_EXPERT_FREEZE_ROLE_V8: supports role 8 AND authorized Staff permission role 3.
+  isTravelExpertUIAccount();
+// DVI_SAVE_FREEZE_V7: lock immediately on a *valid* Save & Continue click, not only after backend saving starts.
+const [dviFreezeClickPending, setDviFreezeClickPending] = useState(false);
+const [dviFreezeClickSettled, setDviFreezeClickSettled] = useState(false);
+const dviFreezeClickGuard = useRef(false);
+const isItinerarySaveFrozen = Boolean(freezeEnabledForRole && (
+  dviFreezeClickPending || isSaving || showRouteConfirm || isResolvingArrivalPolicy ||
+  arrivalPolicyModal.open || context.dviFreezeDuringSave
+));
+// Cancel/error/declined policy unlocks automatically; success navigates to the saved itinerary.
+useEffect(() => {
+  if (!dviFreezeClickPending || !dviFreezeClickSettled) return;
+  if (isSaving || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open) return;
+  setDviFreezeClickPending(false);
+  setDviFreezeClickSettled(false);
+  context.dviOnSaveClickPendingChange?.(false);
+}, [dviFreezeClickPending, dviFreezeClickSettled, isSaving, showRouteConfirm,
+    isResolvingArrivalPolicy, arrivalPolicyModal.open, context.dviOnSaveClickPendingChange]);
+const dviHandleSaveAndContinue = async () => {
+  // The Agent panel and all unauthorized roles use the untouched original handler.
+  if (!freezeEnabledForRole) { await handleSaveClick(); return; }
+  if (dviFreezeClickGuard.current || isItinerarySaveFrozen) return;
+  // Match the existing occupancy gate; do not freeze invalid hotel/combined forms.
+  if ((itineraryPreference === "hotel" || itineraryPreference === "both") &&
+      (rooms || []).some((room: any) => Boolean(getRoomOccupancyValidationError(room)))) {
+    await handleSaveClick();
+    return;
+  }
+  // The existing validation highlights invalid fields; no lock until it passes.
+  if (typeof context.validateBeforeSave === "function" && !context.validateBeforeSave()) return;
+  dviFreezeClickGuard.current = true;
+  setDviFreezeClickSettled(false);
+  setDviFreezeClickPending(true);
+  context.dviOnSaveClickPendingChange?.(true);
+  try {
+    // Close any pre-opened Radix dropdown before persisting the form snapshot.
+    if (typeof document !== "undefined" && typeof KeyboardEvent !== "undefined") {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
+    await handleSaveClick();
+  } catch (error) {
+    console.error("[DVI Save & Continue] Failed before confirmation", error);
+    setSaveErrorMessage(error instanceof Error ? error.message : "Unable to prepare itinerary save.");
+    setDviFreezeClickPending(false);
+    context.dviOnSaveClickPendingChange?.(false);
+  } finally {
+    dviFreezeClickGuard.current = false;
+    setDviFreezeClickSettled(true);
+  }
+};
+// Separate refs, no extra route wrapper or mismatched JSX tags.
+const dviFreezePlanRef = useRef<HTMLFieldSetElement | null>(null);
+const dviFreezeRouteRef = useRef<HTMLDivElement | null>(null);
+useEffect(() => {
+  const controls = [dviFreezePlanRef.current, dviFreezeRouteRef.current];
+  for (const el of controls) if (el) el.inert = isItinerarySaveFrozen;
+  return () => { for (const el of controls) if (el) el.inert = false; };
+}, [isItinerarySaveFrozen]);
 return (
   <div className={`p-4 space-y-4 ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
 {continueFromPlanId && continuationPlan && (
@@ -1889,6 +1955,13 @@ return (
           </div>
         )}
 
+{/* DVI_SAVE_FREEZE_V6: freeze only the editable Plan fields. */}
+{isItinerarySaveFrozen && (
+  <p role="status" aria-live="polite" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+    Saving itinerary — entered details are locked.
+  </p>
+)}
+<fieldset ref={dviFreezePlanRef} disabled={isItinerarySaveFrozen} className="contents" data-dvi-save-freeze={isItinerarySaveFrozen ? "locked" : "editable"}>
 <ItineraryPlanBlock
   travelExpertCabs={isTravelExpertCabs}
   pageMode={pageMode}
@@ -1981,6 +2054,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
         noOfNights={noOfNights}
         noOfDays={noOfDays}
       />
+</fieldset>
 
       {pageMode === "smart-booking" && (
         <SmartBookingPackages
@@ -2029,7 +2103,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
             {/* SMART BOOKING VIEW COMPACT START */}
       {pageMode !== "smart-booking" && !hideLegacyItineraryForTravelExpertHotel && (
         <>
-<div className={isCabsLayout || isTravelExpertTours ? "flex flex-col-reverse gap-3" : "space-y-4"}><div
+<div ref={dviFreezeRouteRef} data-dvi-save-route-freeze={isItinerarySaveFrozen ? "locked" : "editable"} aria-disabled={isItinerarySaveFrozen} className={`${isCabsLayout || isTravelExpertTours ? "flex flex-col-reverse gap-3" : "space-y-4"}${isItinerarySaveFrozen ? " pointer-events-none select-none" : ""}`}><div
         data-dvi-te-tours-route-palette={isTravelExpertTours ? "true" : undefined}
         data-field="firstRouteSource"
         className={
@@ -2133,6 +2207,7 @@ onDeleteDay={deleteDay}
 
     <RouteDetailsBlock
       key={start}
+      itineraryPreference={itineraryPreference}
           headerExtra={showToursTimelineV3 ? (
     <>
       <span className="rounded-full bg-[#f2eaff] px-3 py-1 text-sm font-bold text-[#6236aa]">
@@ -2184,9 +2259,6 @@ departureLocation={
 }
 hideIntercityKm={true}
 travelExpertCabs={isVehicleFirstTravelExpert}
-editableFirstSource={routeIndex > 0}
-allowAddDay={isLatestRoute}
-allowDeleteRouteDay={isLatestRoute}
 onDeleteDay={isLatestRoute ? deleteDay : undefined}
 onDeleteRouteDay={
   isLatestRoute
@@ -2241,15 +2313,14 @@ enableToursOptimization={
 
 
 <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
- {!context.hideInlineSaveActions &&
+{!context.hideInlineSaveActions &&
   context.handleAddInlineRoute &&
-  context.pageMode === "create-itinerary" &&
-  !context.itineraryPlanId && (
+  context.pageMode === "create-itinerary" && (
       <Button
         type="button"
         variant="outline"
         onClick={context.handleAddInlineRoute}
-        disabled={isSaving || routeLocked}
+        disabled={isItinerarySaveFrozen || isSaving || routeLocked}
       >
         + Add Route
       </Button>
@@ -2257,11 +2328,11 @@ enableToursOptimization={
 
  {!context.hideInlineSaveActions && (
   <Button
-    onClick={handleSaveClick}
-    disabled={isSaving || routeLocked}
+    onClick={dviHandleSaveAndContinue}
+    disabled={isItinerarySaveFrozen || isSaving || routeLocked}
     className="min-w-[220px] rounded-full bg-gradient-to-r from-[#ff5aa5] to-[#7b3fe4] py-2 text-base font-semibold text-white shadow-md hover:opacity-90 disabled:opacity-60"
   >
-    {isSaving ? "Saving..." : "Save & Continue"}
+    {isSaving ? "Saving..." : dviFreezeClickPending ? "Preparing Save..." : "Save & Continue"}
   </Button>
 )}
 </div>
@@ -2276,14 +2347,14 @@ enableToursOptimization={
           <DialogHeader>
             <DialogTitle className={`flex items-center gap-2 ${isRoomOccupancyError ? "text-amber-800" : "text-red-700"}`}>
               <span className={`flex h-8 w-8 items-center justify-center rounded-full text-lg ${isRoomOccupancyError ? "bg-amber-100" : "bg-red-100"}`}>!</span>
-              {isRoomOccupancyError
+              {isUnconfirmedSave ? "Save status unknown" : isRoomOccupancyError
                 ? "Room occupancy not allowed"
                 : isVehicleRestrictionError
                   ? "Vehicle route restriction"
                   : "Unable to save itinerary"}
             </DialogTitle>
           <DialogDescription>
-            {isRoomOccupancyError
+            {isUnconfirmedSave ? "The server connection was interrupted during the save." : isRoomOccupancyError
               ? "The itinerary was not saved because one room exceeds the allowed bed or occupancy rules."
               : isVehicleRestrictionError
                 ? "The selected vehicle or route cannot be saved with the current transport rules."
@@ -2435,7 +2506,7 @@ enableToursOptimization={
             : null
         }
         initialIds={activeViaRouteIds}
-        maxRoutes={2}
+        maxRoutes={25}
         onSubmit={handleViaDialogSubmit}
       />
         </>

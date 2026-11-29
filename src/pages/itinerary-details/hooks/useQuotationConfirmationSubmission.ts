@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
+import { ApiError } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
 import { toast } from "sonner";
 import type { ItineraryDetailsResponse } from "../itinerary-details.types";
@@ -7,9 +8,11 @@ import type { ValidatedQuotationPassengers } from "./useQuotationPassengerValida
 import { buildQuotationConfirmationPayload } from "../utils/quotationConfirmation.utils";
 import { buildQuotationHotelBookings } from "../utils/quotationHotelBookings.utils";
 import { buildQuotationHotelRouteContext } from "../utils/quotationHotelRouteContext.utils";
+import { getTboMultiBatchValidationError } from "../utils/tboMultiBatchGuard.utils";
 import { resolveQuotationBookingOccupancy } from "../utils/quotationBookingOccupancy.utils";
 import { getSafeErrorMessage } from "../utils/quotationConfirmationDetails.utils";
 import { toMoneyNumber } from "../utils/clipboardFormatting.utils";
+import { isManualApprovalHotel } from "../utils/domain.utils";
 import type { OfflineHotelPaymentConfirmation } from "../utils/offlineHotelPaymentConfirmation.types";
 
 type UnknownRecord = Record<string, unknown>;
@@ -19,8 +22,12 @@ type PreparedHotels = {
 };
 type BookingGuardResult = {
   clientIp?: string;
-  effectivePrebookData?: UnknownRecord | null;
 } | null;
+export type VsrConfirmationReview = {
+  message: string;
+  rates: { routeId: number; hotelName: string; previousAmount: number; newAmount: number; roomCount?: number }[];
+  approvalToken?: string;
+};
 type ConfirmationResponse = {
   message?: unknown;
   confirmed_itinerary_plan_ID?: unknown;
@@ -44,7 +51,6 @@ export function useQuotationConfirmationSubmission({
   shouldEnableWalletTopUpOnConfirm,
   agentInfo,
   confirmRequiredAmount,
-  prebookHotelEntries,
   externalStayEntries,
   validateQuotationPassengers,
   prepareQuotationHotelSelections,
@@ -76,14 +82,13 @@ export function useQuotationConfirmationSubmission({
   shouldEnableWalletTopUpOnConfirm: boolean;
   agentInfo: { agent_id?: number } | null;
   confirmRequiredAmount: number;
-  prebookHotelEntries: readonly UnknownRecord[];
   externalStayEntries: readonly UnknownRecord[];
   validateQuotationPassengers: () => ValidatedQuotationPassengers | null;
   prepareQuotationHotelSelections: () => PreparedHotels | null;
   validateQuotationBookingGuards: (hotelBookings: readonly UnknownRecord[]) => Promise<BookingGuardResult>;
   completeQuotationConfirmation: (response: ConfirmationResponse) => Promise<void>;
   refreshConfirmWalletBalance: (agentId: number) => Promise<number>;
-  prepareWalletTopUpPanel: (walletBalance: number) => void;
+  prepareWalletTopUpPanel: (walletBalance: number, requiredAmount?: number) => void;
   resetConfirmWalletTopUpPanel: () => void;
   setFormErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setIsConfirmingQuotation: Dispatch<SetStateAction<boolean>>;
@@ -94,7 +99,12 @@ export function useQuotationConfirmationSubmission({
   manualHotelHoldWorkflow: boolean;
   holdRequests: readonly UnknownRecord[];
 }) {
-  const handleConfirmQuotation = async (options: { skipWalletCheck?: boolean; offlineHotelPaymentConfirmations?: OfflineHotelPaymentConfirmation[] } = {}) => {
+  const [vsrConfirmationReview, setVsrConfirmationReview] = useState<VsrConfirmationReview | null>(null);
+  const handleConfirmQuotation = async (options: {
+    skipWalletCheck?: boolean;
+    offlineHotelPaymentConfirmations?: OfflineHotelPaymentConfirmation[];
+    vsrBatchFareApprovalToken?: string;
+  } = {}) => {
     if (!itinerary?.planId) {
       toast.error("Missing itinerary plan information");
       return;
@@ -104,6 +114,7 @@ export function useQuotationConfirmationSubmission({
       toast.error("A vehicle with valid rates must be selected before confirmation.");
       return;
     }
+    setVsrConfirmationReview(null);
 
     const validatedPassengers = validateQuotationPassengers();
     if (!validatedPassengers) return;
@@ -119,6 +130,7 @@ export function useQuotationConfirmationSubmission({
     if (
       shouldEnableWalletTopUpOnConfirm &&
       !options.skipWalletCheck &&
+      !options.vsrBatchFareApprovalToken &&
       agentInfo?.agent_id &&
       confirmRequiredAmount > 0
     ) {
@@ -170,17 +182,68 @@ export function useQuotationConfirmationSubmission({
         toMoneyNumber,
       });
 
-      const hasCurrentHotelHold = holdRequests.some((request) => {
+      // Confirming a single 8-room TBO rate would produce an unsupported
+      // supplier request. Require independent, complete 6+2 batch identities.
+      if (Number(itinerary.roomCount || 1) > 6) {
+        const hasTboSelection = Object.values(autoSelectedHotels).some((row) =>
+          ['tbo', 'vsr'].includes(String(row.provider || '').trim().toLowerCase()),
+        );
+        const batchError = getTboMultiBatchValidationError(
+          hotelBookings as unknown as Record<string, unknown>[],
+          Number(itinerary.roomCount),
+        );
+        if (hasTboSelection && (batchError || !hotelBookings.some((row) =>
+          ['tbo', 'vsr'].includes(String(row.provider || '').trim().toLowerCase())
+        ))) {
+          toast.error(batchError || 'VSR 6+2 booking rows are missing. Refresh the supplier batches before confirming.');
+          return;
+        }
+      }
+
+      const coveredRouteIds = new Set(hotelBookings.flatMap((booking) =>
+        Array.isArray(booking.routeIds) && booking.routeIds.length > 0
+          ? booking.routeIds.map(Number)
+          : [Number(booking.routeId)],
+      ));
+      const hasMultiBatchStay = hotelBookings.some((booking) => "batchIndex" in booking);
+      const allVsrHotels = hotelBookings.length > 0
+        && Object.keys(autoSelectedHotels).every((routeId) => coveredRouteIds.has(Number(routeId)))
+        && hotelBookings.every((booking) =>
+          (booking.provider === "tbo" || booking.provider === "vsr") && !isManualApprovalHotel(booking),
+        );
+      let confirmationHolds = holdRequests;
+      if (manualHotelHoldWorkflow && allVsrHotels && holdRequests.length === 0) {
+        let latestHolds: unknown;
+        try {
+          latestHolds = await ItineraryService.getHotelBlockRequests(itinerary.planId, groupTypeValue);
+        } catch {
+          // The dialog can display an empty list if its hold lookup failed.
+        }
+        if (!Array.isArray(latestHolds)) {
+          toast.error("Hotel holds could not be verified. Please try again.");
+          return;
+        }
+        confirmationHolds = latestHolds;
+      }
+      const blockingHolds = hasMultiBatchStay
+        ? confirmationHolds.filter((request) =>
+            !["CANCELLED", "SUPERSEDED", "EXPIRED", "HOLD_EXPIRED", "UNAVAILABLE"].includes(
+              String(request.status || "").trim().toUpperCase(),
+            ),
+          )
+        : confirmationHolds;
+      const useDirectVsrConfirmation = allVsrHotels && blockingHolds.length === 0;
+      const hasCurrentHotelHold = confirmationHolds.some((request) => {
         const status = String(request.status || "").trim().toUpperCase();
         const cutoffAt = request.cutoffAt || request.cutoff_at || request.holdUntil;
-        return ["BLOCKED", "CONFIRMED"].includes(status)
+        return ["BLOCKED", "CONFIRMED", "HOLD", "HOLD_PARTIAL"].includes(status)
           && Boolean(cutoffAt)
           && new Date(String(cutoffAt)).getTime() > Date.now()
           && !request.paidConfirmedAt
           && !request.paid_confirmed_at;
       });
       let policyAllowsNewHold = true;
-      if (manualHotelHoldWorkflow && !hasCurrentHotelHold && hotelBookings.length > 0) {
+      if (manualHotelHoldWorkflow && !useDirectVsrConfirmation && !hasCurrentHotelHold && hotelBookings.length > 0) {
         const decisions = await Promise.all(hotelBookings.map(async (booking) => {
           const checkIn = String(booking.checkInDate || booking.check_in || "").slice(0, 10);
           if (!checkIn) return false;
@@ -196,18 +259,14 @@ export function useQuotationConfirmationSubmission({
       // A stay inside the no-hold window uses the established direct payment /
       // supplier confirmation path. Existing active holds remain payable even
       // if today's policy would no longer allow creating a new hold.
-      const useManualHotelHoldWorkflow = manualHotelHoldWorkflow && (hasCurrentHotelHold || policyAllowsNewHold);
+      const useManualHotelHoldWorkflow = manualHotelHoldWorkflow
+        && !useDirectVsrConfirmation
+        && (hasCurrentHotelHold || policyAllowsNewHold || (hasMultiBatchStay && blockingHolds.length > 0));
 
       const bookingGuardResult = useManualHotelHoldWorkflow
-        ? { clientIp: undefined, effectivePrebookData: null }
+        ? { clientIp: undefined }
         : await validateQuotationBookingGuards(hotelBookings);
       if (!bookingGuardResult) return;
-
-      const effectivePrebookHotelEntries =
-        Array.isArray(bookingGuardResult.effectivePrebookData?.hotels) &&
-        bookingGuardResult.effectivePrebookData.hotels.length > 0
-          ? bookingGuardResult.effectivePrebookData.hotels as UnknownRecord[]
-          : prebookHotelEntries;
 
       const primaryGuest = {
         salutation: guestDetails.salutation,
@@ -223,32 +282,9 @@ export function useQuotationConfirmationSubmission({
             const routeContext = buildQuotationHotelRouteContext({
         requiresHotelBookingFlow,
         hotelBookings: hotelBookings as readonly UnknownRecord[],
-        prebookHotelEntries: effectivePrebookHotelEntries,
+        prebookHotelEntries: [],
         externalStayEntries,
       });
-
-      const missingTboPrebookContext = useManualHotelHoldWorkflow ? null : routeContext.hotelBookingsWithPrebookContext.find((booking) => {
-        const provider = String(booking.provider || "").trim().toLowerCase();
-        if (provider !== "tbo") return false;
-
-        const prebookContext =
-          booking.prebookContext !== null && typeof booking.prebookContext === "object"
-            ? booking.prebookContext as UnknownRecord
-            : {};
-
-        return !String(prebookContext.bookingCode || "").trim();
-      });
-
-      if (missingTboPrebookContext) {
-        toast.error(
-          `VSR prebook context is missing for ${String(
-            missingTboPrebookContext.hotelName ||
-            missingTboPrebookContext.hotelCode ||
-            "selected hotel",
-          )}. Reopen Confirm Quotation and retry.`,
-        );
-        return;
-      }
 
       const confirmPayload = buildQuotationConfirmationPayload({
         planId: itinerary.planId,
@@ -261,6 +297,7 @@ export function useQuotationConfirmationSubmission({
         priceConfirmationType: requiresHotelBookingFlow && hasAcceptedUpdatedPrice ? "new" : "old",
         primaryGuest,
         endUserIp: bookingGuardResult.clientIp,
+        vsrBatchFareApprovalToken: options.vsrBatchFareApprovalToken,
         requiresHotelBookingFlow,
         selectedGroupType: String(groupTypeValue),
         offlineHotelPaymentConfirmations: options.offlineHotelPaymentConfirmations,
@@ -281,6 +318,31 @@ export function useQuotationConfirmationSubmission({
       await completeQuotationConfirmation(confirmResponse as ConfirmationResponse);
     } catch (error) {
       setLoadingHotels(false);
+      const payload = error instanceof ApiError ? error.payload as {
+        code?: string;
+        hotelName?: string;
+        reviews?: VsrConfirmationReview["rates"];
+        approvalToken?: string;
+        required?: number;
+        available?: number;
+      } | null : null;
+      if (payload?.code === "VSR_WALLET_INSUFFICIENT" && shouldEnableWalletTopUpOnConfirm &&
+          typeof payload.required === "number" && typeof payload.available === "number") {
+        prepareWalletTopUpPanel(payload.available, payload.required);
+        toast.error(getSafeErrorMessage(error, "Insufficient wallet balance"));
+        return;
+      }
+      if (payload?.code === "VSR_RATE_CHANGED" || payload?.code === "VSR_HOTEL_UNAVAILABLE" || payload?.code === "VSR_RATE_UNVERIFIED") {
+        const message = getSafeErrorMessage(error, "The VSR rate could not be verified.");
+        setVsrConfirmationReview({
+          message: payload.hotelName ? `${payload.hotelName}. ${message}` : message,
+          rates: Array.isArray(payload.reviews) ? payload.reviews : [],
+          ...(payload.code === "VSR_RATE_CHANGED" && typeof payload.approvalToken === "string"
+            ? { approvalToken: payload.approvalToken }
+            : {}),
+        });
+        return;
+      }
       console.error("Failed to confirm quotation", error);
       toast.error(getSafeErrorMessage(error, "Failed to confirm quotation"));
     } finally {
@@ -289,5 +351,5 @@ export function useQuotationConfirmationSubmission({
     }
   };
 
-  return handleConfirmQuotation;
+  return { handleConfirmQuotation, vsrConfirmationReview, clearVsrConfirmationReview: () => setVsrConfirmationReview(null) };
 }

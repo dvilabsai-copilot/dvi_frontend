@@ -70,6 +70,8 @@ import {
   openLegacyB2B,
 } from "@/services/legacySso";
 import { USER_ROLES } from "@/constants/systemRoles";
+import { getAgentDisplayName, unpackAgentProfile } from "@/services/agentDisplayIdentity";
+import "./agent-sidebar-reference-v2.css";
 
 // Helper functions
 function getAgentId() {
@@ -157,6 +159,53 @@ type AgentBrandingProfile = {
     companyName?: string | null;
   };
 };
+
+// DVI_AGENT_SIDEBAR_NAV_CACHE_PR1055: prevent Agent identity and wallet flashes
+// when the route-specific MainLayout remounts. Cache is scoped to the login ID.
+const agentSidebarCacheKey = (kind: "brand" | "wallet"): string => {
+  if (typeof window === "undefined") return "";
+  const identity = getAuthenticatedUser();
+  if (getAuthenticatedRoleId(identity) !== USER_ROLES.AGENT) return "";
+  const loginId = String(identity?.sub ?? "").trim();
+  return loginId ? "dvi.agent.sidebar." + kind + ".v3:" + loginId : "";
+};
+
+const readAgentSidebarCachedBrand = (): AgentBrandingProfile | null => {
+  const key = agentSidebarCacheKey("brand");
+  if (!key) return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as AgentBrandingProfile;
+    const config = saved?.config;
+    if (!(config?.siteLogo || config?.invoiceLogo || config?.companyName)) return null;
+    return { config: {
+      siteLogo: String(config.siteLogo ?? "").trim(),
+      invoiceLogo: String(config.invoiceLogo ?? "").trim(),
+      companyName: String(config.companyName ?? "").trim(),
+    } };
+  } catch {
+    return null;
+  }
+};
+
+const saveAgentSidebarCachedBrand = (profile: AgentBrandingProfile): void => {
+  const key = agentSidebarCacheKey("brand");
+  const config = profile?.config;
+  if (!key || !(config?.siteLogo || config?.invoiceLogo || config?.companyName)) return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify({
+      config: {
+        siteLogo: String(config.siteLogo ?? "").trim(),
+        invoiceLogo: String(config.invoiceLogo ?? "").trim(),
+        companyName: String(config.companyName ?? "").trim(),
+      },
+    }));
+  } catch {
+    // Storage may be blocked; the live profile still works.
+  }
+};
+
 type MenuItem = { id: string; title: string; icon: LucideIcon; path: string; hasSubmenu?: boolean; children?: MenuChild[] };
 
 // Menu items
@@ -284,6 +333,7 @@ const menuItems: MenuItem[] = [
     hasSubmenu: true,
     children: [
       { id: "global-settings", title: "Global Settings", path: "/settings/global" },
+      { id: "agent-advertisements", title: "Advertisement", path: "/settings/advertisements" },
       { id: "gst", title: "GST Setting", path: "/settings/gst" },
       { id: "hotel-category", title: "Hotel Category", path: "/settings/hotel-category" },
       { id: "holidays", title: "Holidays", path: "/settings/holidays" },
@@ -312,14 +362,26 @@ export const Sidebar = ({ mobileOpen, onMobileToggle, collapsed: collapsedProp, 
   const collapsed = collapsedProp !== undefined ? collapsedProp : localCollapsed;
   const setCollapsed = (v: boolean) => { setLocalCollapsed(v); onCollapsedChange?.(v); };
   const [sidebarWalletAmount, setSidebarWalletAmount] =
-  useState<number>(0);
+  useState<number>(() => {
+    const key = agentSidebarCacheKey("wallet");
+    if (!key) return 0;
+    try {
+      const saved = window.sessionStorage.getItem(key);
+      if (saved !== null && saved.trim() && Number.isFinite(Number(saved))) {
+        return Number(saved);
+      }
+    } catch {
+      // Storage may be blocked.
+    }
+    return 0;
+  });
 
 const [
   agentBrandingProfile,
   setAgentBrandingProfile,
 ] =
   useState<AgentBrandingProfile | null>(
-    null,
+    readAgentSidebarCachedBrand,
   );
 
 const [changePasswordOpen, setChangePasswordOpen] =
@@ -509,6 +571,15 @@ const handleChangePassword = async (
 
 const user = getAuthenticatedUser();
 const role = getAuthenticatedRoleId(user);
+// Accounts-specific identity: all other roles retain the staging presentation.
+const isAccountsPanel = role === USER_ROLES.ACCOUNTS;
+const accountsLoginName = isAccountsPanel
+  ? ([user?.fullName, user?.name]
+      .map((value) => String(value ?? "").trim())
+      .find(Boolean) ||
+    String(user?.email ?? "").split("@")[0].trim() ||
+    "Accounts User")
+  : "";
 
 const isStaff =
   role === USER_ROLES.STAFF;
@@ -533,13 +604,32 @@ const agentName = String(
 const agentCompanyName = String(
   user?.companyName || "",
 ).trim();
+
+const agentSidebarIdentity = agentBrandingProfile as (AgentBrandingProfile & {
+  agent_ID?: number | null;
+  agent_name?: string | null;
+  agent_lastname?: string | null;
+}) | null;
+const agentSidebarFullName = getAgentDisplayName(agentBrandingProfile, user);
+const agentSidebarBrandText = String(
+  agentBrandingProfile?.config?.companyName ||
+  user?.companyName ||
+  agentSidebarFullName ||
+  user?.agentName ||
+  user?.name ||
+  "Agent"
+).trim();
+const [agentSidebarLogoError, setAgentSidebarLogoError] = useState<string | null>(null);
+
 const profileName = String(
-  role === USER_ROLES.VEHICLE_AGENT
+  isAccountsPanel
+    ? accountsLoginName
+    : role === USER_ROLES.VEHICLE_AGENT
     ? "DVI Demo Itinerary Agent"
     : isAgent
       ? agentName ||
         agentCompanyName ||
-        "Agent"
+        "Partner"
       : user?.name ||
         user?.fullName ||
         (
@@ -552,7 +642,9 @@ const profileName = String(
 );
 
 const profileRoleLabel =
-  role === USER_ROLES.ADMIN
+  isAccountsPanel
+    ? "Accounts"
+    : role === USER_ROLES.ADMIN
     ? "Super Admin"
     : isStaff
       ? "Staff"
@@ -588,11 +680,19 @@ const liveAgentCompanyName =
       ?.companyName ?? "",
   ).trim();
 
+// The supplied DVI logo is used only for authenticated DVI Holidays agents.
+// Every other agent keeps the logo configured in their own profile.
+const isOfficialDviHolidaysAgent =
+  isAgent && /\bdvi\s*holidays\b/i.test(
+    [liveAgentCompanyName, agentCompanyName].filter(Boolean).join(" "),
+  );
+const officialDviHolidaysLogo = "/assets/agent-brand/dvi-holidays-official-transparent.png";
+
 const sidebarSiteLogo =
   isAgent
-    ? resolveAgentLogo(
-        liveAgentSiteLogo,
-      )
+    ? isOfficialDviHolidaysAgent
+      ? officialDviHolidaysLogo
+      : resolveAgentLogo(liveAgentSiteLogo)
     : null;
 
 const sidebarInvoiceLogo =
@@ -614,15 +714,14 @@ const sidebarBrandName =
       "DoView Holidays"
     : "DoView Holidays";
 
-const profileInitial =
-  profileName.trim().charAt(0).toUpperCase() || "U";
+const profileInitial = (isAgent ? agentSidebarFullName : profileName).trim().charAt(0).toUpperCase() || "U";
 
   useEffect(() => {
     const loadSidebarWallet = async () => {
       if (role !== USER_ROLES.AGENT) return;
 
       try {
-        const agentId = getAgentId();
+        const agentId = getAgentId() || Number(agentSidebarIdentity?.agent_ID || 0);
 
         if (!agentId) return;
 
@@ -630,9 +729,18 @@ const profileInitial =
           Number(agentId),
         );
 
-        setSidebarWalletAmount(
-          data.summary.cashWalletBalance || 0,
-        );
+        const fetchedBalance = Number(data.summary.cashWalletBalance);
+        if (Number.isFinite(fetchedBalance)) {
+          setSidebarWalletAmount(fetchedBalance);
+          const key = agentSidebarCacheKey("wallet");
+          if (key) {
+            try {
+              window.sessionStorage.setItem(key, String(fetchedBalance));
+            } catch {
+              // Storage may be blocked.
+            }
+          }
+        }
       } catch (error) {
         console.error(
           "Failed to load sidebar wallet amount:",
@@ -642,7 +750,7 @@ const profileInitial =
     };
 
     loadSidebarWallet();
-  }, [role]);
+  }, [role, agentSidebarIdentity?.agent_ID]);
 
 
   useEffect(() => {
@@ -664,9 +772,14 @@ const profileInitial =
       return;
     }
 
-    setAgentBrandingProfile(
-      profile,
-    );
+    const loaded = unpackAgentProfile(profile) as AgentBrandingProfile;
+    if (loaded?.config?.siteLogo || loaded?.config?.invoiceLogo || loaded?.config?.companyName) {
+      setAgentBrandingProfile(loaded);
+      saveAgentSidebarCachedBrand(loaded);
+    } else {
+      // An empty/refetching profile must not overwrite a previously loaded logo.
+      setAgentBrandingProfile((current) => current ?? loaded);
+    }
   };
 
   const loadAgentBranding =
@@ -760,6 +873,29 @@ if (role === USER_ROLES.AGENT) {
     "wallet",
     "subscription-history",
     "agent-profile",
+  ].includes(item.id);
+}
+
+if (isAccountsPanel) {
+  // Super Admin navigation for Accounts, excluding Smart Booking,
+  // Agent, Locations and Role Permission. No changes to other roles.
+  return [
+    "dashboard",
+    "create-itinerary",
+    "latest-itinerary",
+    "confirmed-itinerary",
+    "accounts",
+    "hotels",
+    "tbo-master-hotels",
+    "axisrooms-hotels",
+    "daily-moment",
+    "vendor-management",
+    "hotspot",
+    "activity",
+    "guide",
+    "staff",
+    "pricebook",
+    "settings",
   ].includes(item.id);
 }
 
@@ -909,9 +1045,35 @@ const vendorScopedMenuItems = isVendor
       )
   : agentScopedMenuItems;
 
+const accountsScopedMenuItems = isAccountsPanel
+  ? vendorScopedMenuItems
+      .map((item) => {
+        if (item.id === "accounts") {
+          return {
+            ...item,
+            children: [
+              { id: "accounts-transporter", title: "Transporter", path: "/accounts-transporter-ledger" },
+              { id: "accounts-activity-vendor", title: "Activity Vendor", path: "/vendor" },
+              { id: "accounts-hotels", title: "Hotels", path: "/hotels" },
+            ],
+          };
+        }
+        if (item.id === "vendor-management") {
+          return { ...item, children: item.children?.filter((child) => child.id !== "vendor") };
+        }
+        if (item.id === "settings") {
+          return { ...item, children: item.children?.filter((child) => child.id !== "role-permission") };
+        }
+        return item;
+      })
+      .filter((item) => item.id !== "hotels")
+  : vendorScopedMenuItems;
+
 const filteredMenuItems =
   filterMenuItemsForStaff(
-    vendorScopedMenuItems,
+    accountsScopedMenuItems.map((item) => item.id === "settings" && role !== USER_ROLES.ADMIN
+      ? { ...item, children: item.children?.filter((child) => child.id !== "agent-advertisements") }
+      : item),
     user,
   );
 
@@ -931,16 +1093,23 @@ const getMenuItemTitle = (
 const SidebarContent = () => (
     <div className="flex flex-col h-full">
 {/* HEADER */}
-<div className="flex items-center justify-between px-4 py-4 border-b">
-  <div className="flex min-w-0 items-center gap-3">
+{/* DVI_AGENT_REAL_LOGO_COMPACT_FOOTER_V3 */}
+<div className={isAgent ? "dvi-agent-sidebar-header flex items-center justify-between px-4 py-4 border-b" : isAccountsPanel ? "flex items-center justify-between gap-1.5 border-b px-2 py-3" : "flex items-center justify-between px-4 py-4 border-b"}>
+  <div className={isAccountsPanel ? "flex min-w-0 flex-1 items-center gap-2" : "flex min-w-0 items-center gap-3"}>
 {isAgent ? (
-  sidebarSiteLogo && (
+  (sidebarSiteLogo || sidebarInvoiceLogo) && agentSidebarLogoError !== (sidebarSiteLogo || sidebarInvoiceLogo) && (
     <img
-      src={sidebarSiteLogo}
-      alt="Site Logo"
-      className="h-8 max-w-[80px] object-contain"
+      src={sidebarSiteLogo || sidebarInvoiceLogo}
+      alt={agentSidebarBrandText}
+      className="dvi-agent-sidebar-logo h-auto max-h-[74px] w-full max-w-[188px] object-contain"
       onError={(event) => {
-        event.currentTarget.style.display = "none";
+        // Try this agent's invoice logo if its website logo cannot load.
+        if (sidebarSiteLogo && sidebarInvoiceLogo &&
+            event.currentTarget.getAttribute('src') !== sidebarInvoiceLogo) {
+          event.currentTarget.src = sidebarInvoiceLogo;
+          return;
+        }
+        setAgentSidebarLogoError(sidebarSiteLogo || sidebarInvoiceLogo);
       }}
     />
   )
@@ -948,13 +1117,13 @@ const SidebarContent = () => (
   sidebarBrandLogo && (
     <img
       src={sidebarBrandLogo}
-      alt={sidebarBrandName}
-      className="h-8 max-w-[110px] object-contain"
+      alt={isAgent ? agentSidebarBrandText : sidebarBrandName}
+      className={isAccountsPanel ? (collapsed ? "h-7 w-7 shrink-0 object-contain" : "h-10 w-10 shrink-0 object-contain") : "h-8 max-w-[110px] object-contain"}
     />
   )
 )}
-  {!collapsed && (
-    <span className="truncate font-semibold text-lg">
+  {!collapsed && (!isAgent || !(sidebarSiteLogo || sidebarInvoiceLogo) || agentSidebarLogoError === (sidebarSiteLogo || sidebarInvoiceLogo)) && (
+    <span className={isAccountsPanel ? "min-w-0 truncate whitespace-nowrap text-[17px] font-bold tracking-tight leading-tight" : "truncate font-semibold text-lg"}>
       {sidebarBrandName}
     </span>
   )}
@@ -1053,7 +1222,7 @@ const SidebarContent = () => (
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="w-full border-t p-4 text-left hover:bg-gray-50 focus:outline-none"
+          className="dvi-agent-profile-trigger w-full border-t p-4 text-left hover:bg-gray-50 focus:outline-none"
         >
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-full bg-gradient-to-r from-purple-600 to-pink-500 flex items-center justify-center text-white font-semibold">
@@ -1062,11 +1231,11 @@ const SidebarContent = () => (
 
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">
-                {profileName}
+                {agentSidebarFullName || profileName}
               </p>
 
               <p className="text-xs text-pink-500">
-                {profileRoleLabel}
+                {isAgent ? "Partner" : profileRoleLabel}
               </p>
             </div>
           </div>
@@ -1149,13 +1318,13 @@ onSelect={() => {
     </div>
   )}
 
-  <div className="min-w-0">
-    <p className="truncate text-sm font-semibold">
+  <div className={isAccountsPanel ? "min-w-0 flex-1" : "min-w-0"}>
+    <p className={isAccountsPanel ? "break-words text-xs font-semibold leading-snug" : "truncate text-sm font-semibold"} title={isAccountsPanel ? profileName : undefined}>
       {profileName}
     </p>
 
     <p className="text-xs text-pink-500">
-      {profileRoleLabel}
+      {isAgent ? "Partner" : profileRoleLabel}
     </p>
   </div>
 </div>
@@ -1288,13 +1457,14 @@ return (
       open={mobileOpen}
       onOpenChange={onMobileToggle}
     >
-        <SheetContent data-sidebar-shell side="left" className="w-64 p-0 md:hidden">
+        <SheetContent data-agent-reference={isAgent ? "true" : undefined} data-sidebar-shell data-agent-panel={isAgent ? "true" : undefined} side="left" className="w-64 p-0 md:hidden">
           <SidebarContent />
         </SheetContent>
       </Sheet>
 
       <aside
         data-sidebar-shell
+        data-agent-reference={isAgent ? "true" : undefined} data-agent-panel={isAgent ? "true" : undefined}
         className="hidden md:flex fixed left-0 top-0 h-screen bg-white border-r flex-col transition-all duration-300"
         style={{ width: collapsed ? "5rem" : "16rem" }}
       >

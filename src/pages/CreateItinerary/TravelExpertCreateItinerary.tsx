@@ -91,6 +91,7 @@ import {
   FINAL_ITINERARY_LOADING_MESSAGES,
 } from "./helpers/saveProgress.constants";
 import { USER_ROLES } from "@/constants/systemRoles";
+import { isTravelExpertUIAccount } from "@/services/accessControl";
 import {
   getEffectiveItineraryPreference,
   isVehicleAgentRole,
@@ -135,6 +136,8 @@ type CreateItineraryProps = {
     api: InlineDraftApi | null,
   ) => void;
   onRemoveDraft?: () => void;
+  /** DVI_SAVE_FREEZE_V6: inherit parent's saving state for additional route forms. */
+  dviFreezeDuringSave?: boolean;
 };
 
 export const CreateItinerary = ({
@@ -144,6 +147,7 @@ export const CreateItinerary = ({
   initialDraft,
   registerDraft,
   onRemoveDraft,
+  dviFreezeDuringSave = false,
 }: CreateItineraryProps) => {
  const [searchParams] = useSearchParams();
 const id = searchParams.get("id");
@@ -151,6 +155,8 @@ const continueFrom = searchParams.get("continueFrom");
 const isAddRouteContinuation = searchParams.get("addRoute") === "1";
 const navigate = useNavigate();
 const { toast } = useToast();
+  // DVI_SAVE_FREEZE_V7: propagates immediate lock to additional inline-route forms.
+  const [dviFreezeAllRoutesPending, setDviFreezeAllRoutesPending] = useState(false);
 
 const itineraryPlanId =
   !embeddedDraft && id && !Number.isNaN(Number(id))
@@ -292,6 +298,10 @@ const continueFromPlanId =
     return nextRooms;
   }
   const loggedInUser = getLoggedInUserContext();
+  // DVI_TRAVEL_EXPERT_FREEZE_ROLE_V8: only the authenticated Travel Expert UI may lock these forms.
+  // Accounts and Super Admin use their separate existing AgentExpert view.
+  const dviFreezeApprovedRole = (pageMode === "create-itinerary") &&
+    isTravelExpertUIAccount();
   const isVehicleAgentLogin = isVehicleAgentUser(loggedInUser as any);
   const isAgentLogin = loggedInUser.role === USER_ROLES.AGENT || isVehicleAgentLogin;
   const loggedInAgentId = loggedInUser.agentId;
@@ -462,20 +472,6 @@ const [transportEarlyArrivalLocationName, setTransportEarlyArrivalLocationName] 
 const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
   useState<number>(TRANSPORT_DEFAULT_HOTEL_REST_MINUTES);
 
-  const needsTransportEarlyArrivalPreference = useMemo(
-    () => requiresTransportEarlyArrivalPreference(effectiveItineraryPreference, startTime),
-    [effectiveItineraryPreference, startTime],
-  );
-
-  useEffect(() => {
-    if (!needsTransportEarlyArrivalPreference) {
-   setTransportEarlyArrivalOption("");
-setTransportEarlyArrivalHotelName("");
-setTransportEarlyArrivalLocationName("");
-setTransportEarlyArrivalRestMinutes(TRANSPORT_DEFAULT_HOTEL_REST_MINUTES);
-    }
-  }, [needsTransportEarlyArrivalPreference]);
-
   // Special instructions (goes in payload)
   const [specialInstructions, setSpecialInstructions] = useState<string>("");
 
@@ -551,6 +547,25 @@ setTransportEarlyArrivalRestMinutes(TRANSPORT_DEFAULT_HOTEL_REST_MINUTES);
       : itineraryPlanId,
   toast,
 });
+
+  const firstDayDestination = tripStartDate && tripStartDate === tripEndDate
+    ? departureLocation
+    : routeDetails[0]?.next;
+  const needsTransportEarlyArrivalPreference = Boolean(
+    arrivalLocation && firstDayDestination && requiresTransportEarlyArrivalPreference(
+      effectiveItineraryPreference, startTime, arrivalLocation, firstDayDestination,
+    ),
+  );
+
+  useEffect(() => {
+    if (!needsTransportEarlyArrivalPreference) {
+      setTransportEarlyArrivalOption("");
+      setTransportEarlyArrivalHotelName("");
+      setTransportEarlyArrivalLocationName("");
+      setTransportEarlyArrivalRestMinutes(TRANSPORT_DEFAULT_HOTEL_REST_MINUTES);
+    }
+  }, [needsTransportEarlyArrivalPreference]);
+
   // DVI_TE_SOURCE_SYNC_OCT30
   // Only Travel Expert: link daily sources to previous destinations.
   useEffect(() => {
@@ -1582,7 +1597,16 @@ const handleAddInlineRoute = () => {
     return;
   }
 
-  if (itineraryPlanId) return;
+if (itineraryPlanId) {
+  if (!savedEditPlanIds.includes(itineraryPlanId)) {
+    toast({
+      title: "Itinerary is still loading",
+      description: "Please try Add Route after the saved itinerary loads.",
+      variant: "destructive",
+    });
+    return;
+  }
+}
 
   if (
     suggestedDefaultRoutes.length &&
@@ -1946,7 +1970,13 @@ const handleAllInlineDraftsSave = async () => {
     if (!api || !api.validate()) return;
   }
 
-  await handleSaveClick();
+  if (dviFreezeApprovedRole) setDviFreezeAllRoutesPending(true);
+  try {
+    await handleSaveClick();
+  } finally {
+    // The confirmation modal or isSaving state keeps the lock until completion.
+    if (dviFreezeApprovedRole) setDviFreezeAllRoutesPending(false);
+  }
 };
 
 const isDefaultItineraryTypeSelected = () => {
@@ -2203,6 +2233,10 @@ const extractRouteFamilyBaseQuoteId = (response: any, quoteId?: string): string 
   return familyMatch?.[1] ? String(familyMatch[1]).trim() : first;
 };
 const { handleSaveWithType } = useCreateItineraryRouteSave({
+  // DVI Journey: Create Itinerary only (never Smart Booking).
+  dviEnableJourneyAnimation: pageMode === "create-itinerary",
+  dviJourneyFrom: arrivalLocation,
+  dviJourneyTo: departureLocation,
   buildPayload,
   routeDetails,
   savedEditPlanIds,
@@ -2436,6 +2470,10 @@ arrivalLocation,
    <CreateItineraryView
   context={{
     embeddedDraft,
+    dviFreezeDuringSave: Boolean(dviFreezeDuringSave || (dviFreezeApprovedRole && (
+      dviFreezeAllRoutesPending || isSaving || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open
+    ))),
+    dviOnSaveClickPendingChange: setDviFreezeAllRoutesPending,
     onRemoveDraft,
   draftMinimumTripDate:
     embeddedDraft ? initialDraft?.minimumTripDate ?? "" : "",
@@ -2488,7 +2526,7 @@ handleAddInlineRoute,
 openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteDay, addDay,
         vehicleTypes, vehicles, setVehicles, selectedVehicleIds, addVehicle, removeVehicle,
         vehiclePaxValidationError,
-        buildPayload, handleSaveClick, isSaving, showRouteConfirm, saveProgressPercent, estimatedSaveMs,
+        buildPayload, validateBeforeSave, handleSaveClick, isSaving, showRouteConfirm, saveProgressPercent, estimatedSaveMs,
         saveErrorMessage,
         setSaveErrorMessage,
         pendingPayload, activeSaveType, FINAL_ITINERARY_LOADING_MESSAGES, transportLoadingMessageIndex,
@@ -2513,6 +2551,7 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
 <CreateItinerary
   pageMode={pageMode}
   embeddedDraft
+  dviFreezeDuringSave={Boolean(dviFreezeAllRoutesPending || isSaving || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open)}
   draftId={draft.id}
   initialDraft={draft.prefill}
   registerDraft={registerInlineDraft}
@@ -2534,7 +2573,7 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
         <Button
           type="button"
           variant="outline"
-          disabled={isSaving}
+          disabled={isSaving || (dviFreezeApprovedRole && (dviFreezeAllRoutesPending || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open))}
           onClick={handleAddInlineRoute}
         >
           + Add Route
@@ -2542,7 +2581,7 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
 
         <Button
           type="button"
-          disabled={isSaving}
+          disabled={isSaving || (dviFreezeApprovedRole && (dviFreezeAllRoutesPending || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open))}
           onClick={() => void handleAllInlineDraftsSave()}
         >
           {isSaving ? "Saving..." : "Save & Continue"}

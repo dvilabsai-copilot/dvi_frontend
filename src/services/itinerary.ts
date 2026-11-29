@@ -1,6 +1,6 @@
 // REPLACE-WHOLE-FILE: src/services/itinerary.ts
 import { api } from "@/lib/api";
-import type { ItineraryHotelDetailsResponse } from "@/pages/itinerary-details/itinerary-details.types";
+import type { ItineraryDetailsResponse, ItineraryHotelDetailsResponse } from "@/pages/itinerary-details/itinerary-details.types";
 import {
   downloadAuthenticatedFile,
   fetchPdfDocument,
@@ -47,11 +47,13 @@ import {
   getRoomAvailability,
   getVoucherDetails,
   searchHotels,
+  searchTboRoomBatches,
   cancelConfirmedGuideSlot,
   type AccountsItineraryListParams,
   type CancelledItineraryListParams,
   type ConfirmedItineraryListParams,
   type HotelSearchParams,
+  type TboBatchSearchParams,
 } from "./itineraryBackOffice";
 
 export type ItinerarySaveType =
@@ -113,6 +115,7 @@ export interface StayExtensionPreviewRequest {
   mealPlan?: string;
   checkInDate: string;
   groupType?: number;
+  roomSelections?: Array<Record<string, unknown>>;
 }
 
 export interface StayExtensionPreviewResponse {
@@ -182,7 +185,10 @@ export interface HotelIntentPreviewSelection {
 }
 
 export interface HotelIntentPreviewResponse {
-  status: 'AVAILABLE' | 'NO_AVAILABILITY' | 'REFRESH_FAILED';
+  roomBatchPrices?: import("@/pages/itinerary-details/itinerary-details.types").HotelRoomBatchPrice[];
+  status: 'AVAILABLE' | 'NO_AVAILABILITY' | 'REFRESH_FAILED' | 'SEARCH_REQUIRED';
+  checkedRateSearchedAt?: string;
+  checkedRateExpiresAt?: string | null;
   retryable?: boolean;
   message?: string;
   code?: string;
@@ -245,6 +251,23 @@ export type ManualFitHereAutoPreviewPayload = {
   anchors: any[];
   allowP3Removal?: boolean;
   allowP1P2Removal?: boolean;
+};
+
+export type LatestItineraryListRow = {
+  modify: number;
+  itinerary_quote_ID: string | null;
+  itinerary_booking_ID: string | number | null;
+  arrival_location: string;
+  departure_location: string;
+  username: string;
+  trip_start_date_and_time: string;
+  trip_end_date_and_time: string;
+  createdon: string;
+  itinerary_preference: number;
+  no_of_days_and_nights: string;
+  total_adult: number;
+  total_children: number;
+  total_infants: number;
 };
 
 type LatestItineraryParams = {
@@ -400,6 +423,14 @@ async getPublicItinerary(token: string) {
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
       },
+    });
+  },
+
+  async saveHotelRecommendation(planId: number, groupType: number): Promise<ItineraryDetailsResponse> {
+    return api(`itineraries/${planId}/hotel-recommendation`, {
+      method: "PATCH",
+      body: { groupType },
+      redirectOnForbidden: false,
     });
   },
 
@@ -598,7 +629,11 @@ async getPublicItinerary(token: string) {
     ratePlanId?: string;
     searchRunId?: string;
     reusePreviewSnapshot?: boolean;
+    isRefundable?: boolean | null;
+    IsRefundable?: boolean | null;
+    expectedBatchFare?: { amount: number | null; currency: string };
     routeDate?: string;
+    tboRoomNightBreakdown?: Array<Record<string, unknown>>;
   }) {
     console.log('[HotelIntent] POST /itineraries/hotels/select-intent', {
       selectionIntent: payload.selectionIntent,
@@ -645,14 +680,24 @@ async getPublicItinerary(token: string) {
     rateId?: string;
     ratePlanId?: string;
     searchRunId?: string;
+    reuseCheckedRateOnly?: boolean;
     routeDate?: string;
-  }) {
+  }, signal?: AbortSignal) {
     return api('itineraries/hotels/select-intent-preview', {
       method: 'POST',
+      signal,
       body: { ...payload, provider: providerForHotelRequest(payload.provider) },
       cache: 'no-store',
       headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
     }) as Promise<HotelIntentPreviewResponse>;
+  },
+
+  async getOfflineHotelCatalogue(quoteId: string, routeId: number, signal?: AbortSignal) {
+    return api(`itineraries/hotel_details/${encodeURIComponent(quoteId)}/offline-catalogue/${routeId}`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal,
+    }) as Promise<Pick<ItineraryHotelDetailsResponse, "hotels">>;
   },
 
   async bulkSaveHotels(planId: number, hotels: Array<Record<string, unknown>>) {
@@ -863,6 +908,7 @@ async getPublicItinerary(token: string) {
     departure_flight_details?: string;
     price_confirmation_type: string;
     hotel_group_type?: string;
+    vsrBatchFareApprovalToken?: string;
     offlineHotelPaymentConfirmations?: Array<{
       requestId: number;
       confirmed: boolean;
@@ -914,6 +960,10 @@ async getPublicItinerary(token: string) {
       checkInDate: string;
       checkOutDate: string;
       numberOfRooms: number;
+      batchIndex?: number;
+      startRoomIndex?: number;
+      roomPassengerIndices?: number[][];
+      occupancies?: Array<{ adults: number; children: number; childrenAges?: number[] }>;
       guestNationality: string;
       netAmount: number;
       searchInitiatedAt?: string;
@@ -981,6 +1031,7 @@ async getPublicItinerary(token: string) {
     tboHoldBookings?: Array<{
       hotelDetailsIds?: number[];
       selection?: Record<string, unknown>;
+      priceApprovalToken?: string;
     }>;
   }) {
     return api("hotel-blocks/hold-group", {
@@ -1100,6 +1151,10 @@ async getPublicItinerary(token: string) {
       checkInDate: string;
       checkOutDate: string;
       numberOfRooms: number;
+      batchIndex?: number;
+      startRoomIndex?: number;
+      roomPassengerIndices?: number[][];
+      occupancies?: Array<{ adults: number; children: number; childrenAges?: number[] }>;
       guestNationality: string;
       netAmount: number;
       searchInitiatedAt?: string;
@@ -1298,6 +1353,11 @@ async getPublicItinerary(token: string) {
   // Real-time hotel search
   async searchHotels(searchParams: HotelSearchParams) {
     return searchHotels(searchParams);
+  },
+
+  // Explicit only. Do not auto-map TBO batches into a single legacy hotel rate.
+  async searchTboRoomBatches(searchParams: TboBatchSearchParams) {
+    return searchTboRoomBatches(searchParams);
   },
 
   // Get detailed information for a specific hotel (TBO API)

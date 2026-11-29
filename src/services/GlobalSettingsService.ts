@@ -84,12 +84,15 @@ type GlobalSettingsDTO = Partial<{
   show_ep_hotels: number | string | null;
   show_hobse_ep_hotels: number | string | null;
   tbo_map_fallback_enabled: number | string | null;
+  tbo_map_breakfast_rate: number | string | null;
   tbo_map_dinner_rate_3_star: number | string | null;
   tbo_map_dinner_rate_4_star: number | string | null;
   tbo_map_dinner_rate_5_star: number | string | null;
   tbo_map_lunch_rate_3_star: number | string | null;
   tbo_map_lunch_rate_4_star: number | string | null;
   tbo_map_lunch_rate_5_star: number | string | null;
+  houseboat_only_cities?: Array<{ id: number; name: string; stateName?: string | null }>;
+  houseboat_only_city_ids?: number[];
   hotel_blocked_cutoff_time: number | string | null;
   hotel_hold_no_block_before_hours: number | string | null;
   hotel_hold_min_lead_days: number | string | null;
@@ -105,6 +108,7 @@ type GlobalSettingsDTO = Partial<{
   hotel_hold_reminder_milestones: string | null;
   hotel_hold_final_reminder_minutes: number | string | null;
   tbo_hold_lcd_buffer_days: number | string | null;
+  hotel_choose_rate_reuse_minutes?: number | string | null;
   same_city_hotspot_rank_enabled: number | string | null;
   same_city_hotspot_max_rank: number | string | null;
   same_city_hotspot_base_increment: number | string | null;
@@ -221,12 +225,14 @@ export type GlobalSettings = {
   show_ep_hotels: number;
   show_hobse_ep_hotels: number;
   tbo_map_fallback_enabled: number;
+  tbo_map_breakfast_rate: number;
   tbo_map_dinner_rate_3_star: number;
   tbo_map_dinner_rate_4_star: number;
   tbo_map_dinner_rate_5_star: number;
   tbo_map_lunch_rate_3_star: number;
   tbo_map_lunch_rate_4_star: number;
   tbo_map_lunch_rate_5_star: number;
+  houseboat_only_cities: Array<{ id: number; name: string; stateName?: string | null }>;
   hotel_blocked_cutoff_time: number;
   hotel_hold_no_block_before_hours: number;
   hotel_hold_min_lead_days: number;
@@ -242,6 +248,7 @@ export type GlobalSettings = {
   hotel_hold_reminder_milestones: string;
   hotel_hold_final_reminder_minutes: number;
   tbo_hold_lcd_buffer_days: number;
+  hotel_choose_rate_reuse_minutes: number;
   same_city_hotspot_rank_enabled: number;
   same_city_hotspot_max_rank: number;
   same_city_hotspot_base_increment: number;
@@ -400,12 +407,14 @@ const toGlobalSettings = (r: GlobalSettingsDTO): GlobalSettings => {
     show_ep_hotels: toNumber(r.show_ep_hotels, 0) === 1 ? 1 : 0,
     show_hobse_ep_hotels: toNumber(r.show_hobse_ep_hotels, 1) === 1 ? 1 : 0,
     tbo_map_fallback_enabled: toNumber(r.tbo_map_fallback_enabled, 1) === 1 ? 1 : 0,
+    tbo_map_breakfast_rate: Math.max(0, toNumber(r.tbo_map_breakfast_rate, 400)),
     tbo_map_dinner_rate_3_star: Math.max(0, toNumber(r.tbo_map_dinner_rate_3_star, 900)),
     tbo_map_dinner_rate_4_star: Math.max(0, toNumber(r.tbo_map_dinner_rate_4_star, 1500)),
     tbo_map_dinner_rate_5_star: Math.max(0, toNumber(r.tbo_map_dinner_rate_5_star, 2500)),
     tbo_map_lunch_rate_3_star: Math.max(0, toNumber(r.tbo_map_lunch_rate_3_star, 900)),
     tbo_map_lunch_rate_4_star: Math.max(0, toNumber(r.tbo_map_lunch_rate_4_star, 1500)),
     tbo_map_lunch_rate_5_star: Math.max(0, toNumber(r.tbo_map_lunch_rate_5_star, 2500)),
+    houseboat_only_cities: r.houseboat_only_cities ?? [],
     hotel_blocked_cutoff_time: Math.max(0, toNumber(r.hotel_blocked_cutoff_time, 1)),
     hotel_hold_no_block_before_hours: Math.max(0, toNumber(r.hotel_hold_no_block_before_hours, 48)),
     hotel_hold_min_lead_days: Math.max(1, Math.trunc(toNumber(r.hotel_hold_min_lead_days, 1))),
@@ -421,6 +430,7 @@ const toGlobalSettings = (r: GlobalSettingsDTO): GlobalSettings => {
     hotel_hold_reminder_milestones: normalizeHoldReminderMilestones(r.hotel_hold_reminder_milestones),
     hotel_hold_final_reminder_minutes: Math.max(1, Math.trunc(toNumber(r.hotel_hold_final_reminder_minutes, 15))),
     tbo_hold_lcd_buffer_days: Math.max(0, Math.trunc(toNumber(r.tbo_hold_lcd_buffer_days, 1))),
+    hotel_choose_rate_reuse_minutes: Math.max(0, Math.trunc(toNumber(r.hotel_choose_rate_reuse_minutes, 0))),
     same_city_hotspot_rank_enabled: toNumber(r.same_city_hotspot_rank_enabled, 0) === 1 ? 1 : 0,
     same_city_hotspot_max_rank: Math.max(1, Math.trunc(toNumber(r.same_city_hotspot_max_rank, 30))),
     same_city_hotspot_base_increment: Math.max(1, Math.trunc(toNumber(r.same_city_hotspot_base_increment, 10))),
@@ -505,12 +515,14 @@ const fromGlobalSettings = (g: GlobalSettings): Partial<GlobalSettingsDTO> => {
     show_ep_hotels: g.show_ep_hotels ? 1 : 0,
     show_hobse_ep_hotels: g.show_hobse_ep_hotels ? 1 : 0,
     tbo_map_fallback_enabled: g.tbo_map_fallback_enabled ? 1 : 0,
+    tbo_map_breakfast_rate: Math.max(0, toNumber(g.tbo_map_breakfast_rate, 400)),
     tbo_map_dinner_rate_3_star: Math.max(0, toNumber(g.tbo_map_dinner_rate_3_star, 900)),
     tbo_map_dinner_rate_4_star: Math.max(0, toNumber(g.tbo_map_dinner_rate_4_star, 1500)),
     tbo_map_dinner_rate_5_star: Math.max(0, toNumber(g.tbo_map_dinner_rate_5_star, 2500)),
     tbo_map_lunch_rate_3_star: Math.max(0, toNumber(g.tbo_map_lunch_rate_3_star, 900)),
     tbo_map_lunch_rate_4_star: Math.max(0, toNumber(g.tbo_map_lunch_rate_4_star, 1500)),
     tbo_map_lunch_rate_5_star: Math.max(0, toNumber(g.tbo_map_lunch_rate_5_star, 2500)),
+    houseboat_only_city_ids: g.houseboat_only_cities.map(city => city.id),
     hotel_blocked_cutoff_time: Math.max(0, toNumber(g.hotel_blocked_cutoff_time, 1)),
     hotel_hold_no_block_before_hours: Math.max(0, toNumber(g.hotel_hold_no_block_before_hours, 48)),
     hotel_hold_min_lead_days: Math.max(1, Math.trunc(toNumber(g.hotel_hold_min_lead_days, 1))),
@@ -526,6 +538,7 @@ const fromGlobalSettings = (g: GlobalSettings): Partial<GlobalSettingsDTO> => {
     hotel_hold_reminder_milestones: normalizeHoldReminderMilestones(g.hotel_hold_reminder_milestones),
     hotel_hold_final_reminder_minutes: Math.max(1, Math.trunc(toNumber(g.hotel_hold_final_reminder_minutes, 15))),
     tbo_hold_lcd_buffer_days: Math.max(0, Math.trunc(toNumber(g.tbo_hold_lcd_buffer_days, 1))),
+    hotel_choose_rate_reuse_minutes: g.hotel_choose_rate_reuse_minutes,
     same_city_hotspot_rank_enabled: g.same_city_hotspot_rank_enabled ? 1 : 0,
     same_city_hotspot_max_rank: Math.max(1, Math.trunc(toNumber(g.same_city_hotspot_max_rank, 30))),
     same_city_hotspot_base_increment: Math.max(1, Math.trunc(toNumber(g.same_city_hotspot_base_increment, 10))),

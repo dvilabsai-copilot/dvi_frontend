@@ -1,6 +1,17 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
+import type { ItineraryHotelRow } from "../itinerary-details.types";
+import type { SavedTboMultiBatchStay } from "../utils/tboMultiBatchBookingSelection.utils";
 
-export interface HotelSelectionChange {
+export interface HotelSelectionChange extends Pick<ItineraryHotelRow,
+  "roomTypeBreakdown" | "selectedPriceSnapshot" | "totalStayPrice" | "hotelMarginAmount" |
+  "hotelMarginPercentage" | "totalExtraBedCost" | "totalChildWithBedCost" | "totalChildWithoutBedCost" |
+  "extraBedCount" | "childWithBedCount" | "childWithoutBedCount"
+> {
+  selectedPricePerNight?: number;
+  selectedTotalPrice?: number;
+  totalHotelCost?: number;
+  hotelMarginBaseAmount?: number;
+  hotelMarginTotalAmount?: number;
   provider: string;
   hotelCode: string;
   hotelId?: number;
@@ -13,6 +24,8 @@ export interface HotelSelectionChange {
   checkInDate: string;
   checkOutDate: string;
   groupType: number;
+  tboMultiBatchStay?: SavedTboMultiBatchStay;
+  itineraryPlanHotelDetailsId?: number;
   mealPlan?: string;
   searchReference?: string;
   roomId?: string;

@@ -258,9 +258,17 @@ export async function fetchVehicleTypes(): Promise<SimpleOption[]> {
   return fetchSimple("/vehicle-types");
 }
 
+export type VehicleEligibilityRoute = {
+  date: string;
+  source: string;
+  destination: string;
+  via: string[];
+};
+
 export async function fetchEligibleVehicleTypes(args: {
   sourceLocation: string[];
   nextVisitingLocation: string[];
+  routes?: VehicleEligibilityRoute[];
   itineraryPlanId?: number | null;
 }): Promise<{ vehicleTypes: SimpleOption[]; selectedVehicleIds: string[] }> {
   const sourceLocation = Array.isArray(args.sourceLocation)
@@ -278,6 +286,7 @@ export async function fetchEligibleVehicleTypes(args: {
     itineraryPlanId: args.itineraryPlanId ?? null,
     sourceLocation,
     nextVisitingLocation,
+    routes: args.routes,
   };
 
   try {

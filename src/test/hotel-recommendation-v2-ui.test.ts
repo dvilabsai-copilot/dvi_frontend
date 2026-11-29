@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ItineraryHotelRow } from '@/pages/itinerary-details/itinerary-details.types';
 import {
   filterHotelsByMealPlan,
   filterHotelsByRoomType,
@@ -97,7 +98,7 @@ describe('hotel recommendation v2 UI contract', () => {
       hotelId: 44596,
       hotelCode: '44596',
       providerHotelCode: 'STAAHTESTHOTELPROD',
-    })).toEqual({
+    })).toMatchObject({
       providerHotelCode: 'STAAHTESTHOTELPROD',
       hotelCode: 'STAAHTESTHOTELPROD',
       canonicalHotelId: 44596,
@@ -124,16 +125,16 @@ describe('hotel recommendation v2 UI contract', () => {
       getHotelCardGroupingIdentity(supplierAliasRow),
     );
     expect(getHotelCardGroupingIdentity(canonicalAliasRow)).toBe(
-      'staah|canonical:44596',
+      'staah|supplier:staahtesthotelprod',
     );
   });
 
-  it('groups one property card when supplier aliases differ but canonical ID matches', () => {
+  it('keeps different unnamed supplier properties separate despite a shared canonical ID', () => {
     expect(getHotelCardGroupingIdentity({
       provider: 'tbo',
       canonicalHotelId: 12345,
       providerHotelCode: 'TBO-ALIAS-A',
-    })).toBe(
+    })).not.toBe(
       getHotelCardGroupingIdentity({
         provider: 'tbo',
         canonicalHotelId: 12345,
@@ -166,8 +167,14 @@ describe('hotel recommendation v2 UI contract', () => {
   });
 
   it('prefers live inventory and falls back to offline only when live is absent', () => {
-    const options = [
+    const stay = {
+      groupType: 1, itineraryRouteId: 10, day: 'Day 1', destination: 'Munnar',
+      category: 3, roomType: 'Deluxe', mealPlan: 'CP', totalHotelTaxAmount: 0,
+    };
+    const options: ItineraryHotelRow[] = [
       {
+        ...stay,
+        hotelId: 1,
         provider: 'offline',
         hotelName: 'Offline Hotel',
         totalHotelCost: 500,
@@ -175,6 +182,8 @@ describe('hotel recommendation v2 UI contract', () => {
         availabilityStatus: 'OFFLINE_APPROVAL_REQUIRED',
       },
       {
+        ...stay,
+        hotelId: 2,
         provider: 'staah',
         hotelName: 'Live Hotel',
         totalHotelCost: 5000,

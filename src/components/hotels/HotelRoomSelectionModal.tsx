@@ -11,69 +11,7 @@ import {
 import { Loader2, Bed, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
-
-interface RoomCategory {
-  room_number: number;
-  itinerary_plan_hotel_room_details_ID?: number;
-  room_type_id?: number;
-  room_type_title?: string;
-  room_qty: number;
-  available_room_types: Array<{
-    room_type_id: number;
-    room_type_title: string;
-    price_per_night?: number;
-  }>;
-}
-
-type RoomCategoryApiResponse = {
-  rooms?: unknown;
-  data?: { rooms?: unknown };
-  preferred_room_count?: number;
-  preferredRoomCount?: number;
-};
-
-function normalizeRoomCategoryResponse(response: RoomCategoryApiResponse): {
-  rooms: RoomCategory[];
-  preferredRoomCount: number;
-} {
-  const rawRooms = Array.isArray(response?.rooms)
-    ? response.rooms
-    : Array.isArray(response?.data?.rooms)
-      ? response.data.rooms
-      : [];
-
-  const rooms = rawRooms.map((rawRoom: any): RoomCategory => ({
-    room_number: Number(rawRoom?.room_number ?? rawRoom?.roomNumber ?? 0),
-    itinerary_plan_hotel_room_details_ID: Number(
-      rawRoom?.itinerary_plan_hotel_room_details_ID ??
-      rawRoom?.itineraryPlanHotelRoomDetailsId ??
-      0,
-    ) || undefined,
-    room_type_id: Number(rawRoom?.room_type_id ?? rawRoom?.roomTypeId ?? 0) || undefined,
-    room_type_title: String(
-      rawRoom?.room_type_title ?? rawRoom?.roomTypeTitle ?? '',
-    ).trim() || undefined,
-    room_qty: Number(rawRoom?.room_qty ?? rawRoom?.roomQty ?? 1) || 1,
-    available_room_types: (Array.isArray(rawRoom?.available_room_types)
-      ? rawRoom.available_room_types
-      : Array.isArray(rawRoom?.availableRoomTypes)
-        ? rawRoom.availableRoomTypes
-        : []
-    ).map((rawType: any) => ({
-      room_type_id: Number(rawType?.room_type_id ?? rawType?.roomTypeId ?? 0),
-      room_type_title: String(
-        rawType?.room_type_title ?? rawType?.roomTypeTitle ?? '',
-      ).trim(),
-    })).filter((roomType: any) => roomType.room_type_id > 0 && roomType.room_type_title),
-  }));
-
-  return {
-    rooms: rooms.filter((room) => room.room_number > 0),
-    preferredRoomCount: Number(
-      response?.preferred_room_count ?? response?.preferredRoomCount ?? 1,
-    ) || 1,
-  };
-}
+import { getHotelRoomCategories, type RoomCategory } from '@/services/hotelRoomCategories';
 
 interface HotelRoomSelectionModalProps {
   open: boolean;
@@ -87,6 +25,7 @@ interface HotelRoomSelectionModalProps {
   hotel_code?: string;
   provider?: string;
   selected_room_type_title?: string;
+  assignedRoomTypes?: readonly string[];
   onSuccess?: (payload?: {
     itinerary_route_id: number;
     hotel_id: number;
@@ -115,37 +54,34 @@ export function HotelRoomSelectionModal({
   hotel_code,
   provider,
   selected_room_type_title,
+  assignedRoomTypes,
   onSuccess,
 }: HotelRoomSelectionModalProps) {
   const [loading, setLoading] = useState(false);
   const [rooms, setRooms] = useState<RoomCategory[]>([]);
   const [preferredRoomCount, setPreferredRoomCount] = useState(1);
   const [updating, setUpdating] = useState(false);
+  const displayRooms = assignedRoomTypes?.map((title, index): RoomCategory => ({
+    room_number: index + 1,
+    room_qty: 1,
+    room_type_title: title,
+    available_room_types: [],
+  })) ?? rooms;
+  const isLoading = !assignedRoomTypes && loading;
 
   useEffect(() => {
-    if (open) {
+    if (open && !assignedRoomTypes) {
       fetchRoomCategories();
     }
-  }, [open]);
+  }, [open, assignedRoomTypes]);
 
   const fetchRoomCategories = async () => {
     try {
       setLoading(true);
-      const params = new URLSearchParams({
-        itinerary_plan_hotel_details_ID: String(itinerary_plan_hotel_details_ID),
-        itinerary_plan_id: String(itinerary_plan_id),
-        itinerary_route_id: String(itinerary_route_id),
-        hotel_id: String(hotel_id),
-        group_type: String(group_type),
+      const normalizedResponse = await getHotelRoomCategories({
+        itinerary_plan_hotel_details_ID, itinerary_plan_id, itinerary_route_id, hotel_id, group_type,
+        hotel_code, provider, hotel_name,
       });
-      if (hotel_code) params.set('hotel_code', hotel_code);
-      if (provider) params.set('provider', provider);
-      if (hotel_name) params.set('hotel_name', hotel_name);
-
-      const response = await api(`itineraries/hotel-rooms/categories?${params}`, {
-        method: 'GET',
-      });
-      const normalizedResponse = normalizeRoomCategoryResponse(response as RoomCategoryApiResponse);
 
       const normalizeRoomTitle = (value: unknown) => String(value || '')
         .trim()
@@ -303,17 +239,17 @@ export function HotelRoomSelectionModal({
             {hotel_name}
           </p>
           <p className="text-xs text-[#6c6c6c]">
-            Select room category for each room
+            {assignedRoomTypes ? 'Room categories assigned by VSR' : 'Select room category for each room'}
           </p>
         </DialogHeader>
 
-        {loading ? (
+        {isLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-8 w-8 animate-spin text-[#d546ab]" />
           </div>
         ) : (
           <div className="space-y-4 py-4">
-            {rooms.map((room, index) => (
+            {displayRooms.map((room, index) => (
               <div
                 key={room.room_number}
                 className="flex items-center gap-4 p-4 rounded-lg border border-[#e5d9f2] hover:border-[#d546ab] transition-colors bg-gradient-to-r from-[#faf5ff] to-[#f3e8ff]"
@@ -338,12 +274,16 @@ export function HotelRoomSelectionModal({
                 {/* Room Type Selector */}
                 <div className="flex-1">
                   <Select
-                    value={room.room_type_id && room.room_type_id > 0 ? room.room_type_id.toString() : ''}
-                    onValueChange={(value) => handleRoomTypeChange(index, value)}
-                    disabled={updating}
+                    value={assignedRoomTypes
+                      ? room.room_type_title
+                      : room.room_type_id && room.room_type_id > 0 ? room.room_type_id.toString() : ''}
+                    onValueChange={assignedRoomTypes ? undefined : (value) => handleRoomTypeChange(index, value)}
+                    disabled={Boolean(assignedRoomTypes) || updating}
                   >
                     <SelectTrigger className="w-full bg-white">
-                      <SelectValue placeholder="Select room category" />
+                      <SelectValue placeholder="Select room category">
+                        {assignedRoomTypes ? room.room_type_title : undefined}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {getUniqueRoomTypes(room).map((roomType) => (
@@ -363,7 +303,7 @@ export function HotelRoomSelectionModal({
               </div>
             ))}
 
-            {rooms.length === 0 && !loading && (
+            {displayRooms.length === 0 && (
               <div className="text-center py-8 text-[#6c6c6c]">
                 <p>No room categories available</p>
               </div>
@@ -379,14 +319,16 @@ export function HotelRoomSelectionModal({
           >
             Close
           </Button>
-          <Button
-            onClick={handleConfirm}
-            disabled={loading || updating || rooms.length === 0}
-            className="rounded-full px-6 bg-[#6d35c4] hover:bg-[#5b2cac]"
-          >
-            {updating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Confirm
-          </Button>
+          {!assignedRoomTypes && (
+            <Button
+              onClick={handleConfirm}
+              disabled={loading || updating || rooms.length === 0}
+              className="rounded-full px-6 bg-[#6d35c4] hover:bg-[#5b2cac]"
+            >
+              {updating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Confirm
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

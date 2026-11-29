@@ -26,9 +26,10 @@ export type TboMasterHotel = {
   facilities: string[];
   amenities: string[];
   reviews: TboMasterReview[];
-  latitude?: number | null;
-  longitude?: number | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
   isPriority: boolean;
+  isHouseboat?: boolean;
   status: number;
   updatedAt?: string;
 };
@@ -42,23 +43,38 @@ const toDownloadFileNamePart = (value: unknown) => String(value ?? "")
 
 type ListResponse = { page: number; limit: number; total: number; items: TboMasterHotel[] };
 
-export async function listTboMasterHotels(params: { page: number; limit: number; search?: string; priority?: string; region?: string }) {
+export async function listTboMasterHotels(params: {
+  page: number;
+  limit: number;
+  search?: string;
+  priority?: string;
+  region?: string;
+  categoryId?: string;
+}) {
   const query = new URLSearchParams({ page: String(params.page), limit: String(params.limit) });
   if (params.search?.trim()) query.set("search", params.search.trim());
   if (params.priority) query.set("priority", params.priority);
   if (params.region) query.set("region", params.region);
+  if (params.categoryId !== undefined && params.categoryId !== "") {
+  query.set("categoryId", params.categoryId);
+}
   return api(`/hotels/tbo-master?${query.toString()}`) as Promise<ListResponse>;
 }
 
-export async function downloadTboMasterHotels(params: { search?: string; priority?: string; region?: string } = {}) {
+export async function downloadTboMasterHotels(params: { search?: string; priority?: string; region?: string; categoryId?: string } = {}) {
   const headers: Record<string, string> = {};
   const token = isImpersonationBrowserSession() ? "" : getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const query = new URLSearchParams();
   if (params.search?.trim()) query.set("search", params.search.trim());
   if (params.priority) query.set("priority", params.priority);
-  if (params.region) query.set("region", params.region);
-  const queryString = query.toString();
+if (params.region) query.set("region", params.region);
+
+if (params.categoryId !== undefined && params.categoryId !== "") {
+  query.set("categoryId", params.categoryId);
+}
+
+const queryString = query.toString();
   const response = await fetch(`${API_BASE_URL}/hotels/tbo-master/bulk/export${queryString ? `?${queryString}` : ""}`, {
     headers,
     ...(isImpersonationBrowserSession() ? { credentials: "include" as RequestCredentials } : {}),
@@ -94,7 +110,10 @@ export async function getTboMasterHotel(code: string) {
   return api(`/hotels/tbo-master/${encodeURIComponent(code)}`) as Promise<TboMasterHotel>;
 }
 
-export type UpdateTboMasterHotelPayload = Partial<Pick<TboMasterHotel, "name" | "address" | "city" | "cityId" | "rating" | "categoryId" | "imageUrl" | "hotelEmail" | "hotelMobile" | "description" | "checkInTime" | "checkOutTime" | "facilities" | "amenities" | "reviews" | "latitude" | "longitude" | "status">>;
+export type UpdateTboMasterHotelPayload = Partial<Pick<TboMasterHotel, "name" | "address" | "city" | "cityId" | "rating" | "categoryId" | "isHouseboat" | "imageUrl" | "hotelEmail" | "hotelMobile" | "description" | "checkInTime" | "checkOutTime" | "facilities" | "amenities" | "reviews" | "status">> & {
+  latitude?: string | null;
+  longitude?: string | null;
+};
 
 export async function updateTboMasterHotel(code: string, payload: UpdateTboMasterHotelPayload) {
   return api(`/hotels/tbo-master/${encodeURIComponent(code)}`, { method: "PATCH", body: payload }) as Promise<TboMasterHotel>;
@@ -106,8 +125,24 @@ export async function setTboMasterPriority(code: string, isPriority: boolean) {
 
 export type TboPricePreviewRequest = { checkIn: string; checkOut: string; rooms: number; adults: number; children: number; childAges: number[]; mealPlanCode?: string };
 
+export type TboPricePreviewResult = {
+  status: "AVAILABLE" | "NO_AVAILABILITY" | "ERROR";
+  hotelCode: string;
+  message?: string;
+  options?: Array<{
+    roomType?: string | null;
+    mealPlan?: string | null;
+    price?: number | null;
+    totalStayPrice?: number | null;
+  }>;
+  providerExchanges?: Array<{
+    request: Record<string, unknown>;
+    response: { httpStatus: number; body: unknown } | null;
+  }>;
+};
+
 export async function previewTboMasterPrice(code: string, payload: TboPricePreviewRequest) {
-  return api(`/hotels/tbo-master/${encodeURIComponent(code)}/price-preview`, { method: "POST", body: payload }) as Promise<any>;
+  return api(`/hotels/tbo-master/${encodeURIComponent(code)}/price-preview`, { method: "POST", body: payload }) as Promise<TboPricePreviewResult>;
 }
 
 export async function uploadTboMasterGallery(code: string, files: File[]) {

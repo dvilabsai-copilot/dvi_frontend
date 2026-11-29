@@ -5,6 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   TableBody,
   TableCell,
   TableHead,
@@ -17,6 +23,7 @@ import {
 } from "@/components/AutoSuggestSelect";
 import { LocationOption } from "@/services/itineraryDropdownsMock";
 import { locationsApi } from "@/services/locations";
+import { useHouseboatPreference } from "./helpers/useHouseboatPreference";
 
 type ViaRouteItem = {
   itinerary_via_location_ID: number;
@@ -34,6 +41,7 @@ type RouteDetailRow = {
   via_routes?: ViaRouteItem[];
   no_of_km?: number | string;
   directVisit: "Yes" | "No";
+  preferHouseboats?: boolean;
 };
 
 type ValidationErrors = {
@@ -44,6 +52,7 @@ type RouteDetailsBlockProps = {
   routeDetails: RouteDetailRow[];
   setRouteDetails: React.Dispatch<React.SetStateAction<RouteDetailRow[]>>;
   locations: LocationOption[];
+  itineraryPreference?: "both" | "hotel" | "vehicle";
 
   // optional hooks from parent
   onOpenViaRoutes?: (row: RouteDetailRow) => void;
@@ -105,6 +114,7 @@ export const RouteDetailsBlock = ({
   routeDetails,
   setRouteDetails,
   locations,
+  itineraryPreference,
   onOpenViaRoutes,
   isViaRouteDisabled,
   onRefreshRouteDistance,
@@ -122,6 +132,10 @@ export const RouteDetailsBlock = ({
   hideIntercityKm = false,
   travelExpertCabs = false,
 }: RouteDetailsBlockProps) => {
+const houseboats = useHouseboatPreference(
+  setRouteDetails,
+  itineraryPreference,
+);
   const sanitizeOptions = (options: AutoSuggestOption[]): AutoSuggestOption[] => {
     const seen = new Set<string>();
     return options
@@ -187,6 +201,7 @@ export const RouteDetailsBlock = ({
 
   // After adding a day: focus previous last day's "Next Destination"
   const [focusNextIdx, setFocusNextIdx] = useState<number | null>(null);
+const [hoveredDirectRouteRow, setHoveredDirectRouteRow] = useState<number | null>(null);
 
   // Refs for Next Destination Select trigger buttons
   const nextDestinationRefs = useRef<Array<{ focus: () => void } | null>>([]);
@@ -671,11 +686,17 @@ const canDeleteThisRouteDay =
               ) || undefined;
 
               return (
-  <TableRow
-    key={idx}
-    className="overflow-visible"
-    style={{ position: "relative", zIndex: routeDetails.length - idx }}
-  >
+<TableRow
+  key={idx}
+  className="overflow-visible"
+  style={{
+    position: "relative",
+    zIndex:
+      hoveredDirectRouteRow === idx
+        ? routeDetails.length + 10
+        : routeDetails.length - idx,
+  }}
+>
   <TableCell className="px-2">{`DAY ${row.day}`}</TableCell>
 
   <TableCell className="px-2">
@@ -722,11 +743,11 @@ const canDeleteThisRouteDay =
 >
     <div
       id={`next-destination-${idx}`}
-      className={
+      className={`flex w-full min-w-0 items-center gap-2 ${
         isFirstRow && firstRouteNextError
           ? "border border-red-500 rounded-md p-1"
           : ""
-      }
+      }`}
     >
 <div
   ref={(el) => {
@@ -743,7 +764,7 @@ const canDeleteThisRouteDay =
         }
       : null;
   }}
-className={`w-full ${
+className={`min-w-0 flex-1 ${
   isLastRowLocked ? "pointer-events-none opacity-60" : ""
 }`}
 >
@@ -756,11 +777,18 @@ className={`w-full ${
     onChange={async (val) => {
       if (isLastRowLocked) return;
 
-      const chosen = String(val || "");
+const chosen = String(val || "");
+
+void houseboats.promptForDestination(
+  row,
+  chosen,
+  !isLastRow,
+);
 
       const updatedRow: RouteDetailRow = {
         ...row,
         next: chosen,
+        preferHouseboats: chosen === row.next ? row.preferHouseboats : undefined,
         via: "",
         via_routes: [],
         no_of_km: 0,
@@ -776,6 +804,7 @@ className={`w-full ${
         updated[idx] = {
           ...prev[idx],
           next: chosen,
+          preferHouseboats: chosen === prev[idx].next ? prev[idx].preferHouseboats : undefined,
           itinerary_route_id: undefined,
           via: "",
           via_routes: [],
@@ -802,9 +831,24 @@ className={`w-full ${
         return updated;
       });
 
-      moveFocusToNextDestination(idx);
+const destinationCity = chosen
+  .split(",")[0]
+  .trim()
+  .toLowerCase();
 
-      if (onRefreshRouteDistance) {
+const isAlleppeyHouseboatDestination =
+  !isLastRow &&
+  chosen !== row.next &&
+  (itineraryPreference === "both" ||
+    itineraryPreference === "hotel") &&
+  (destinationCity === "alleppey" ||
+    destinationCity === "alappuzha");
+
+if (!isAlleppeyHouseboatDestination) {
+  moveFocusToNextDestination(idx);
+}
+
+if (onRefreshRouteDistance) {
         const km = await onRefreshRouteDistance(updatedRow);
 
         setRouteDetails((prev) => {
@@ -837,6 +881,7 @@ className={`w-full ${
     disabled={isLastRowLocked}
   />
 </div>
+      {!isLastRow && houseboats.switchFor(row)}
     </div>
     {isFirstRow && firstRouteNextError && (
       <p className="mt-1 text-xs text-red-500">
@@ -880,34 +925,70 @@ className={`w-full ${
 )}
 
 <TableCell className={travelExpertCabs ? "px-2 text-center" : "px-0 text-left"}>
-  <span
-  className={hasViaRoutes ? "inline-block cursor-not-allowed" : "inline-block"}
-  title={hasViaRoutes ? "Explore Destination is unavailable when Enroute Visits are selected" : undefined}
+<TooltipProvider delayDuration={100}>
+  <Tooltip>
+    <TooltipTrigger asChild>
+    <span
+  className={`inline-flex items-center ${
+    hasViaRoutes ? "cursor-not-allowed" : ""
+  }`}
+  tabIndex={hasViaRoutes ? 0 : undefined}
+  onMouseEnter={() => setHoveredDirectRouteRow(idx)}
+  onMouseLeave={() => setHoveredDirectRouteRow(null)}
+  onBlur={() => setHoveredDirectRouteRow(null)}
+  onFocus={() => setHoveredDirectRouteRow(idx)}
 >
-    <button
-      type="button"
-      aria-pressed={row.directVisit === "Yes"}
-      aria-disabled={hasViaRoutes}
-      disabled={hasViaRoutes}
-      className={`hotel-toggle ${row.directVisit === "Yes" ? "active" : ""} ${hasViaRoutes ? "pointer-events-none opacity-50" : ""}`}
-      title={!hasViaRoutes ? "Explore Destination: Include local sightseeing and attractions after arriving at this destination." : undefined}
-      onClick={() => {
-        if (hasViaRoutes) return;
-        setRouteDetails((prev) =>
-          prev.map((r, i) =>
-            i === idx
-              ? {
-                  ...r,
-                  directVisit: r.directVisit === "Yes" ? "No" : "Yes",
-                }
-              : r
-          )
-        );
-      }}
-    >
-      <span className="hotel-toggle-knob"></span>
-    </button>
-  </span>
+        <button
+          type="button"
+          aria-pressed={row.directVisit === "Yes"}
+          aria-disabled={hasViaRoutes}
+          disabled={hasViaRoutes}
+          className={`hotel-toggle ${
+            row.directVisit === "Yes" ? "active" : ""
+          } ${hasViaRoutes ? "pointer-events-none opacity-50" : ""}`}
+          title={
+            !hasViaRoutes
+              ? "Explore Destination: Include local sightseeing and attractions after arriving at this destination."
+              : undefined
+          }
+          onClick={() => {
+            if (hasViaRoutes) return;
+
+            setRouteDetails((prev) =>
+              prev.map((r, i) =>
+                i === idx
+                  ? {
+                      ...r,
+                      directVisit:
+                        r.directVisit === "Yes" ? "No" : "Yes",
+                    }
+                  : r
+              )
+            );
+          }}
+        >
+          <span className="hotel-toggle-knob"></span>
+        </button>
+      </span>
+    </TooltipTrigger>
+
+    {hasViaRoutes && (
+      <TooltipContent
+        side="top"
+        align="center"
+        sideOffset={8}
+        className="z-[1000] max-w-[240px] rounded-md border border-amber-200 bg-white px-3 py-2 text-left text-xs text-gray-700 shadow-lg"
+      >
+        <p className="font-semibold text-amber-700">
+          Via Route already selected
+        </p>
+        <p className="mt-1">
+          Remove the Via Route for Day {row.day} before enabling Direct Route.
+        </p>
+      </TooltipContent>
+    )}
+  </Tooltip>
+</TooltipProvider>
 </TableCell>
 
 <TableCell className="pl-0 pr-0 text-left">
@@ -953,6 +1034,7 @@ className={`w-full ${
         )}
 
       </CardContent>
+      {houseboats.dialog}
     </Card>
   );
 };

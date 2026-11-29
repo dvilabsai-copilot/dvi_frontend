@@ -16,6 +16,7 @@ import {
 } from "react-router-dom";
 
 import DynamicMeta from "@/components/DynamicMeta";
+import { DviJourneyOverlay } from "@/components/create-itinerary/DviJourneyOverlay";
 import { getToken } from "@/lib/api";
 import {
   canCurrentUserAccessRoute,
@@ -36,6 +37,7 @@ import { AccountsInvoices } from "./pages/accounts/AccountsInvoices";
 import { AccountsVendorBills } from "./pages/accounts/AccountsVendorBills";
 import { AccountsPayments } from "./pages/accounts/AccountsPayments";
 import { AccountsLedgers } from "./pages/accounts/AccountsLedgers";
+import AccountsTransporterLedger from "./pages/accounts/AccountsTransporterLedger";
 import { AccountsGst } from "./pages/accounts/AccountsGst";
 import { AccountsReports } from "./pages/accounts/AccountsReports";
 import { AccountsSync } from "./pages/accounts/AccountsSync";
@@ -52,6 +54,8 @@ import Login from "./pages/Login";
 import EmailLogin from "./pages/EmailLogin";
 import PartnerRegistration from "./pages/PartnerRegistration";
 import PartnerActivation from "./pages/PartnerActivation";
+import SupplierVoucherPage from "./pages/SupplierVoucherPage";
+import { voucherPreviewPath } from "@/lib/voucher-preview-path";
 import HotelForm from "./pages/hotel-form/HotelForm";
 import { DailyMomentTracker } from "./pages/daily-moment-tracker/DailyMomentTracker";
 import DailyMomentDayView from "./pages/daily-moment-tracker/DailyMomentDayView";
@@ -95,6 +99,7 @@ import DownloadPackages from "./pages/agent/DownloadPackages";
 import PdfPreviewPage from "./pages/PdfPreviewPage";
 import PublicItineraryPage from "./pages/PublicItineraryPage";
 import HotelBlockResponsePage from "./pages/HotelBlockResponsePage";
+import HotelVoucherConfirmationPage from "./pages/HotelVoucherConfirmationPage";
 import HotelAdminDashboard from "./pages/HotelAdmin/HotelAdminDashboard";
 import HotelAdminHotels from "./pages/HotelAdmin/HotelAdminHotels";
 import HotelAdminUsers from "./pages/HotelAdmin/HotelAdminUsers";
@@ -110,6 +115,7 @@ import ImpersonationEntry from "./pages/ImpersonationEntry";
 
 import PricebookExportPage from "./pages/pricebook-export/PricebookExportPage";
 import { GlobalSettingsPage } from "./pages/Settings/GlobalSettings";
+import { AgentAdvertisementsPage } from "./pages/Settings/AgentAdvertisementsPage";
 import { CitiesPage } from "./pages/Settings/cities/Citiespage";
 import { HotelCategoryPage } from "./pages/Settings/HotelCategory";
 import { HolidaysPage } from "./pages/Settings/Holidays";
@@ -156,7 +162,7 @@ const RequireAuth = () => {
   const location = useLocation();
 
   if (!token && !impersonationSession) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ returnTo: voucherPreviewPath(location.pathname) }} />;
   }
 
   if (
@@ -263,6 +269,7 @@ const App = () => (
         }}
       >
         <DynamicMeta />
+        <DviJourneyOverlay />
 
         <ErrorBoundary>
         <Routes>
@@ -272,6 +279,7 @@ const App = () => (
 <Route path="/partner-registration" element={<PartnerRegistration />} />
 <Route path="/partner-activation" element={<PartnerActivation />} />
 <Route path="/partner-activation/:token" element={<PartnerActivation />} />
+<Route path="/supplier-voucher" element={<SupplierVoucherPage />} />
 <Route path="/pdf-preview/invoice/:id" element={<PdfPreviewPage />} />
 <Route path="/impersonation/entry" element={<ImpersonationEntry />} />
 
@@ -284,6 +292,7 @@ const App = () => (
   path="/hotel/block-response/:token"
   element={<HotelBlockResponsePage />}
 />
+<Route path="/hotel/voucher-confirmation/:token" element={<HotelVoucherConfirmationPage />} />
 
 <Route
   path="/daily-moment/driver/:driverAssignmentId"
@@ -439,6 +448,7 @@ const App = () => (
                 </MainLayout>
               }
             />
+            <Route path="/accounts-transporter-ledger" element={<MainLayout><AccountsTransporterLedger /></MainLayout>} />
             <Route
               path="/accounts-ledgers"
               element={
@@ -1107,6 +1117,7 @@ const App = () => (
             />
 
             {/* Settings */}
+            <Route path="/settings/advertisements" element={<MainLayout><AgentAdvertisementsPage /></MainLayout>} />
             <Route
               path="/settings/global"
               element={

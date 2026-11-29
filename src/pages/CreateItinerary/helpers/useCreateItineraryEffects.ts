@@ -10,7 +10,6 @@ import {
   fetchFoodPreferences,
   fetchMealPlans,
   fetchEligibleVehicleTypes,
-  fetchVehicleTypes,
   fetchHotelCategories,
   fetchHotelFacilities,
 } from "@/services/itineraryDropdownsMock";
@@ -409,6 +408,7 @@ if (chainRoutes.length) {
       : "",
     source: r.location_name ?? "",
     next: r.next_visiting_location ?? "",
+    preferHouseboats: r.prefer_houseboats === true,
     via: r.via_route ?? "",
     via_routes: Array.isArray(r.via_routes)
       ? r.via_routes.map((vr: any) => ({
@@ -860,32 +860,16 @@ useEffect(() => {
   let isMounted = true;
   const requestId = ++vehicleTypeRequestRef.current;
 
-  const selectedTypeLabel =
-    itineraryTypes
-      .find((t) => String(t.id) === String(itineraryTypeSelect))
-      ?.label?.trim()
-      .toLowerCase() || "";
-
-  const isCustomizeItineraryType = selectedTypeLabel === "customize";
-
   const exactPayload = buildVehicleRouteLocationPayload({
     rows: routeDetails,
     arrivalLocation,
     departureLocation,
   });
 
-  const vehicleTravellerPayload = {
-    adult_count: Number(travellerCounts.totalAdults || 0),
-    child_count: Number(travellerCounts.totalChildren || 0),
-    infant_count: Number(travellerCounts.totalInfants || 0),
-    total_pax: totalTravellingPax,
-    travelling_pax: totalTravellingPax,
-  };
+  const routeIncomplete = exactPayload.routes.length === 0 ||
+    exactPayload.routes.length !== routeDetails.length;
 
-  if (
-    exactPayload.sourceLocation.length === 0 ||
-    exactPayload.nextVisitingLocation.length === 0
-  ) {
+  if (routeIncomplete) {
     setVehicleTypes([]);
     setSelectedVehicleIds([]);
     setEligibleVehicleTypeIds([]);
@@ -898,8 +882,8 @@ useEffect(() => {
         itineraryPlanId: itineraryPlanId ?? null,
         sourceLocation: exactPayload.sourceLocation,
         nextVisitingLocation: exactPayload.nextVisitingLocation,
-        ...vehicleTravellerPayload,
-      } as any);
+        routes: exactPayload.routes,
+      });
 
       let hasVehicleTypes =
         Array.isArray(result?.vehicleTypes) && result.vehicleTypes.length > 0;
@@ -929,8 +913,8 @@ useEffect(() => {
           itineraryPlanId: itineraryPlanId ?? null,
           sourceLocation: fallbackPayload.sourceLocation,
           nextVisitingLocation: fallbackPayload.nextVisitingLocation,
-          ...vehicleTravellerPayload,
-        } as any);
+          routes: exactPayload.routes,
+        });
 
         hasVehicleTypes =
           Array.isArray(result?.vehicleTypes) && result.vehicleTypes.length > 0;
@@ -938,18 +922,6 @@ useEffect(() => {
         apiEligibleVehicleTypeIds = hasVehicleTypes
           ? getVehicleTypeIdsFromOptions(result?.vehicleTypes)
           : [];
-      }
-
-      // ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ Customize-only fallback:
-      // If eligible vehicle API returns empty, load normal vehicle type list.
-      // This keeps Suggested Routes untouched.
-      if (!hasVehicleTypes && isCustomizeItineraryType) {
-        const allVehicleTypes = await fetchVehicleTypes();
-
-        result = {
-          vehicleTypes: allVehicleTypes,
-          selectedVehicleIds: [],
-        };
       }
 
       if (!isMounted || vehicleTypeRequestRef.current !== requestId) return;

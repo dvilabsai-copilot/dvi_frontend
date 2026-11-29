@@ -9,12 +9,13 @@ import type { ValidatedQuotationPassengers } from "./useQuotationPassengerValida
 import { buildQuotationModalPrefill } from "../utils/quotationModalPrefill.utils";
 import { canPersistHotelHoldGuestDetails } from "../utils/hotelHoldGuestDetails.utils";
 import { prepareQuotationPrebookSelections } from "../utils/quotationPrebookSelections.utils";
-import { buildTboOccupancies, resolveTboHoldOccupancy, type QuotationOccupancy } from "../utils/quotationOccupancy.utils";
+import { resolveTboHoldOccupancy, type QuotationOccupancy } from "../utils/quotationOccupancy.utils";
 import { formatCurrency, getHotelSelectionAmount, parseWalletAmount, toMoneyNumber } from "../utils/clipboardFormatting.utils";
 import { getSafeErrorMessage } from "../utils/quotationConfirmationDetails.utils";
 import { isTboPrebookCandidate } from "../utils/domain.utils";
-import { getIntentionallyEmptyRouteIds } from "../utils/quotationPrebookSelections.utils";
 import { applyContinuousVsrRefundability, getHotelHoldEligibility, resolveHotelDetailsIdsFromRows, resolveHotelHoldCheckInDate } from "../utils/hotelHoldEligibility.utils";
+import { holdGroupWithPriceApproval, type ReviewHoldPrices } from "../utils/tboHoldPriceApproval";
+import { expandSavedTboStayBookings, getSavedTboMultiBatchStay } from "../utils/tboMultiBatchBookingSelection.utils";
 
 type UnknownRecord = Record<string, unknown>;
 type HotelSelection = Record<string, unknown>;
@@ -34,10 +35,6 @@ type HotelDetailsForPrebook = {
     groupType?: number;
     routes?: Array<{ routeId?: number; selected?: UnknownRecord | null }>;
   }>;
-  hotelAvailability?: {
-    availabilityState?: string;
-    expiresAt?: string | null;
-  };
 };
 
 type QuotationConfirmationModalControllerProps = {
@@ -55,13 +52,9 @@ type QuotationConfirmationModalControllerProps = {
   holdRequests: HotelHoldRequest[];
   activeHotelGroupType: number | null;
   prebookDataRef: MutableRefObject<unknown | null>;
-  tboSessionWindowMs: number;
-  nonTboSelectedHotelEntries: readonly UnknownRecord[];
   setIsOpeningConfirmQuotation: Dispatch<SetStateAction<boolean>>;
   setConfirmQuotationModal: (open: boolean) => void;
   setPrebookData: (data: unknown | null) => void;
-  setTboHoldEligibilityResults: Dispatch<SetStateAction<Array<UnknownRecord>>>;
-  tboHoldEligibilityResults: readonly UnknownRecord[];
   setHasAcceptedUpdatedPrice: Dispatch<SetStateAction<boolean>>;
   setConfirmOccupanciesTemplate: Dispatch<SetStateAction<QuotationOccupancy[] | null>>;
   setFormErrors: Dispatch<SetStateAction<Record<string, string>>>;
@@ -77,7 +70,6 @@ type QuotationConfirmationModalControllerProps = {
   setSelectedHotelBookings: (updater: (previous: SelectedHotelBookings) => SelectedHotelBookings) => void;
   setHoldRequests: Dispatch<SetStateAction<HotelHoldRequest[]>>;
   validateQuotationPassengers: () => ValidatedQuotationPassengers | null;
-  setIsPrebooking: Dispatch<SetStateAction<boolean>>;
   confirmRequiredAmount: number;
   prepareWalletTopUpPanel: (currentBalance: number) => void;
   refreshConfirmWalletBalance: (agentId: number) => Promise<number>;
@@ -107,13 +99,9 @@ export function useQuotationConfirmationModalController({
   holdRequests,
   activeHotelGroupType,
   prebookDataRef,
-  tboSessionWindowMs,
-  nonTboSelectedHotelEntries,
   setIsOpeningConfirmQuotation,
   setConfirmQuotationModal,
   setPrebookData,
-  setTboHoldEligibilityResults,
-  tboHoldEligibilityResults,
   setHasAcceptedUpdatedPrice,
   setConfirmOccupanciesTemplate,
   setFormErrors,
@@ -129,7 +117,6 @@ export function useQuotationConfirmationModalController({
   setSelectedHotelBookings,
   setHoldRequests,
   validateQuotationPassengers,
-  setIsPrebooking,
 confirmRequiredAmount,
   prepareWalletTopUpPanel,
   refreshConfirmWalletBalance,
@@ -141,6 +128,7 @@ confirmRequiredAmount,
 }: QuotationConfirmationModalControllerProps) {
   const lastPersistedGuestDetailsRef = useRef("");
   const guestDetailsSignature = JSON.stringify({
+    salutation: String(guestDetails.salutation || "").trim(),
     name: String(guestDetails.name || "").trim(),
     age: String(guestDetails.age ?? "").trim(),
     contactNo: String(guestDetails.contactNo || "").trim(),
@@ -195,7 +183,7 @@ confirmRequiredAmount,
     });
   };
 
-  const openConfirmQuotationModal = async ({ performPrebook = false }: { performPrebook?: boolean } = {}): Promise<boolean> => {
+  const openConfirmQuotationModal = async (): Promise<boolean> => {
     if (isOpeningConfirmQuotation) return false;
 
     if (!itinerary?.planId) {
@@ -203,25 +191,9 @@ confirmRequiredAmount,
       return false;
     }
 
-    // Page loads are intentionally database-only. Confirmation is the
-    // freshness gate: never call TBO implicitly here. If the persisted
-    // snapshot/session has expired, ask the user to use the explicit Refresh
-    // Availability action, which is the only path that performs live search.
-    const availability = asRecord(hotelDetails?.hotelAvailability);
-    const availabilityState = String(availability.availabilityState || "").trim().toUpperCase();
-    const expiresAt = availability.expiresAt ? new Date(String(availability.expiresAt)).getTime() : NaN;
-    const snapshotIsExpired = availabilityState === "STALE" || (Number.isFinite(expiresAt) && expiresAt <= Date.now());
-    const hasTboSelection = Object.values(selectedHotelBookings).some((hotelData) => isTboPrebookCandidate(hotelData));
-
-    if (performPrebook && snapshotIsExpired && hasTboSelection) {
-      toast.error("Hotel availability has expired. Reload the itinerary, then select the hotel again before confirming.");
-      return false;
-    }
-
     setIsOpeningConfirmQuotation(true);
     setConfirmQuotationModal(true);
     setPrebookData(null);
-    setTboHoldEligibilityResults([]);
     prebookDataRef.current = null;
     setHasAcceptedUpdatedPrice(false);
     setConfirmOccupanciesTemplate(null);
@@ -275,6 +247,7 @@ confirmRequiredAmount,
         if (Object.keys(savedGuest).length > 0) {
           setGuestDetails((previous) => ({ ...previous, ...savedGuest } as GuestDetails));
           lastPersistedGuestDetailsRef.current = JSON.stringify({
+            salutation: String(savedGuest.salutation || "").trim(),
             name: String(savedGuest.name || "").trim(),
             age: String(savedGuest.age ?? "").trim(),
             contactNo: String(savedGuest.contactNo || "").trim(),
@@ -316,7 +289,6 @@ confirmRequiredAmount,
             requiresDetailedPassengerFlow,
           })
         : null;
-      const modalNationalityForSession = modalPrefill?.nationality || confirmDefaultNationality;
 
       if (modalPrefill && planDetails.plan) {
         setConfirmDefaultNationality(modalPrefill.nationality);
@@ -330,12 +302,11 @@ confirmRequiredAmount,
         }));
       }
 
-      const occupanciesTemplateFromPlan = modalPrefill?.occupancyTemplate || null;
       if (travellersFromPlan.length > 0 && modalPrefill) {
-        // Additional passenger forms are opt-in. The itinerary occupancy is
-        // still retained in the occupancy template, but rows are created only
-        // when the user explicitly clicks Add Adult, Add Child, or Add Infant.
         setConfirmOccupanciesTemplate(modalPrefill.occupancyTemplate);
+        setAdditionalAdults(modalPrefill.additionalAdults);
+        setAdditionalChildren(modalPrefill.additionalChildren);
+        setAdditionalInfants(modalPrefill.additionalInfants);
       }
 
       if (isVehicleOnlyItinerary) {
@@ -349,15 +320,8 @@ confirmRequiredAmount,
         return true;
       }
 
-      const intentionallyEmptyRouteIds = getIntentionallyEmptyRouteIds(hotelDetails?.hotels || []);
-      let selectedHotelsForPrebook = Object.fromEntries(
-        Object.entries(selectedHotelBookings).filter(([routeId, hotelData]) =>
-          String(hotelData.selectionOrigin || hotelData.selection_origin || '').trim().toUpperCase() !== 'USER_REMOVED' &&
-          !intentionallyEmptyRouteIds.has(Number(routeId)),
-        ),
-      );
       const hasExplicitTboSelection = Object.values(selectedHotelBookings).some((hotelData) => isTboPrebookCandidate(hotelData));
-      if (hotelDetails?.hotels?.length) {
+      if (hasExplicitTboSelection && hotelDetails?.hotels?.length) {
         const preferredGroupType = activeHotelGroupType ?? hotelDetails.hotelTabs?.[0]?.groupType ?? 1;
         const preparedSelections = prepareQuotationPrebookSelections({
           selectedHotelBookings,
@@ -371,134 +335,20 @@ confirmRequiredAmount,
           getHotelSelectionAmount,
           getCoveredRouteIdsFromHotelSelections,
         });
-        // Do not auto-introduce TBO/VSR rows when the user selected only
-        // non-VSR or offline hotels. That would incorrectly require prebook.
-        selectedHotelsForPrebook = hasExplicitTboSelection
-          ? preparedSelections.selectedHotelsForPrebook
-          : { ...selectedHotelsForPrebook };
-        if (hasExplicitTboSelection && Object.keys(preparedSelections.mergedPersisted).length > 0) {
+        if (Object.keys(preparedSelections.mergedPersisted).length > 0) {
           setSelectedHotelBookings((previous) => ({ ...previous, ...preparedSelections.mergedPersisted }));
         }
-        if (hasExplicitTboSelection && Object.keys(preparedSelections.autoSelections).length > 0) {
+        if (Object.keys(preparedSelections.autoSelections).length > 0) {
           setSelectedHotelBookings((previous) => ({ ...previous, ...preparedSelections.autoSelections }));
         }
       }
 
-      const prebookOccupancies = occupanciesTemplateFromPlan && occupanciesTemplateFromPlan.length > 0
-        ? occupanciesTemplateFromPlan
-        : buildTboOccupancies(
-            Number(itinerary.roomCount || 1),
-            Math.max(Number(itinerary.adults || 1), 1),
-            [],
-          );
-
-      const prebookHotelBookings = Object.entries(selectedHotelsForPrebook)
-        .filter(([, hotelData]) => normalizeHotelProvider(hotelData) === "tbo" && isTboPrebookCandidate(hotelData))
-        .map(([routeId, hotelData]) => ({
-          occupancies: prebookOccupancies,
-          // The UI label is VSR, but the API contract is the canonical TBO
-          // provider. This also protects older persisted rows that stored
-          // "vsr" instead of "tbo".
-          provider: normalizeHotelProvider(hotelData),
-          routeId: parseInt(routeId, 10),
-          hotelCode: hotelData.hotelCode,
-          hotelName: hotelData.hotelName,
-          bookingCode: hotelData.bookingCode,
-          roomType: hotelData.roomType,
-          checkInDate: hotelData.checkInDate,
-          checkOutDate: hotelData.checkOutDate,
-          numberOfRooms: Number(itinerary.roomCount || 1),
-          guestNationality: modalNationalityForSession,
-          netAmount: toMoneyNumber(getHotelSelectionAmount(hotelData)),
-          searchInitiatedAt: hotelData.searchInitiatedAt,
-          passengers: [],
-        })) as unknown as Parameters<typeof ItineraryService.prebookHotels>[0]["hotel_bookings"];
-      console.log("[CONFIRM_HOTELS] nonTboSelectedHotelEntries", nonTboSelectedHotelEntries);
-      console.log("[CONFIRM_HOTELS] TBO prebook candidates", prebookHotelBookings.map((booking) => ({
-        routeId: booking.routeId,
-        hotelCode: booking.hotelCode,
-        hotelName: booking.hotelName,
-        hasFreshBookingCode: String(booking.bookingCode || '').includes('!TB!'),
-        bookingCode: booking.bookingCode || null,
-      })));
-
-      let prebookSucceeded = true;
-      if (performPrebook && prebookHotelBookings.length > 0) {
-        const staleHotel = prebookHotelBookings.find((booking) => {
-          if (!booking.searchInitiatedAt) return false;
-          const parsed = new Date(String(booking.searchInitiatedAt));
-          if (Number.isNaN(parsed.getTime())) return true;
-          return Date.now() - parsed.getTime() > tboSessionWindowMs;
-        });
-
-        if (staleHotel) {
-          toast.error("Hotel availability has expired. Reload the itinerary, then select the hotel again before confirming.");
-          setConfirmQuotationModal(false);
-          return false;
-        }
-
-        setIsPrebooking(true);
-        try {
-          const eligibilityBookings = prebookHotelBookings.map((booking) => {
-            const selectedHotel = asRecord(selectedHotelsForPrebook[String(booking.routeId)]);
-            const routeIds = Array.isArray(selectedHotel.routeIds)
-              ? selectedHotel.routeIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)
-              : [booking.routeId];
-            return { ...booking, routeIds };
-          });
-          const eligibilityResponse = await ItineraryService.checkHotelHoldEligibility({
-            itinerary_plan_ID: itinerary.planId,
-            hotel_bookings: eligibilityBookings,
-          });
-          const eligibilityRecord = asRecord(eligibilityResponse);
-          const normalizedEligibility = asRecord(eligibilityRecord.data || eligibilityResponse);
-          const returnedHotels = Array.isArray(normalizedEligibility.hotels)
-            ? normalizedEligibility.hotels.map(asRecord)
-            : [];
-          const completeResults = eligibilityBookings.map((booking) => {
-            const routeIds = booking.routeIds || [booking.routeId];
-            const result = returnedHotels.find((hotel) => {
-              const resultRouteIds = [
-                ...(Array.isArray(hotel.routeIds) ? hotel.routeIds : []),
-                hotel.routeId,
-              ].map(Number).filter((id) => Number.isInteger(id) && id > 0);
-              return routeIds.some((id) => resultRouteIds.includes(id));
-            });
-            return result || {
-              routeId: booking.routeId,
-              routeIds,
-              hotelCode: booking.hotelCode,
-              hotelName: booking.hotelName,
-              holdable: false,
-              reason: "CHECK_FAILED",
-            };
-          });
-          setTboHoldEligibilityResults(completeResults);
-          if (completeResults.some((result) => result.reason === "CHECK_FAILED")) {
-            toast.error("Unable to verify one or more VSR rates. Hold is disabled for those stays until the rates are checked again.");
-          }
-        } catch (prebookError) {
-          const message = getSafeErrorMessage(prebookError, "Unable to check the latest VSR hold eligibility.");
-          if (/availability has expired|session expired|booking code is invalid|search session exceeded|booking code invalid/i.test(message)) {
-            setConfirmQuotationModal(false);
-            toast.error("Hotel availability has expired. Reload the itinerary, then select the hotel again before confirming.");
-          } else {
-            setTboHoldEligibilityResults(prebookHotelBookings.map((booking) => ({
-              routeId: booking.routeId,
-              routeIds: [booking.routeId],
-              hotelCode: booking.hotelCode,
-              hotelName: booking.hotelName,
-              holdable: false,
-              reason: "CHECK_FAILED",
-            })));
-            toast.error(`VSR hold eligibility could not be verified. Hold is disabled until the rate is checked again. ${message}`);
-          }
-          prebookSucceeded = false;
-        } finally {
-          setIsPrebooking(false);
-        }
-      }
-      return prebookSucceeded;
+      // Staging opens the quotation modal without issuing supplier PreBook.
+      // The old branch's prebook block referred to removed controller state
+      // (performPrebook, selectedHotelsForPrebook, etc.) and cannot run here.
+      // Batch-aware checks remain in the booking submission utilities; do not
+      // turn this modal-open operation into a supplier call.
+      return true;
     } catch (error) {
       console.error("Failed to load customer info", error);
       const message = error instanceof Error ? error.message : "Failed to load customer information";
@@ -549,7 +399,8 @@ confirmRequiredAmount,
       phoneNo: guestDetails.contactNo || undefined,
     }));
 
-    return selections.flatMap((selection) => {
+    const processedSplitSelections = new Set<number>();
+    return selections.flatMap<{ hotelDetailsIds: number[]; selection: Record<string, unknown> }>((selection) => {
       const hotelDetailsIds = resolveSelectedHotelDetailsIds(selection);
       // The review table is built from the latest persisted hotel rows, while
       // the modal action can still hold an older route-keyed selection object.
@@ -565,6 +416,22 @@ confirmRequiredAmount,
         : selection;
       const eligibility = getHotelHoldEligibility(effectiveSelection);
       if (eligibility.provider !== "tbo" || !eligibility.holdable) return [];
+      if (roomCount > 6) {
+        const stay = getSavedTboMultiBatchStay(effectiveSelection);
+        if (!stay || !hotelDetailsIds.length) throw new Error("Refresh the saved VSR stay before holding all rooms.");
+        const fingerprint = JSON.stringify(stay);
+        const stayIds = [...new Set(hotelDetailsIds.concat([...Object.values(selectedHotelBookings), ...(hotelRows || [])]
+          .filter((row) =>
+            Number(row.groupType || 0) === Number(effectiveSelection.groupType || 0) &&
+            JSON.stringify(getSavedTboMultiBatchStay(row)) === fingerprint)
+          .flatMap(resolveSelectedHotelDetailsIds)))];
+        if (stayIds.some((id) => processedSplitSelections.has(id))) return [];
+        stayIds.forEach((id) => processedSplitSelections.add(id));
+        const guests = validateQuotationPassengers();
+        if (!guests) throw new Error("Enter and validate the guest details for all VSR rooms before placing a hold.");
+        return expandSavedTboStayBookings([effectiveSelection], roomCount, passenger.nationality, guests.passengers, true)
+          .map((batch) => ({ hotelDetailsIds: stayIds, selection: { ...batch, isVoucherBooking: false } }));
+      }
       const snapshot = (() => {
         const value = effectiveSelection.selectedPriceSnapshot || effectiveSelection.selected_price_snapshot;
         if (value && typeof value === "object") return asRecord(value);
@@ -609,7 +476,11 @@ confirmRequiredAmount,
     }
   };
 
-  const holdHotels = async (options: { acknowledgePaymentRequired?: boolean } = {}): Promise<boolean> => {
+  const holdHotels = async (options: {
+    acknowledgePaymentRequired?: boolean;
+    excludedHotelDetailsIds?: readonly number[];
+    reviewHoldPrices?: ReviewHoldPrices;
+  } = {}): Promise<boolean> => {
     if (!itinerary?.planId) {
       toast.error("Plan ID not found");
       return false;
@@ -627,36 +498,28 @@ confirmRequiredAmount,
     const selectedHotelEntries = Object.entries(selectedHotelBookings)
         .filter(([, hotel]) => String(hotel.selectionOrigin || hotel.selection_origin || "").trim().toUpperCase() !== "USER_REMOVED")
         .map(([routeId, hotel]) => {
-          const selected = { ...hotel, routeId: Number(hotel.routeId || routeId) };
+          const selected: UnknownRecord = { ...hotel, routeId: Number(hotel.routeId || routeId) };
           const selectionIds = resolveSelectedHotelDetailsIds(selected);
           const matchingRow = (hotelRows || []).find((row) => {
             const rowIds = resolveHotelDetailsIdsFromRows(row, hotelRows || []);
             return selectionIds.length > 0 && rowIds.some((id) => selectionIds.includes(id));
           });
-          const merged = matchingRow
+          return matchingRow
             ? Object.fromEntries(Object.entries({ ...matchingRow, ...selected }).filter(([, value]) => value !== undefined))
             : selected;
-          const routeIds = [
-            ...(Array.isArray(merged.routeIds) ? merged.routeIds : []),
-            merged.routeId,
-          ].map(Number).filter((id) => Number.isInteger(id) && id > 0);
-          const eligibilityCheck = tboHoldEligibilityResults.find((result) => {
-            const resultRouteIds = [
-              ...(Array.isArray(result.routeIds) ? result.routeIds : []),
-              result.routeId,
-            ].map(Number).filter((id) => Number.isInteger(id) && id > 0);
-            return routeIds.some((id) => resultRouteIds.includes(id));
-          });
-          return eligibilityCheck ? { ...merged, holdEligibilityCheck: eligibilityCheck } : merged;
         });
     const prebookResponse = asRecord(prebookDataRef.current);
     const continuousSupplierResponseEntries = Array.isArray(prebookResponse.hotels)
       ? prebookResponse.hotels.map(asRecord)
       : [];
+    const excludedIds = new Set(options.excludedHotelDetailsIds);
     const selectedHotels = applyContinuousVsrRefundability(
       [...selectedHotelEntries, ...continuousSupplierResponseEntries],
       selectedRouteOrder,
-    ).slice(0, selectedHotelEntries.length);
+    ).slice(0, selectedHotelEntries.length).filter((hotel) =>
+      !resolveSelectedHotelDetailsIds(hotel).some((id) => excludedIds.has(id)),
+    );
+    if (excludedIds.size && selectedHotels.length === 0) return false;
     const nonHoldableVsrHotels = selectedHotels
       .filter((hotel) => {
         const eligibility = getHotelHoldEligibility(hotel);
@@ -701,20 +564,20 @@ confirmRequiredAmount,
       return true;
     }
     try {
-      const response = asRecord(await ItineraryService.holdHotelGroup({
+      const response = await holdGroupWithPriceApproval({
         itineraryPlanId: itinerary.planId,
         groupType,
-        hotelDetailsIds: groupSelectionIds,
+        hotelDetailsIds: [...new Set(groupSelectionIds.concat(tboHoldBookings.flatMap((booking) => booking.hotelDetailsIds)))],
         ...(tboHoldBookings.length > 0 ? { tboHoldBookings } : {}),
         guest: {
           name: guestDetails.name,
           email: guestDetails.emailId,
           phone: guestDetails.contactNo,
         },
-      }));
-      const requests = Array.isArray(response.requests) ? response.requests as HotelHoldRequest[] : [];
+      }, options.reviewHoldPrices);
+      const requests = response.requests;
       await refreshHoldRequests();
-      const outcomes = Array.isArray(response.outcomes) ? response.outcomes as Array<Record<string, unknown>> : [];
+      const outcomes = response.outcomes;
       const successfulOutcomes = outcomes.filter((outcome) => outcome.success === true);
       const failedOutcomes = outcomes.filter((outcome) => outcome.success !== true);
       if (successfulOutcomes.length > 0) await persistGuestDetailsAfterHold();
@@ -727,7 +590,7 @@ confirmRequiredAmount,
         toast.warning(`Held ${successfulOutcomes.length} stay(s). ${failureSummary}`);
       } else if (failedOutcomes.length > 0) {
         toast.error(failureSummary || "No hotel stays could be held.");
-      } else {
+      } else if (!response.cancelledPriceReview || successfulOutcomes.length > 0) {
         toast.success(
           contactRequired > 0
             ? `Hotel hold requests created. ${contactRequired} hotel contact${contactRequired === 1 ? "" : "s"} required.`
@@ -774,6 +637,7 @@ confirmRequiredAmount,
   const holdHotel = async (
     hotelDetailsIds: readonly number[],
     hotelierContact?: { name: string; phone: string },
+    reviewHoldPrices?: ReviewHoldPrices,
   ): Promise<boolean> => {
     if (!itinerary?.planId) {
       throw new Error("Plan ID not found.");
@@ -825,10 +689,10 @@ confirmRequiredAmount,
       return true;
     }
     try {
-      const response = asRecord(await ItineraryService.holdHotelGroup({
+      const response = await holdGroupWithPriceApproval({
         itineraryPlanId: itinerary.planId,
         groupType,
-        hotelDetailsIds: selectionIds,
+        hotelDetailsIds: [...new Set(selectionIds.concat(tboHoldBookings.flatMap((booking) => booking.hotelDetailsIds)))],
         ...(hotelierContact ? { hotelierContact } : {}),
         ...(tboHoldBookings.length > 0 ? { tboHoldBookings } : {}),
         guest: {
@@ -836,10 +700,11 @@ confirmRequiredAmount,
           email: guestDetails.emailId,
           phone: guestDetails.contactNo,
         },
-      }));
-      const outcomes = Array.isArray(response.outcomes) ? response.outcomes as Array<Record<string, unknown>> : [];
-      const failedOutcome = outcomes.find((outcome) => outcome.success !== true);
+      }, reviewHoldPrices);
+      if (response.cancelledPriceReview) return false;
+      const failedOutcome = response.outcomes.find((outcome) => outcome.success !== true);
       if (failedOutcome) {
+        await refreshHoldRequests();
         throw new Error(String(failedOutcome.message || "The selected hotel stay could not be held."));
       }
       await persistGuestDetailsAfterHold();
