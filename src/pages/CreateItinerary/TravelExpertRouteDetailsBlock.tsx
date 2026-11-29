@@ -1030,7 +1030,7 @@ if (onRefreshRouteDistance) {
           )}
         </div>
         {enableToursOptimization && routeOptimizationMessage && (
-          <p role="status" className={`mt-2 text-sm font-medium ${routeOptimizationMessage.startsWith("⚠") ? "text-amber-700" : routeOptimizationMessage.startsWith("🎉") ? "text-green-700" : "text-violet-700"}`}>{routeOptimizationMessage}</p>
+          <p role="status" className="mt-2 text-sm font-medium text-violet-700">{routeOptimizationMessage}</p>
         )}
 
       </CardContent>

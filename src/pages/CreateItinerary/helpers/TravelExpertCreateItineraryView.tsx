@@ -1204,7 +1204,7 @@ const handleTeToursOptimizeRoute = async () => {
     const best: any = Array.isArray(response?.candidates) ? response.candidates[0] : null;
     const candidate: any[] = Array.isArray(best?.routes) ? best.routes : [];
     if (!response?.optimized || candidate.length !== before.length) {
-      setTeToursRouteMessage(String(response?.fallbackReason || "").includes("No candidate had usable distance and travel-time data") ? "⚠️ Distance and travel-time data unavailable. Your route remains unchanged." : String(response?.fallbackReason || "No better route is available; your current route is unchanged."));
+      setTeToursRouteMessage(String(response?.fallbackReason || "No better route is available; your current route is unchanged."));
       return;
     }
     const from = (row: any) => String(row?.location_name ?? "").trim();
@@ -1220,7 +1220,7 @@ const handleTeToursOptimizeRoute = async () => {
     const oldSignature = before.map((row: any) => [String(row.source).trim(), String(row.next).trim()].join(" -> ")).join(" | ");
     const newSignature = candidate.map((row: any) => [from(row), to(row)].join(" -> ")).join(" | ");
     if (oldSignature === newSignature) {
-      setTeToursRouteMessage("🎉 Hooray! Your route is already optimised for the best journey!");
+      setTeToursRouteMessage("Your current route is already the best available order.");
       return;
     }
     setRouteDetails((previous: any[]) => {
