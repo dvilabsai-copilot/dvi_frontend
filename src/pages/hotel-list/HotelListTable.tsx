@@ -2227,18 +2227,12 @@ const matchingRateOption = [...matchingRateOptions].sort(
                         </td>
                         {showRates && (
                           <td className={`${tableCellClass} whitespace-nowrap font-bold text-amber-900`}>
-                            <HotelRowPriceTooltip
-                              hotel={pricedRow || hotel}
-                              grandTotal={aggregateRowTotal}
-                              routeDate={routeDate}
-                              roomCount={Number(contextRoomCount || roomCount || 1)}
-                              extraBedCount={Number(contextExtraBedCount)}
-                              childWithBedCount={Number(contextChildWithBedCount)}
-                              childWithoutBedCount={Number(contextChildWithoutBedCount)}
-                              hotelMarginPercentage={contextHotelMarginPercentage}
-                            >
-                              {rowTotal > 0 ? formatCurrency(rowTotal) : '—'}
-                            </HotelRowPriceTooltip>
+                            {hotel.previousDayBilling.earlyCheckInPaymentStatus === 'RATE_VERIFIED'
+                              ? 'Included in stay total'
+                              : hotel.previousDayBilling.earlyCheckInPaymentStatus === 'RATE_PENDING'
+                                || !hotel.previousDayBilling.earlyCheckInExtraPaymentApplicable
+                                ? 'Availability pending'
+                                : rowTotal > 0 ? formatCurrency(rowTotal) : '—'}
                           </td>
                         )}
                         <td className={`${tableCellClass} text-amber-900`}>
