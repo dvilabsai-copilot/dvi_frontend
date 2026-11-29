@@ -3,6 +3,9 @@ import { ItineraryService, type ItineraryClipboardMode } from "@/services/itiner
 import { toast } from "sonner";
 import {
   addHotspotDetailsParagraphSpacing,
+  formatClipboardViaRoute,
+  syncClipboardViaRoutes,
+  buildHighlightsHotspotDetailsHtml as buildHighlightsFromDays,
 } from "../utils/highlightsHotspotHtml.utils";
 import { loadPreviousLegClipboardItems } from "../utils/previousLegClipboard.utils";
 import { getClipboardHotelListRows } from "../utils/clipboardHotelListSnapshot";
@@ -3250,10 +3253,17 @@ const distance =
           day?.intercityDistance,
       );
 
-    const routeText =
-      departure && arrival
-        ? `${departure} to ${arrival}`
-        : departure || arrival;
+  const routeText =
+  formatClipboardViaRoute(
+    day,
+    departure,
+    arrival,
+  ) ||
+  (
+    departure && arrival
+      ? `${departure} to ${arrival}`
+      : departure || arrival
+  );
 
     const timeText =
       startTime && endTime
@@ -5221,22 +5231,26 @@ const groupTypes =
       let html = "";
       let plainText = "";
 
-      if (includeCurrentLeg) {
-      const currentResponse =
-  await ItineraryService.getClipboardContent(
-    itinerary.quoteId,
-    clipboardType,
-    groupTypes,
+if (includeCurrentLeg) {
+  const currentResponse =
+    await ItineraryService.getClipboardContent(
+      itinerary.quoteId,
+      clipboardType,
+      groupTypes,
+    );
+
+  html = syncClipboardViaRoutes(
+    currentResponse?.html || "",
+    itinerary.days,
   );
 
-html = currentResponse?.html || "";
-plainText = currentResponse?.plainText || "";
+  plainText = currentResponse?.plainText || "";
 
-if (!html || !plainText) {
-  toast.error("Failed to prepare clipboard content");
-  return;
+  if (!html || !plainText) {
+    toast.error("Failed to prepare clipboard content");
+    return;
+  }
 }
-      }
 
       console.log("🔥 COPY STEP 3: API completed", {
         groupTypes,
@@ -6160,9 +6174,12 @@ const response =
     legGroupTypes,
   );
 
-         return {
+return {
   label: getClipboardLegLabel(index),
-  html: response?.html || "",
+  html: syncClipboardViaRoutes(
+    response?.html || "",
+    previousLeg.details.days,
+  ),
 };
         },
       ),
@@ -6379,13 +6396,13 @@ if (hasMultiLegClipboard) {
     }
   }
 
-  if (clipboardType === "highlights") {
-    mergedHtml =
-      replaceHighlightsHotspotDetailsHtml(
-        mergedHtml,
-        buildHighlightsHotspotDetailsHtml(),
-      );
-  }
+if (clipboardType === "highlights") {
+  mergedHtml =
+    replaceHighlightsHotspotDetailsHtml(
+      mergedHtml,
+      buildHighlightsFromDays(itinerary.days),
+    );
+}
 
   if (
     Number(
@@ -6850,6 +6867,18 @@ let completeClipboardHtml =
       )
     : formattedClipboardHtml;
 
+// Synchronize via routes after the final Highlights HTML
+// has been assembled, without changing prices or KM.
+if (
+  clipboardType === "highlights" &&
+  selectedLegsForSummary.length === 1
+) {
+  completeClipboardHtml = syncClipboardViaRoutes(
+    completeClipboardHtml,
+    selectedLegsForSummary[0].details.days,
+  );
+}
+
     // Remove only the travelling time ranges.
     // Preserve the existing HTML tables, borders and KM values.
     completeClipboardHtml = completeClipboardHtml.replace(
@@ -6938,6 +6967,79 @@ if (!completeClipboardHtml.trim()) {
   );
 
   return;
+}
+
+// Synchronize the final clipboard with the displayed itinerary.
+// Applies to Highlights, Para and Recommended.
+if (selectedLegsForSummary.length === 1) {
+  completeClipboardHtml = syncClipboardViaRoutes(
+    completeClipboardHtml,
+    selectedLegsForSummary[0].details.days,
+  );
+}
+
+if (
+  clipboardType === "highlights" &&
+  selectedLegsForSummary.length === 1 &&
+  includeCurrentLeg &&
+  isHotelVehicleClipboard
+) {
+  // Refresh the authoritative day data before copying Highlights.
+  const freshDetails = await ItineraryService.getDetails(
+    itinerary.quoteId,
+    groupTypes[0] ?? 1,
+  );
+
+  if (!Array.isArray(freshDetails?.days) || !freshDetails.days.length) {
+    throw new Error("Highlights: itinerary route details are unavailable");
+  }
+
+  const routeDays = freshDetails.days;
+  completeClipboardHtml = syncClipboardViaRoutes(
+    completeClipboardHtml,
+    routeDays,
+  );
+
+  const doc = new DOMParser().parseFromString(
+    completeClipboardHtml,
+    "text/html",
+  );
+  const headings = Array.from(doc.body.querySelectorAll("td, th"))
+    .filter((cell) => !cell.querySelector("table"));
+
+  // Fail visibly if any saved via route is missing from its day heading.
+  const missingViaDays = routeDays.filter((day) => {
+    const route = formatClipboardViaRoute(day);
+    if (!route) return false;
+
+    return !headings.some((cell) => {
+      const text = (cell.textContent || "").replace(/\s+/g, " ").trim();
+      const match = /^Day\s*[-:]?\s*(\d+)\b/i.exec(text);
+      return Number(match?.[1]) === Number(day.dayNumber) &&
+        text.includes(route.replace(/\s+/g, " "));
+    });
+  });
+
+  if (missingViaDays.length) {
+    console.error("SCRUM-460 Highlights missing via routes", missingViaDays);
+    toast.error("Unable to copy Highlights: saved via route is missing.");
+    return;
+  }
+
+  console.log("SCRUM-460 Highlights verified", {
+    days: routeDays.map((day) => ({
+      dayNumber: day.dayNumber,
+      viaRoutes: day.viaRoutes,
+    })),
+  });
+} else if (
+  clipboardType === "highlights" &&
+  selectedLegsForSummary.length === 1
+) {
+  completeClipboardHtml = syncClipboardViaRoutes(
+    completeClipboardHtml,
+    selectedLegsForSummary[0].details.days,
+  );
 }
 
 const clipboardPlainText =
