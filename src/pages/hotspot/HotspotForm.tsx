@@ -2,7 +2,9 @@
 // FILE: src/pages/hotspots/HotspotForm.tsx
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { isTravelExpertUIAccount } from "@/services/accessControl";
+import type { HotspotAnchor } from "@/pages/itinerary-details/itinerary-details.types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -54,8 +56,24 @@ import { HotspotFormView } from "./HotspotFormView";
 import { TimePickerField } from "./HotspotTimePickerField";
 export default function HotspotForm() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const isEdit = !!id;
+  type FitHereReturnContext = {
+    returnTo: string;
+    planId: number | null;
+    routeId: number | null;
+    locationId: number | null;
+    locationName: string;
+    searchQuery: string;
+    anchor?: HotspotAnchor | null;
+  };
+  const candidate = (location.state as { dviFitHereReturn?: FitHereReturnContext } | null)?.dviFitHereReturn;
+  const fitHereReturn = !isEdit && isTravelExpertUIAccount() &&
+    candidate && typeof candidate.returnTo === "string" &&
+    /^\/itinerary-details\/[^/?#]+(?:\?.*)?$/.test(candidate.returnTo) &&
+    Number(candidate.planId) > 0 && Number(candidate.routeId) > 0
+      ? candidate : null;
 
   const [form, setForm] = useState<Partial<HotspotFormData>>({
     name: "",
@@ -85,6 +103,12 @@ export default function HotspotForm() {
     ),
   });
 
+  useEffect(() => {
+    if (!fitHereReturn) return;
+    const searched = String(fitHereReturn.searchQuery ?? "").trim();
+    if (searched) setForm((previous) => ({ ...previous, name: searched }));
+  }, [location.key, isEdit]);
+
   const [options, setOptions] = useState<{
     types: string[];
     locations: string[];
@@ -92,6 +116,10 @@ export default function HotspotForm() {
   }>({ types: [], locations: [], vehicleTypes: [] });
 
   const [loading, setLoading] = useState(false);
+  // Persist after a successful master save: a subsequent upload failure must not
+  // create a duplicate hotspot when the user clicks Save again.
+  const savedHotspotIdRef = useRef<number | null>(null);
+  const uploadedGalleryFilesRef = useRef<Set<File>>(new Set());
   const [timingSaving, setTimingSaving] = useState(false);
   const timingSaveLock = useRef(false);
   const [hotspotTypeInput, setHotspotTypeInput] = useState("");
@@ -326,24 +354,54 @@ useEffect(() => {
     try {
       setLoading(true);
 
-      const saved = await hotspotService.saveHotspot(form as any);
+      let hotspotIdForUpload = savedHotspotIdRef.current;
+      if (hotspotIdForUpload === null) {
+        const saved = await hotspotService.saveHotspot(form as any);
+        const newId = Number(form.id ?? saved?.id);
+        if (!Number.isSafeInteger(newId) || newId <= 0) {
+          throw new Error("Hotspot save did not return a valid ID; check the hotspot list before retrying.");
+        }
+        savedHotspotIdRef.current = newId;
+        hotspotIdForUpload = newId;
+      }
 
-      const hotspotIdForUpload = Number(form.id ?? saved.id);
-      if (pendingGalleryFiles.length > 0 && hotspotIdForUpload > 0) {
-        await Promise.all(
-          pendingGalleryFiles.map((f) => hotspotService.uploadGallery(hotspotIdForUpload, f))
-        );
+      // Upload one by one and remember successes, so a retry cannot duplicate
+      // either the hotspot master row or already uploaded gallery files.
+      for (const file of pendingGalleryFiles) {
+        if (uploadedGalleryFilesRef.current.has(file)) continue;
+        try {
+          await hotspotService.uploadGallery(hotspotIdForUpload, file);
+          uploadedGalleryFilesRef.current.add(file);
+        } catch (error) {
+          toast.error("Hotspot saved, but an image upload failed. Click Save again to retry only remaining images; no new hotspot will be created.");
+          console.warn("Hotspot gallery upload failed after master save", error);
+          return;
+        }
       }
 
       toast.success("Hotspot saved successfully");
-      navigate("/hotspots", {
-        state: {
-          prefillSearch: String(form.name || "").trim(),
-          createdId: hotspotIdForUpload,
-        },
-      });
-    } catch {
-      toast.error("Failed to save hotspot");
+      if (fitHereReturn) {
+        navigate(fitHereReturn.returnTo, {
+          state: {
+            dviFitHereRestore: {
+              ...fitHereReturn,
+              hotspotName: String(form.name || "").trim(),
+              createdId: hotspotIdForUpload,
+            },
+          },
+        });
+      } else {
+        navigate("/hotspots", {
+          state: {
+            prefillSearch: String(form.name || "").trim(),
+            createdId: hotspotIdForUpload,
+          },
+        });
+      }
+    } catch (error) {
+      toast.error(isTravelExpertUIAccount() && error instanceof Error
+        ? error.message
+        : "Failed to save hotspot");
     } finally {
       setLoading(false);
     }
@@ -521,8 +579,20 @@ function handleDeleteSpecialDate(id: number) {
 
 
   const hotspotFormViewContext = {
+    navigate: fitHereReturn
+      ? ((to: string, options?: { replace?: boolean; state?: unknown }) => {
+          if (to === "/hotspots") {
+            navigate(fitHereReturn.returnTo, {
+              replace: true,
+              state: { dviFitHereRestore: fitHereReturn },
+            });
+            return;
+          }
+          navigate(to, options);
+        })
+      : navigate,
     timingSaving, saveOpeningHoursOnly,
-    navigate, isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput,
+    isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput,
     locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput,
     setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef,
     onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered,

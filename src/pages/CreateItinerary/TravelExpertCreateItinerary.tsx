@@ -2459,6 +2459,21 @@ arrivalLocation,
     isSaving,
   ]);
 
+  // Travel Expert: refresh the *real* itinerary source options after adding a location.
+  // The new name must be returned by the backend before we can select it.
+  const refreshLocationsAfterTravelExpertAdd = async (name: string): Promise<string> => {
+    const nextLocations = await fetchStoredSourceLocations();
+    const found = nextLocations.find(
+      (item) => String(item.name ?? "").trim().toLowerCase() === name.trim().toLowerCase()
+    );
+    if (!found) {
+      throw new Error("Location save completed, but it is not yet available in the itinerary location list. Check the Locations page and refresh.");
+    }
+    setLocations(nextLocations);
+    return found.name;
+  };
+
+
   // ----------------- UI -----------------
 
   if (loading) {
@@ -2491,6 +2506,7 @@ setPendingNewAgent,
 isAgentLogin,
 loggedInAgentId,
 locations,
+onLocationCreated: refreshLocationsAfterTravelExpertAdd,
 arrivalLocation,
 setArrivalLocation: handleArrivalLocationChange,
          departureLocation, setDepartureLocation: handleDepartureLocationChange,
