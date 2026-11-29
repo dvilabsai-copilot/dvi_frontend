@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { getToken } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
 import { AgentOption, fetchAgents } from "@/services/accountsManagerApi";
 import {
@@ -293,7 +293,46 @@ const continueFromPlanId =
   const loggedInUser = getLoggedInUserContext();
   const isVehicleAgentLogin = isVehicleAgentUser(loggedInUser as any);
   const isAgentLogin = loggedInUser.role === USER_ROLES.AGENT || isVehicleAgentLogin;
-  const loggedInAgentId = loggedInUser.agentId;
+  // DVI_AGENT_PROFILE_ID_FALLBACK
+  // Resolve the authenticated Agent record when the token omits agentId.
+  const tokenAgentId = loggedInUser.agentId;
+  const [profileAgentId, setProfileAgentId] = useState<number | null>(null);
+
+  const loggedInAgentId =
+    loggedInUser.role === USER_ROLES.AGENT
+      ? (tokenAgentId ?? profileAgentId)
+      : tokenAgentId;
+
+  useEffect(() => {
+    if (loggedInUser.role !== USER_ROLES.AGENT || tokenAgentId) return;
+
+    let active = true;
+
+    void api("/agents/profile", {
+      method: "GET",
+      cache: "no-store",
+    })
+      .then((profile: { agent_ID?: number | string } | null) => {
+        if (!active) return;
+
+        const id = Number(profile?.agent_ID ?? 0);
+
+        if (Number.isSafeInteger(id) && id > 0) {
+          setProfileAgentId(id);
+        } else {
+          console.error("Agent profile returned no valid agent_ID.");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          console.error("Unable to resolve Agent ID:", error);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [loggedInUser.role, tokenAgentId]);
 
   // agents / dropdown data
   const [agents, setAgents] = useState<AgentOption[]>([]);
@@ -622,6 +661,42 @@ const saveProgressTimerRef = useRef<number | null>(null);
   };
 
     const [validationErrors, setValidationErrors] = useState<ValidationErrors>({});
+  // DVI_LIVE_REQUIRED_FIELDS_20261129: clear previous missing-only save errors
+  // as soon as the controlled values become valid. Preserve semantic errors.
+  useEffect(() => {
+    const hasVehicleType = vehicles.every((row) => Boolean(String(row.type || "").trim()));
+    const validMissingInputs: Record<string, boolean> = {
+      agentId: isAgentLogin ? Boolean(loggedInAgentId) : Boolean(pendingNewAgent || agentId),
+      arrivalLocation: Boolean(String(arrivalLocation || "").trim()),
+      departureLocation: Boolean(String(departureLocation || "").trim()),
+      tripStartDate: Boolean(String(tripStartDate || "").trim()),
+      tripEndDate: Boolean(String(tripEndDate || "").trim()),
+      itineraryTypeSelect: Boolean(String(itineraryTypeSelect || "").trim()),
+      arrivalType: Boolean(String(arrivalType || "").trim()),
+      budget: Number.isFinite(Number(budget)) && Number(budget) > 0,
+      entryTicketRequired: Boolean(String(entryTicketRequired || "").trim()),
+      guideRequired: Boolean(String(guideRequired || "").trim()),
+      nationality: Boolean(String(nationality || "").trim()),
+      foodPreference: Boolean(String(foodPreference || "").trim()),
+      hotelCategory: selectedHotelCategoryIds.length > 0,
+      firstRouteSource: Boolean(String(routeDetails[0]?.source || "").trim()),
+      firstRouteNext: Boolean(String(routeDetails[0]?.next || "").trim()),
+      vehicleType: hasVehicleType && !vehiclePaxValidationError,
+    };
+    setValidationErrors((previous) => {
+      let updated: ValidationErrors | null = null;
+      for (const [field, valid] of Object.entries(validMissingInputs)) {
+        if (!valid || !/^(Please (select|fill|enter)|Unable to identify the signed-in agent)/.test(previous[field] || "")) continue;
+        if (!updated) updated = { ...previous };
+        delete updated[field];
+      }
+      return updated || previous;
+    });
+  }, [isAgentLogin, loggedInAgentId, pendingNewAgent, agentId, arrivalLocation, departureLocation,
+      tripStartDate, tripEndDate, itineraryTypeSelect, arrivalType, budget,
+      entryTicketRequired, guideRequired, nationality, foodPreference,
+      selectedHotelCategoryIds, routeDetails, vehicles, vehiclePaxValidationError]);
+
 
 const [suggestedDefaultRoutes, setSuggestedDefaultRoutes] = useState<RouteData[]>([]);
 const [activeDefaultRouteIndex, setActiveDefaultRouteIndex] = useState(0);

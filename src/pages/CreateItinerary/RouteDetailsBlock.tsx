@@ -1,5 +1,6 @@
 // FILE: src/pages/CreateItinerary/RouteDetailsBlock.tsx
 
+import "./helpers/dviLiveRequiredWarnings.css";
 import { useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,6 +67,7 @@ type RouteDetailsBlockProps = {
 
   // optional validation from parent
   validationErrors?: ValidationErrors;
+  liveWarningsEnabled?: boolean; // DVI_REQUIRED_V4_PARTNER_MEAL_ROUTE_SPACING_20261129
 
   // Departure location to lock last row's Next Destination
   departureLocation?: string;
@@ -120,6 +122,7 @@ export const RouteDetailsBlock = ({
   onDeleteRouteDay,
   addDay,
   validationErrors,
+  liveWarningsEnabled = true,
   departureLocation,
   headerExtra,
   hideIntercityKm = false,
@@ -528,11 +531,11 @@ const handleDeleteRouteDay = (deleteIdx: number) => {
   const firstRouteNextError = validationErrors?.firstRouteNext;
 
   return (
-    <Card className="border border-[#efdef8] rounded-lg bg-white shadow-none overflow-visible">
+    <Card data-dvi-live-route-incomplete={liveWarningsEnabled && (!routeDetails.length || routeDetails.some((row) => !String(row.source || "").trim() || !String(row.next || "").trim() || !String(row.date || "").trim())) ? "true" : undefined} className="border border-[#efdef8] rounded-lg bg-white shadow-none overflow-visible">
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center gap-3">
           <CardTitle className="text-base font-semibold text-[#4a4260]">
-            Route Details
+            <span data-dvi-route-heading>Route Details</span>
           </CardTitle>
           {headerExtra}
         </div>
@@ -656,6 +659,9 @@ const canDeleteThisRouteDay =
               return (
 <TableRow
   key={idx}
+  data-dvi-route-date-missing={liveWarningsEnabled && !String(row.date || "").trim() ? "true" : undefined}
+  data-dvi-route-source-missing={liveWarningsEnabled && !String(row.source || "").trim() ? "true" : undefined}
+  data-dvi-route-next-missing={liveWarningsEnabled && !String(row.next || "").trim() ? "true" : undefined}
   className="overflow-visible"
   style={{
     position: "relative",
