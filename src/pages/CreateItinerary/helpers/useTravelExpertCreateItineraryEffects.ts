@@ -868,27 +868,11 @@ useEffect(() => {
   let isMounted = true;
   const requestId = ++vehicleTypeRequestRef.current;
 
-  const selectedTypeLabel =
-    itineraryTypes
-      .find((t) => String(t.id) === String(itineraryTypeSelect))
-      ?.label?.trim()
-      .toLowerCase() || "";
-
-  const isCustomizeItineraryType = selectedTypeLabel === "customize";
-
   const exactPayload = buildVehicleRouteLocationPayload({
     rows: routeDetails,
     arrivalLocation,
     departureLocation,
   });
-
-  const vehicleTravellerPayload = {
-    adult_count: Number(travellerCounts.totalAdults || 0),
-    child_count: Number(travellerCounts.totalChildren || 0),
-    infant_count: Number(travellerCounts.totalInfants || 0),
-    total_pax: totalTravellingPax,
-    travelling_pax: totalTravellingPax,
-  };
 
   const authenticatedRole = getAuthenticatedRoleId();
   const authenticatedUser = getAuthenticatedUser();
@@ -913,9 +897,8 @@ useEffect(() => {
         Number(authenticatedUser?.permissionRoleId ?? 0) === 3 &&
         Number(authenticatedUser?.staffId ?? authenticatedUser?.staff_id ?? 0) > 0));
 
-  const routeIncomplete =
-    exactPayload.sourceLocation.length === 0 ||
-    exactPayload.nextVisitingLocation.length === 0;
+  const routeIncomplete = exactPayload.routes.length === 0 ||
+    exactPayload.routes.length !== routeDetails.length;
 
   if (routeIncomplete) {
     if (isTravelExpertCabs || isTravelExpertTours) {
@@ -954,8 +937,8 @@ useEffect(() => {
         itineraryPlanId: itineraryPlanId ?? null,
         sourceLocation: exactPayload.sourceLocation,
         nextVisitingLocation: exactPayload.nextVisitingLocation,
-        ...vehicleTravellerPayload,
-      } as any);
+        routes: exactPayload.routes,
+      });
 
       let hasVehicleTypes =
         Array.isArray(result?.vehicleTypes) && result.vehicleTypes.length > 0;
@@ -985,8 +968,8 @@ useEffect(() => {
           itineraryPlanId: itineraryPlanId ?? null,
           sourceLocation: fallbackPayload.sourceLocation,
           nextVisitingLocation: fallbackPayload.nextVisitingLocation,
-          ...vehicleTravellerPayload,
-        } as any);
+          routes: exactPayload.routes,
+        });
 
         hasVehicleTypes =
           Array.isArray(result?.vehicleTypes) && result.vehicleTypes.length > 0;
@@ -994,18 +977,6 @@ useEffect(() => {
         apiEligibleVehicleTypeIds = hasVehicleTypes
           ? getVehicleTypeIdsFromOptions(result?.vehicleTypes)
           : [];
-      }
-
-      // ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ Customize-only fallback:
-      // If eligible vehicle API returns empty, load normal vehicle type list.
-      // This keeps Suggested Routes untouched.
-      if (!hasVehicleTypes && isCustomizeItineraryType) {
-        const allVehicleTypes = await fetchVehicleTypes();
-
-        result = {
-          vehicleTypes: allVehicleTypes,
-          selectedVehicleIds: [],
-        };
       }
 
       if (!isMounted || vehicleTypeRequestRef.current !== requestId) return;
