@@ -20,7 +20,30 @@ type SupplierVoucher = {
   stays?: Array<{ checkIn?: string; checkOut?: string; roomCount: number }>;
   rooms?: Array<{ category: string; quantity: number; rate: number }>;
   cancellationPolicies?: Array<{ beforeDate: string; percentage: number }>;
+  hotelVoucher?: {
+    siteTitle: string;
+    logoUrl?: string;
+    greeting: string;
+    welcome: string;
+    introduction: string;
+    guestName: string;
+    hotelAddress?: string;
+    travelExpert: { name?: string; phone?: string; email?: string };
+  };
 };
+
+function VoucherDetails({ rows }: { rows: Array<[string, string | undefined]> }) {
+  return (
+    <dl className="border-x border-t border-[#e6dfee] text-sm">
+      {rows.filter(([, value]) => value).map(([label, value]) => (
+        <div key={label} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] border-b border-[#e6dfee]">
+          <dt className="border-r border-[#e6dfee] px-2 py-2 font-medium sm:px-3">{label}</dt>
+          <dd className="whitespace-pre-line break-words px-2 py-2 sm:px-3">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 const date = (value?: string) => value
   ? new Date(value + "T00:00:00Z").toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "UTC" })
@@ -36,6 +59,12 @@ export default function SupplierVoucherPage() {
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
+  const hotelVoucher = voucher?.kind === "hotel" ? voucher.hotelVoucher : undefined;
+  const statusLabel = confirmed ? "Confirmed" : voucher?.kind === "hotel"
+    ? offlineBookingStatusLabels[voucher.status as OfflineBookingStatus] ?? voucher.status
+    : voucher?.status;
+  const expert = hotelVoucher?.travelExpert;
+  const expertContact = [expert?.name, expert?.phone].filter(Boolean).join(" - ");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -88,30 +117,68 @@ export default function SupplierVoucherPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f4f7fb] px-4 py-8 text-[#1e1b4b] sm:px-8">
-      <div className="mx-auto max-w-2xl">
-        <header className="border-b border-slate-200 pb-5">
-          <p className="text-sm font-bold text-[#5f129e]">DVi Travel</p>
-          <h1 className="mt-2 text-2xl font-bold">
-            {voucher?.kind === "hotel" ? "Hotel voucher" : voucher?.kind === "vehicle" ? "Vehicle voucher" : "Supplier voucher"}
-          </h1>
-        </header>
+    <main className={hotelVoucher
+      ? "min-h-screen bg-[#f8f2fd] px-4 py-4 text-[#1e1632] sm:px-8"
+      : "min-h-screen bg-[#f4f7fb] px-4 py-8 text-[#1e1b4b] sm:px-8"}>
+      <div className={hotelVoucher ? "mx-auto max-w-[840px] border border-[#e6dfee] bg-white p-4 sm:p-6" : "mx-auto max-w-2xl"}>
+        {hotelVoucher ? (
+          <header className="text-sm leading-relaxed text-[#001255]">
+            {hotelVoucher.logoUrl ? (
+              <img src={hotelVoucher.logoUrl} alt={`${hotelVoucher.siteTitle} logo`} width={64} className="h-auto max-w-full" />
+            ) : (
+              <p className="font-bold text-[#5f129e]">{hotelVoucher.siteTitle}</p>
+            )}
+            <h1 className="mb-4 mt-3 text-2xl font-bold text-[#d61818]">Hotel Voucher - {statusLabel}</h1>
+            <p className="mb-2">{hotelVoucher.greeting}</p>
+            <p className="mb-2">{hotelVoucher.welcome}</p>
+            <p>{hotelVoucher.introduction}</p>
+          </header>
+        ) : (
+          <header className="border-b border-slate-200 pb-5">
+            <p className="text-sm font-bold text-[#5f129e]">DVi Travel</p>
+            <h1 className="mt-2 text-2xl font-bold">
+              {voucher?.kind === "hotel" ? "Hotel voucher" : voucher?.kind === "vehicle" ? "Vehicle voucher" : "Supplier voucher"}
+            </h1>
+          </header>
+        )}
         {loading && <p className="py-6 text-sm text-slate-600" role="status">Loading voucher…</p>}
         {error && <p className="mt-5 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{error}</p>}
         {voucher && (
-          <article className="mt-5 rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
-            <h2 className="text-xl font-semibold">{voucher.supplierName}</h2>
-            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-              <div><dt className="text-slate-600">Booking reference</dt><dd className="font-medium">{voucher.reference}</dd></div>
-              <div><dt className="text-slate-600">Status</dt><dd className="font-medium capitalize">{
-                confirmed ? "Confirmed" : voucher.kind === "hotel"
-                  ? offlineBookingStatusLabels[voucher.status as OfflineBookingStatus] ?? voucher.status
-                  : voucher.status
-              }</dd></div>
-              {voucher.vehicleType && <div><dt className="text-slate-600">Vehicle type</dt><dd>{voucher.vehicleType}</dd></div>}
-              {(voucher.startDate || voucher.endDate) && <div><dt className="text-slate-600">Travel dates</dt><dd>{date(voucher.startDate)} to {date(voucher.endDate)}</dd></div>}
-              {voucher.reservationNo && <div><dt className="text-slate-600">Reservation number</dt><dd>{voucher.reservationNo}</dd></div>}
-            </dl>
+          <article className={hotelVoucher ? "mt-4" : "mt-5 rounded-lg border border-slate-200 bg-white p-5 sm:p-6"}>
+            {hotelVoucher ? (
+              <>
+                <h2 className="border-x border-t border-[#e6dfee] bg-[#f3e9fc] px-2 py-2 text-sm font-semibold sm:px-3">
+                  Booking details
+                </h2>
+                <VoucherDetails rows={[
+                  ["Booking reference", voucher.reference],
+                  ["Guest Name", hotelVoucher.guestName],
+                  ["Hotel", voucher.supplierName],
+                  ["Hotel Address", hotelVoucher.hotelAddress],
+                  ["Status", statusLabel],
+                ]} />
+                {(expertContact || expert?.email) && (
+                  <section className="mt-5">
+                    <h2 className="mb-2 font-semibold text-[#5f129e]">Travel Expert</h2>
+                    <VoucherDetails rows={[
+                      ["Travel Expert contact", expertContact],
+                      ["Travel Expert Email", expert?.email],
+                    ]} />
+                  </section>
+                )}
+              </>
+            ) : (
+              <>
+                <h2 className="text-xl font-semibold">{voucher.supplierName}</h2>
+                <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                  <div><dt className="text-slate-600">Booking reference</dt><dd className="font-medium">{voucher.reference}</dd></div>
+                  <div><dt className="text-slate-600">Status</dt><dd className="font-medium capitalize">{statusLabel}</dd></div>
+                  {voucher.vehicleType && <div><dt className="text-slate-600">Vehicle type</dt><dd>{voucher.vehicleType}</dd></div>}
+                  {(voucher.startDate || voucher.endDate) && <div><dt className="text-slate-600">Travel dates</dt><dd>{date(voucher.startDate)} to {date(voucher.endDate)}</dd></div>}
+                  {voucher.reservationNo && <div><dt className="text-slate-600">Reservation number</dt><dd>{voucher.reservationNo}</dd></div>}
+                </dl>
+              </>
+            )}
             {Boolean(voucher.stays?.length) && (
               <section className="mt-5 border-t border-slate-200 pt-4">
                 <h3 className="font-semibold">Stay details</h3>
