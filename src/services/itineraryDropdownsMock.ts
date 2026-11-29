@@ -7,6 +7,9 @@ export type SimpleOption = {
   label: string;
   capacity?: number;
   calculatedCost?: number | null;
+  draftQuoteCost?: number | null;
+  draftQuoteStatus?: "quoted" | "incomplete";
+  draftQuoteScope?: "reference-transfer" | "route-only";
 };
 
 // Location option for arrival/departure & route details
@@ -82,6 +85,11 @@ return {
     : {}),
   ...(Number.isFinite(rawCalculatedCost) && rawCalculatedCost > 0
     ? { calculatedCost: rawCalculatedCost }
+    : {}),
+  ...(item.draftQuoteStatus === "quoted" || item.draftQuoteStatus === "incomplete"
+    ? { draftQuoteStatus: item.draftQuoteStatus as "quoted" | "incomplete",
+        ...(item.draftQuoteScope === "reference-transfer" || item.draftQuoteScope === "route-only" ? { draftQuoteScope: item.draftQuoteScope as "reference-transfer" | "route-only" } : {}),
+        draftQuoteCost: typeof item.draftQuoteCost === "number" && Number.isFinite(item.draftQuoteCost) && item.draftQuoteCost > 0 ? item.draftQuoteCost : null }
     : {}),
 };
     })
@@ -265,10 +273,20 @@ export type VehicleEligibilityRoute = {
   via: string[];
 };
 
+export type DraftVehicleQuote = {
+  scope?: "reference-transfer" | "route-only";
+  routes: Array<{ date: string; source: string; destination: string; via: string[] }>;
+  startTime: string;
+  endTime: string;
+  departureType: number;
+};
+
 export async function fetchEligibleVehicleTypes(args: {
   sourceLocation: string[];
   nextVisitingLocation: string[];
   routes?: VehicleEligibilityRoute[];
+  draftQuote?: DraftVehicleQuote;
+  propagateError?: boolean;
   itineraryPlanId?: number | null;
 }): Promise<{ vehicleTypes: SimpleOption[]; selectedVehicleIds: string[] }> {
   const sourceLocation = Array.isArray(args.sourceLocation)
@@ -287,6 +305,7 @@ export async function fetchEligibleVehicleTypes(args: {
     sourceLocation,
     nextVisitingLocation,
     routes: args.routes,
+    ...(args.draftQuote ? { draftQuote: args.draftQuote } : {}),
   };
 
   try {
@@ -309,6 +328,7 @@ export async function fetchEligibleVehicleTypes(args: {
     return { vehicleTypes, selectedVehicleIds };
   } catch (error) {
     console.error("Error fetching eligible vehicle types:", error);
+    if (args.propagateError) throw error;
     return { vehicleTypes: [], selectedVehicleIds: [] };
   }
 }

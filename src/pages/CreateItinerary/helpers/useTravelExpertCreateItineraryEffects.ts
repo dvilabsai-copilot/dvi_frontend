@@ -24,10 +24,11 @@ import {
   buildRoomsFromPlanSummary,
   buildRoomsFromTravellers,
   buildVehicleRouteLocationPayload,
+  buildDraftVehicleQuote,
+  buildReferenceVehicleQuote,
 getVehicleTypeIdsFromOptions,
 getRecommendedVehicleTypeIdForPax,
-getVehicleOptionCalculatedCost,
-getVehiclePaxValidationError,
+
 resolveFirstNonEmptyNumberList,
 resolveFirstNonEmptyStringList,
   resolveMealPlanCodeFromPlan,
@@ -867,6 +868,8 @@ useEffect(() => {
  useEffect(() => {
   let isMounted = true;
   const requestId = ++vehicleTypeRequestRef.current;
+  setVehicleTypes((previous: any[]) => previous.some((v) => v.draftQuoteStatus !== undefined)
+    ? previous.map(({ draftQuoteStatus, draftQuoteCost, draftQuoteScope, ...v }) => v) : previous);
 
   const exactPayload = buildVehicleRouteLocationPayload({
     rows: routeDetails,
@@ -897,8 +900,20 @@ useEffect(() => {
         Number(authenticatedUser?.permissionRoleId ?? 0) === 3 &&
         Number(authenticatedUser?.staffId ?? authenticatedUser?.staff_id ?? 0) > 0));
 
+  const vehicleBlockOwnsSelection = isTravelExpertCabs || isTravelExpertTours;
+  const protectedSelection = Boolean(itineraryPlanId || continueFromPlanId || context.protectVehicleSelection);
+  const draftQuote = vehicleBlockOwnsSelection && !protectedSelection && !context.embeddedDraft && !requiresTransportEarlyArrivalPreference && !skipReusableRouteTemplate
+    ? buildDraftVehicleQuote({ rows: routeDetails, tripStartDate, tripEndDate,
+        arrivalLocation, departureLocation, startTime: context.startTime,
+        endTime: context.endTime, departureType })
+    : undefined;
   const routeIncomplete = exactPayload.routes.length === 0 ||
     exactPayload.routes.length !== routeDetails.length;
+
+  const referenceQuote = routeIncomplete && vehicleBlockOwnsSelection && !protectedSelection &&
+    !context.embeddedDraft && !requiresTransportEarlyArrivalPreference && !skipReusableRouteTemplate
+    ? buildReferenceVehicleQuote({ tripStartDate, arrivalLocation, departureLocation,
+        startTime: context.startTime, departureType }) : undefined;
 
   if (routeIncomplete) {
     if (isTravelExpertCabs || isTravelExpertTours) {
@@ -912,6 +927,28 @@ useEffect(() => {
           setVehicleTypes(Array.isArray(options) ? options : []);
           setSelectedVehicleIds([]);
           setEligibleVehicleTypeIds([]);
+          if (referenceQuote) {
+            const route = referenceQuote.routes[0];
+            try {
+              const result = await fetchEligibleVehicleTypes({
+                sourceLocation: [route.source], nextVisitingLocation: [route.destination],
+                routes: referenceQuote.routes, draftQuote: referenceQuote, propagateError: true,
+              });
+              if (!isMounted || vehicleTypeRequestRef.current !== requestId) return;
+              const byId = new Map((result.vehicleTypes || []).filter(v => v.draftQuoteScope === "reference-transfer")
+                .map(v => [String(v.id), v] as const));
+              // Reference quotes are NOT full-route eligibility. Keep the entire catalogue
+              // and do not change eligibleVehicleTypeIds based on this partial estimate.
+              setVehicleTypes((Array.isArray(options) ? options : []).map(v => {
+                const quote = byId.get(String(v.id));
+                return quote ? { ...v, draftQuoteCost: quote.draftQuoteCost,
+                  draftQuoteStatus: quote.draftQuoteStatus, draftQuoteScope: quote.draftQuoteScope } : v;
+              }));
+            } catch (error) {
+              if (isMounted && vehicleTypeRequestRef.current === requestId)
+                console.warn("Vehicle reference transfer quotation unavailable", error);
+            }
+          }
         } catch (error) {
           console.error("Failed to load Cabs vehicle types", error);
           if (!isMounted || vehicleTypeRequestRef.current !== requestId) return;
@@ -938,6 +975,8 @@ useEffect(() => {
         sourceLocation: exactPayload.sourceLocation,
         nextVisitingLocation: exactPayload.nextVisitingLocation,
         routes: exactPayload.routes,
+        draftQuote,
+        propagateError: true,
       });
 
       let hasVehicleTypes =
@@ -969,6 +1008,8 @@ useEffect(() => {
           sourceLocation: fallbackPayload.sourceLocation,
           nextVisitingLocation: fallbackPayload.nextVisitingLocation,
           routes: exactPayload.routes,
+        draftQuote,
+        propagateError: true,
         });
 
         hasVehicleTypes =
@@ -994,79 +1035,12 @@ setSelectedVehicleIds(
     : []
 );
 
-const recommendedVehicleTypeId = getRecommendedVehicleTypeIdForPax({
-  vehicleTypes: nextVehicleTypes,
-  totalTravellingPax,
-});
-
-if (recommendedVehicleTypeId) {
-  setVehicles((prev: VehicleRow[]) => {
-    if (!Array.isArray(prev) || prev.length === 0) {
-      return prev;
-    }
-
-    // Do not disturb a manually configured multi-vehicle combination.
-    if (prev.length > 1) {
-      return prev;
-    }
-
-    const currentSelectionError = getVehiclePaxValidationError({
-      vehicles: prev,
-      vehicleTypes: nextVehicleTypes,
-      eligibleVehicleTypeIds: apiEligibleVehicleTypeIds,
-      totalTravellingPax,
-    });
-
-const currentVehicle = prev[0];
-const hasCurrentVehicle = Boolean(currentVehicle?.type);
-
-const currentVehicleOption = nextVehicleTypes.find(
-  (option) =>
-    String(option.id) === String(currentVehicle?.type || "")
-);
-
-const recommendedVehicleOption = nextVehicleTypes.find(
-  (option) =>
-    String(option.id) === String(recommendedVehicleTypeId)
-);
-
-const currentCalculatedCost =
-  getVehicleOptionCalculatedCost(currentVehicleOption);
-
-const recommendedCalculatedCost =
-  getVehicleOptionCalculatedCost(recommendedVehicleOption);
-
-const hasComparableCheaperRecommendation =
-  currentCalculatedCost !== null &&
-  recommendedCalculatedCost !== null &&
-  recommendedCalculatedCost < currentCalculatedCost;
-
-// Keep valid current vehicle unless another pax-suitable
-// vehicle has a lower comparable calculated cost.
-if (
-  hasCurrentVehicle &&
-  !currentSelectionError &&
-  !hasComparableCheaperRecommendation
-) {
-  return prev;
-}
-
-// Avoid unnecessary state updates.
-if (
-  String(currentVehicle?.type || "") ===
-  String(recommendedVehicleTypeId)
-) {
-  return prev;
-}
-
-    return prev.map((vehicle, index) =>
-      index === 0
-        ? {
-            ...vehicle,
-            type: recommendedVehicleTypeId,
-          }
-        : vehicle
-    );
+// One automatic owner for the shared VehicleBlock; never overwrite saved/manual rows here.
+if (!vehicleBlockOwnsSelection && !protectedSelection) {
+  const recommendedVehicleTypeId = getRecommendedVehicleTypeIdForPax({ vehicleTypes: nextVehicleTypes, totalTravellingPax });
+  if (recommendedVehicleTypeId) setVehicles((prev: VehicleRow[]) => {
+    if (!isMounted || vehicleTypeRequestRef.current !== requestId || prev.length !== 1 || prev[0].type || prev[0].vehicle_details_id) return prev;
+    return [{ ...prev[0], type: recommendedVehicleTypeId, count: 1 }];
   });
 }
     } catch (error) {
@@ -1096,5 +1070,8 @@ if (
   travellerCounts.totalChildren,
   travellerCounts.totalInfants,
   totalTravellingPax,
+  tripStartDate, tripEndDate, departureType,
+  context.startTime, context.endTime, context.embeddedDraft, context.protectVehicleSelection,
+  requiresTransportEarlyArrivalPreference, continueFromPlanId, skipReusableRouteTemplate,
 ]);
 }
