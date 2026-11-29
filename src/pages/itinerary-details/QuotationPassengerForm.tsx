@@ -1,7 +1,7 @@
 import { useId, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
-import { Globe2, Mail, MessageCircle, Plus, Smartphone, Trash2, UserRound } from "lucide-react";
-import type { AdditionalPassenger, GuestDetails } from "../itinerary-details/hooks/useQuotationState";
+import { Globe2, Mail, MessageCircle, Plus, Smartphone, Trash2 } from "lucide-react";
+import { LEAD_GUEST_SALUTATIONS, type AdditionalPassenger, type GuestDetails } from "./hooks/useQuotationState";
 
 type PassengerLabel = "adult" | "child" | "infant";
 type PassengerField = "title" | "name" | "age" | "nationality";
@@ -51,6 +51,7 @@ export function QuotationPassengerForm({
   compactAction,
 }: QuotationPassengerFormProps) {
   const primaryAgeInputId = useId();
+  const salutationOptions = [...new Set<string>([...LEAD_GUEST_SALUTATIONS, guestDetails.salutation].filter(Boolean))];
 
   if (compact) {
     const clearError = (key: string) => setFormErrors((previous) => {
@@ -66,12 +67,16 @@ export function QuotationPassengerForm({
 
     return (
       <div className="space-y-4" data-purpose="guest-details-form">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-[minmax(11rem,1.7fr)_repeat(4,minmax(0,1fr))]">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Primary Guest Name (Lead Guest) <span className="text-red-500">*</span></label>
+            <label htmlFor="primary-guest-name" className="mb-1 block text-[11px] font-semibold text-slate-700">Primary Guest Name (Lead Guest) <span className="text-red-500" aria-hidden="true">*</span></label>
             <div className="flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm focus-within:border-[#5c24e5]">
-              <UserRound className="mr-2 h-4 w-4 shrink-0 text-[#5c24e5]" />
-              <input id="primary-guest-name" type="text" className="w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Name" value={guestDetails.name} onChange={(event) => { setGuestDetails({ ...guestDetails, name: event.target.value }); clearError("primary-name"); }} />
+              <select aria-label="Salutation" className="mr-2 max-w-20 shrink-0 border-0 bg-white p-0 text-xs font-medium text-slate-800"
+                value={guestDetails.salutation} onChange={(event) => setGuestDetails({ ...guestDetails, salutation: event.target.value })}>
+                {!guestDetails.salutation && <option value="">Title</option>}
+                {salutationOptions.map((title) => <option key={title} value={title}>{title}</option>)}
+              </select>
+              <input id="primary-guest-name" type="text" aria-required="true" className="min-w-0 w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Name" value={guestDetails.name} onChange={(event) => { setGuestDetails({ ...guestDetails, name: event.target.value }); clearError("primary-name"); }} />
             </div>
             {formErrors["primary-name"] && <p className="mt-1 text-[11px] text-red-600">{formErrors["primary-name"]}</p>}
           </div>
@@ -190,12 +195,7 @@ export function QuotationPassengerForm({
         value={guestDetails.salutation}
         onChange={(e) => setGuestDetails({ ...guestDetails, salutation: e.target.value })}
       >
-        <option value="Mr">Mr</option>
-        <option value="Ms">Ms</option>
-        <option value="Mrs">Mrs</option>
-        <option value="Miss">Miss</option>
-        <option value="Mx">Mx</option>
-        <option value="Dr">Dr</option>
+        {salutationOptions.map((title) => <option key={title} value={title}>{title}</option>)}
       </select>
     </div>
 

@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { ItineraryHotelRow, ItineraryHotelSelectionRouteState } from "../itinerary-details/itinerary-details.types";
+import { LEAD_GUEST_SALUTATIONS } from "../itinerary-details/hooks/useQuotationState";
 import { formatDisplayDate } from "./hotelList.utils";
 import { OfflineHotelEmailActions } from "./OfflineHotelEmailActions";
 import {
   getOfflineBookingStays, offlineBookingContactRequirements, offlineBookingKey, offlineBookingStatusLabels, offlineHotelBookingApi,
   retainExistingBookingRanges,
-  type OfflineBookingDetails, type OfflineBookingRoom, type OfflineBookingStatus,
+  type ItineraryLeadGuest, type OfflineBookingDetails, type OfflineBookingRoom, type OfflineBookingStatus,
   type OfflineBookingStay, type OfflineHotelBookingDefaults, type SavedOfflineBooking,
 } from "./offlineHotelBooking";
 import styles from "./OfflineHotelBookingDialog.module.css";
@@ -28,6 +29,7 @@ type BookingDialogProps = {
 
 type BookingDrafts = Record<string, { details: OfflineBookingDetails; version: number }>;
 const emptyDrafts: BookingDrafts = {};
+const emptyLeadGuest: ItineraryLeadGuest = { salutation: "", name: "" };
 
 const statuses = Object.keys(offlineBookingStatusLabels) as OfflineBookingStatus[];
 const formatRoomRate = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
@@ -87,7 +89,7 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
 }
 
 function BookingEditor({
-  planId, groupType, stay, details, savedDetails, onChange, onSave, saving, saveError, onBack, headingRef,
+  planId, groupType, stay, details, savedDetails, onChange, onSave, saving, saveDisabled, saveError, onBack, headingRef,
 }: {
   planId: number;
   groupType: number;
@@ -97,6 +99,7 @@ function BookingEditor({
   onChange: (next: OfflineBookingDetails) => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
   saving: boolean;
+  saveDisabled: boolean;
   saveError: string;
   onBack: () => void;
   headingRef: Ref<HTMLHeadingElement>;
@@ -294,7 +297,7 @@ function BookingEditor({
 
       <div className={styles.footer}>
         {saveError && <p role="alert" className={styles.error}>{saveError}</p>}
-        <Button type="submit" disabled={saving} className={`${styles.save} ml-auto`}>
+        <Button type="submit" disabled={saving || saveDisabled} className={`${styles.save} ml-auto`}>
           {saving ? <><Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> Saving…</> : "Save Booking"}
         </Button>
       </div>
@@ -327,6 +330,13 @@ function GroupBookingDialog({
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
+  const [leadGuest, setLeadGuest] = useState(emptyLeadGuest);
+  const [savedLeadGuest, setSavedLeadGuest] = useState(emptyLeadGuest);
+  const [loadingLeadGuest, setLoadingLeadGuest] = useState(false);
+  const [savingLeadGuest, setSavingLeadGuest] = useState(false);
+  const [leadGuestLoadError, setLeadGuestLoadError] = useState("");
+  const [leadGuestSaveError, setLeadGuestSaveError] = useState("");
+  const [leadGuestLoadAttempt, setLeadGuestLoadAttempt] = useState(0);
   const [checkedStayKeys, setCheckedStayKeys] = useState<Set<string>>(() => new Set());
   const [saveError, setSaveError] = useState("");
   const dialogTitle = useRef<HTMLHeadingElement>(null);
@@ -351,6 +361,44 @@ function GroupBookingDialog({
       });
     return () => controller.abort();
   }, [planId, groupType, openedStays, loadAttempt]);
+
+  useEffect(() => {
+    if (!groupType || !openedStays?.length) return;
+    const controller = new AbortController();
+    offlineHotelBookingApi.leadGuest(planId, controller.signal)
+      .then((guest) => {
+        if (controller.signal.aborted) return;
+        setSavedLeadGuest(guest);
+        setLeadGuest(guest);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setLeadGuestLoadError(error instanceof Error ? error.message : "Unable to load the lead guest.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingLeadGuest(false);
+      });
+    return () => controller.abort();
+  }, [planId, groupType, openedStays, leadGuestLoadAttempt]);
+
+  const leadGuestDirty = leadGuest.name.trim() !== savedLeadGuest.name || leadGuest.salutation !== savedLeadGuest.salutation;
+  const leadGuestDisabled = loadingLeadGuest || savingLeadGuest || saving || sending || Boolean(leadGuestLoadError);
+  const salutationOptions = [...new Set<string>([...LEAD_GUEST_SALUTATIONS, savedLeadGuest.salutation].filter(Boolean))];
+
+  const saveLeadGuest = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (leadGuestDisabled || !leadGuestDirty || !leadGuest.name.trim() || !leadGuest.salutation) return;
+    setSavingLeadGuest(true);
+    setLeadGuestSaveError("");
+    try {
+      const saved = await offlineHotelBookingApi.saveLeadGuest(planId, { ...leadGuest, name: leadGuest.name.trim() });
+      setSavedLeadGuest(saved);
+      setLeadGuest(saved);
+    } catch (error) {
+      setLeadGuestSaveError(error instanceof Error ? error.message : "Unable to save the lead guest.");
+    } finally {
+      setSavingLeadGuest(false);
+    }
+  };
 
   const stays = useMemo(() => openedStays && bookings
     ? retainExistingBookingRanges(openedStays, Object.values(bookings))
@@ -380,10 +428,10 @@ function GroupBookingDialog({
   const emailSelected = emailTargets.filter(({ stay }) => checkedStayKeys.has(offlineBookingKey(stay)));
 
   const changeOpen = (open: boolean) => {
-    if (saving || sending) return;
+    if (saving || sending || savingLeadGuest) return;
     if (!open) {
-      if (Object.keys(drafts).length) {
-        if (!window.confirm("Discard unsaved booking changes?")) return;
+      if (Object.keys(drafts).length || leadGuestDirty) {
+        if (!window.confirm(leadGuestDirty ? "Discard unsaved Hotel Stays changes?" : "Discard unsaved booking changes?")) return;
         setDrafts(() => emptyDrafts);
       }
       setOpenedStays(null);
@@ -392,6 +440,11 @@ function GroupBookingDialog({
 
     const next = getOfflineBookingStays(rows, roomCount, savedRoutes, destinations);
     setOpenedStays(next);
+    setSavedLeadGuest(emptyLeadGuest);
+    setLeadGuest(emptyLeadGuest);
+    setLoadingLeadGuest(Boolean(groupType && next.length));
+    setLeadGuestLoadError("");
+    setLeadGuestSaveError("");
     setBookings(null);
     setDefaults({ contacts: {}, confirmedBy: "" });
     setCheckedStayKeys(new Set());
@@ -431,7 +484,7 @@ function GroupBookingDialog({
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending) return;
+    if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending || savingLeadGuest || leadGuestDirty) return;
     setSaving(true);
     setSaveError("");
     try {
@@ -469,7 +522,7 @@ function GroupBookingDialog({
         <DialogContent
           className={styles.dialog}
           overlayClassName="bg-slate-950/45"
-          hideClose={saving || sending}
+          hideClose={saving || sending || savingLeadGuest}
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -498,10 +551,43 @@ function GroupBookingDialog({
             </div>}
           </header>
 
+          {groupType && stays.length > 0 && (
+            <form className={styles.leadGuest} aria-label="Itinerary lead guest" onSubmit={(event) => void saveLeadGuest(event)}>
+              <Field label="Salutation">
+                <select className={styles.select} required value={leadGuest.salutation} disabled={leadGuestDisabled}
+                  onChange={(event) => setLeadGuest({ ...leadGuest, salutation: event.target.value })}>
+                  <option value="">Select</option>
+                  {salutationOptions.map((title) => <option key={title} value={title}>{title}</option>)}
+                </select>
+              </Field>
+              <Field label="Lead Guest Name">
+                <Input required maxLength={250} autoComplete="off" value={leadGuest.name} disabled={leadGuestDisabled}
+                  onChange={(event) => setLeadGuest({ ...leadGuest, name: event.target.value })} />
+              </Field>
+              <div className={styles.leadGuestActions}>
+                <Button type="submit" variant="outline" size="sm"
+                  disabled={leadGuestDisabled || !leadGuestDirty || !leadGuest.salutation || !leadGuest.name.trim()}>
+                  {savingLeadGuest ? "Saving…" : "Save Lead Guest"}
+                </Button>
+                {leadGuestDirty && <Button type="button" variant="ghost" size="sm" disabled={savingLeadGuest}
+                  onClick={() => { setLeadGuest(savedLeadGuest); setLeadGuestSaveError(""); }}>Discard</Button>}
+                {leadGuestLoadError && <Button type="button" variant="outline" size="sm" onClick={() => {
+                  setLeadGuestLoadError("");
+                  setLoadingLeadGuest(true);
+                  setLeadGuestLoadAttempt((attempt) => attempt + 1);
+                }}>Retry</Button>}
+              </div>
+              {(loadingLeadGuest || leadGuestDirty || savedLeadGuest.name) && <p className={styles.leadGuestStatus} role="status">
+                {loadingLeadGuest ? "Loading lead guest…" : leadGuestDirty ? "Save or discard the lead guest changes to continue." : "Saved for this itinerary"}
+              </p>}
+              {(leadGuestLoadError || leadGuestSaveError) && <p className={styles.error} role="alert">{leadGuestLoadError || leadGuestSaveError}</p>}
+            </form>
+          )}
+
           {groupType && bookings && stays.length > 0 && (
             <OfflineHotelEmailActions
               planId={planId} groupType={groupType} activeStay={activeStay} activeDetails={activeSavedDetails}
-              selected={emailSelected} all={emailTargets} saving={saving} sending={sending}
+              selected={emailSelected} all={emailTargets} saving={saving || savingLeadGuest || leadGuestDirty} sending={sending}
               onSendingChange={setSending}
               onSaveVoucherBooking={async (stay, details, version) => {
                 const saved = await persistBooking(groupType, stay, details, version);
@@ -581,7 +667,7 @@ function GroupBookingDialog({
                   key={activeKey} planId={planId} groupType={groupType} stay={activeStay}
                   details={activeDetails} savedDetails={bookings[activeKey]?.details} headingRef={editorHeading}
                   onChange={(details) => editBooking(activeStay, details)}
-                  onSave={save} saving={saving || sending} saveError={saveError}
+                  onSave={save} saving={saving || sending} saveDisabled={savingLeadGuest || leadGuestDirty} saveError={saveError}
                   onBack={() => {
                     setMobileDetail(false);
                     requestAnimationFrame(() => activeStayButton.current?.focus());

@@ -117,12 +117,31 @@
   background: #fcfafe;
 }
 
+.leadGuest,
 .emailActions {
   flex-shrink: 0;
   margin: 8px 14px 0;
   border: 1px solid var(--booking-line);
   border-radius: 8px;
   background: var(--booking-section);
+}
+
+.leadGuest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  background: #fff;
+}
+.leadGuest > label:first-child { flex: 0 0 106px; }
+.leadGuest > label:nth-child(2) { flex: 0 1 300px; }
+.leadGuestActions { display: flex; flex-wrap: wrap; gap: 4px; }
+.leadGuestActions button { min-height: 36px; }
+.leadGuestStatus { align-self: center; color: var(--booking-muted); font-size: 0.75rem; }
+.leadGuest > .error { flex-basis: 100%; }
+@media (max-width: 560px) {
+  .leadGuest > label:nth-child(2) { flex: 1 1 145px; }
 }
 
 .emailToolbar,
@@ -372,7 +391,9 @@
 }
 
 @media (max-width: 767px) {
+  .leadGuest,
   .emailActions { margin: 7px 8px 0; }
+  .leadGuestActions button { min-height: 44px; }
   .emailToolbar { gap: 5px; padding: 5px 7px; }
   .emailToolbar h3 { font-size: 0.75rem; }
   .templateField { border: 0; padding-inline: 0; }
