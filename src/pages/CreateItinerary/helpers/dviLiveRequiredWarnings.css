@@ -1,0 +1,240 @@
+/* DVI_LIVE_REQUIRED_FIELDS_20261129: shared visual guidance, no backend changes. */
+/* Scoped to only the existing Cabs/Tours itinerary form components. */
+[data-dvi-live-missing-fields]:not([data-dvi-live-missing-fields=""]),
+[data-dvi-live-route-incomplete="true"],
+[data-dvi-live-vehicle-incomplete="true"] {
+  border-color: #dc2626 !important;
+}
+
+/* Red border around each incomplete field, without changing its dimensions. */
+[data-dvi-live-missing-fields~="agentId"] [data-field="agentId"],
+[data-dvi-live-missing-fields~="arrivalLocation"] [data-field="arrivalLocation"],
+[data-dvi-live-missing-fields~="departureLocation"] [data-field="departureLocation"],
+[data-dvi-live-missing-fields~="tripStartDate"] [data-field="tripStartDate"],
+[data-dvi-live-missing-fields~="tripEndDate"] [data-field="tripEndDate"],
+[data-dvi-live-missing-fields~="hotelCategory"] [data-field="hotelCategory"],
+[data-dvi-live-missing-fields~="mealPlanCode"] [data-field="mealPlanCode"],
+[data-dvi-live-missing-fields~="foodPreference"] [data-field="foodPreference"],
+[data-dvi-live-missing-fields~="entryTicketRequired"] [data-field="entryTicketRequired"],
+[data-dvi-live-missing-fields~="guideRequired"] [data-field="guideRequired"],
+[data-dvi-live-missing-fields~="nationality"] [data-field="nationality"],
+[data-dvi-live-missing-fields~="itineraryTypeSelect"] [data-field="itineraryTypeSelect"],
+[data-dvi-live-missing-fields~="arrivalType"] [data-field="arrivalType"],
+[data-dvi-live-missing-fields~="budget"] [data-field="budget"],
+[data-dvi-live-missing-fields~="rooms"] [data-field="rooms"] {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: 2px;
+  border-radius: 7px;
+}
+
+[data-dvi-live-missing-fields~="agentId"] [data-field="agentId"] label,
+[data-dvi-live-missing-fields~="arrivalLocation"] [data-field="arrivalLocation"] label,
+[data-dvi-live-missing-fields~="departureLocation"] [data-field="departureLocation"] label,
+[data-dvi-live-missing-fields~="tripStartDate"] [data-field="tripStartDate"] label,
+[data-dvi-live-missing-fields~="tripEndDate"] [data-field="tripEndDate"] label,
+[data-dvi-live-missing-fields~="hotelCategory"] [data-field="hotelCategory"] label,
+[data-dvi-live-missing-fields~="mealPlanCode"] [data-field="mealPlanCode"] label,
+[data-dvi-live-missing-fields~="foodPreference"] [data-field="foodPreference"] label,
+[data-dvi-live-missing-fields~="entryTicketRequired"] [data-field="entryTicketRequired"] label,
+[data-dvi-live-missing-fields~="guideRequired"] [data-field="guideRequired"] label,
+[data-dvi-live-missing-fields~="nationality"] [data-field="nationality"] label,
+[data-dvi-live-missing-fields~="itineraryTypeSelect"] [data-field="itineraryTypeSelect"] label,
+[data-dvi-live-missing-fields~="arrivalType"] [data-field="arrivalType"] label,
+[data-dvi-live-missing-fields~="budget"] [data-field="budget"] label,
+[data-dvi-live-missing-fields~="rooms"] [data-field="rooms"] label {
+  color: #b91c1c !important;
+  font-weight: 700 !important;
+}
+
+[data-dvi-live-missing-fields~="agentId"] [data-field="agentId"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="arrivalLocation"] [data-field="arrivalLocation"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="departureLocation"] [data-field="departureLocation"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="tripStartDate"] [data-field="tripStartDate"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="tripEndDate"] [data-field="tripEndDate"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="hotelCategory"] [data-field="hotelCategory"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="mealPlanCode"] [data-field="mealPlanCode"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="foodPreference"] [data-field="foodPreference"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="entryTicketRequired"] [data-field="entryTicketRequired"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="guideRequired"] [data-field="guideRequired"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="nationality"] [data-field="nationality"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="itineraryTypeSelect"] [data-field="itineraryTypeSelect"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="arrivalType"] [data-field="arrivalType"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="budget"] [data-field="budget"] :is(input,select,[role="combobox"],button[aria-haspopup]),
+[data-dvi-live-missing-fields~="rooms"] [data-field="rooms"] :is(input,select,[role="combobox"],button[aria-haspopup]) {
+  border-color: #ef4444 !important;
+}
+
+[data-dvi-live-missing-fields~="agentId"] [data-field="agentId"]::after,
+[data-dvi-live-missing-fields~="arrivalLocation"] [data-field="arrivalLocation"]::after,
+[data-dvi-live-missing-fields~="departureLocation"] [data-field="departureLocation"]::after,
+[data-dvi-live-missing-fields~="tripStartDate"] [data-field="tripStartDate"]::after,
+[data-dvi-live-missing-fields~="tripEndDate"] [data-field="tripEndDate"]::after,
+[data-dvi-live-missing-fields~="hotelCategory"] [data-field="hotelCategory"]::after,
+[data-dvi-live-missing-fields~="mealPlanCode"] [data-field="mealPlanCode"]::after,
+[data-dvi-live-missing-fields~="foodPreference"] [data-field="foodPreference"]::after,
+[data-dvi-live-missing-fields~="entryTicketRequired"] [data-field="entryTicketRequired"]::after,
+[data-dvi-live-missing-fields~="guideRequired"] [data-field="guideRequired"]::after,
+[data-dvi-live-missing-fields~="nationality"] [data-field="nationality"]::after,
+[data-dvi-live-missing-fields~="itineraryTypeSelect"] [data-field="itineraryTypeSelect"]::after,
+[data-dvi-live-missing-fields~="arrivalType"] [data-field="arrivalType"]::after,
+[data-dvi-live-missing-fields~="budget"] [data-field="budget"]::after,
+[data-dvi-live-missing-fields~="rooms"] [data-field="rooms"]::after {
+  content: "⚠ Required";
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 4px;
+  color: #b91c1c;
+}
+
+/* Route Details: every day is independently checked, not just day 1. */
+[data-dvi-live-route-incomplete="true"] [data-dvi-route-heading] {
+  color: #b91c1c !important;
+}
+[data-dvi-route-date-missing="true"] > td:nth-child(2),
+[data-dvi-route-source-missing="true"] > td:nth-child(3),
+[data-dvi-route-next-missing="true"] > td:nth-child(4) {
+  outline: 2px solid #dc2626;
+  outline-offset: -2px;
+  background: #fff7f7 !important;
+  border-radius: 5px;
+}
+[data-dvi-route-date-missing="true"] > td:nth-child(2) :is(input,button),
+[data-dvi-route-source-missing="true"] > td:nth-child(3) :is(input,button),
+[data-dvi-route-next-missing="true"] > td:nth-child(4) :is(input,button) {
+  border-color: #ef4444 !important;
+}
+[data-dvi-route-date-missing="true"] > td:nth-child(2)::after,
+[data-dvi-route-source-missing="true"] > td:nth-child(3)::after,
+[data-dvi-route-next-missing="true"] > td:nth-child(4)::after {
+  content: "⚠ Required";
+  display: block;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 600;
+  padding-top: 2px;
+}
+
+/* Each vehicle box has its own live validation. */
+[data-dvi-vehicle-type-missing="true"],
+[data-dvi-vehicle-count-missing="true"] {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: 2px;
+  border-radius: 7px;
+}
+[data-dvi-vehicle-type-missing="true"] label,
+[data-dvi-vehicle-count-missing="true"] label {
+  color: #b91c1c !important;
+}
+[data-dvi-vehicle-type-missing="true"]::after,
+[data-dvi-vehicle-count-missing="true"]::after {
+  content: "⚠ Required";
+  display: block;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 3px;
+}
+[data-dvi-vehicle-type-missing="true"] :is(button,input,[role="combobox"]),
+[data-dvi-vehicle-count-missing="true"] :is(button,input,[role="combobox"]) {
+  border-color: #ef4444 !important;
+}
+
+/* DVI_AGENT_REQUIRED_LABEL_PRIORITY_V3: override the Tours-specific dark label rule ONLY when missing. */
+[data-dvi-live-missing-fields~="agentId"]:not([data-dvi-live-missing-fields=""]) [data-field="agentId"] label,
+[data-dvi-live-missing-fields~="arrivalLocation"]:not([data-dvi-live-missing-fields=""]) [data-field="arrivalLocation"] label,
+[data-dvi-live-missing-fields~="departureLocation"]:not([data-dvi-live-missing-fields=""]) [data-field="departureLocation"] label,
+[data-dvi-live-missing-fields~="tripStartDate"]:not([data-dvi-live-missing-fields=""]) [data-field="tripStartDate"] label,
+[data-dvi-live-missing-fields~="tripEndDate"]:not([data-dvi-live-missing-fields=""]) [data-field="tripEndDate"] label,
+[data-dvi-live-missing-fields~="hotelCategory"]:not([data-dvi-live-missing-fields=""]) [data-field="hotelCategory"] label,
+[data-dvi-live-missing-fields~="mealPlanCode"]:not([data-dvi-live-missing-fields=""]) [data-field="mealPlanCode"] label,
+[data-dvi-live-missing-fields~="foodPreference"]:not([data-dvi-live-missing-fields=""]) [data-field="foodPreference"] label,
+[data-dvi-live-missing-fields~="entryTicketRequired"]:not([data-dvi-live-missing-fields=""]) [data-field="entryTicketRequired"] label,
+[data-dvi-live-missing-fields~="guideRequired"]:not([data-dvi-live-missing-fields=""]) [data-field="guideRequired"] label,
+[data-dvi-live-missing-fields~="nationality"]:not([data-dvi-live-missing-fields=""]) [data-field="nationality"] label,
+[data-dvi-live-missing-fields~="itineraryTypeSelect"]:not([data-dvi-live-missing-fields=""]) [data-field="itineraryTypeSelect"] label,
+[data-dvi-live-missing-fields~="arrivalType"]:not([data-dvi-live-missing-fields=""]) [data-field="arrivalType"] label,
+[data-dvi-live-missing-fields~="budget"]:not([data-dvi-live-missing-fields=""]) [data-field="budget"] label,
+[data-dvi-live-missing-fields~="rooms"]:not([data-dvi-live-missing-fields=""]) [data-field="rooms"] label {
+  color: #b91c1c !important;
+  font-weight: 700 !important;
+}
+
+/* DVI_REQUIRED_V4_PARTNER_MEAL_ROUTE_SPACING_20261129
+   Restore the visible Tours Meal Preference. The OLD rule hides only
+   [data-field="foodPreference"], which belonged to the duplicate/legacy input.
+   The Tours dropdown is now independently marked and must stay visible.
+*/
+[data-dvi-te-tours-strip-only="true"] [data-dvi-live-meal-preference="true"] {
+  display: block !important;
+  min-width: 0;
+}
+[data-dvi-live-missing-fields~="foodPreference"] [data-dvi-live-meal-preference="true"] {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: 2px;
+  border-radius: 7px;
+}
+[data-dvi-live-missing-fields~="foodPreference"] [data-dvi-live-meal-preference="true"] label {
+  color: #b91c1c !important;
+  font-weight: 700 !important;
+}
+[data-dvi-live-missing-fields~="foodPreference"] [data-dvi-live-meal-preference="true"] :is(input,select,button,[role="combobox"]) {
+  border-color: #ef4444 !important;
+}
+[data-dvi-live-missing-fields~="foodPreference"] [data-dvi-live-meal-preference="true"]::after {
+  content: "⚠ Required";
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 4px;
+  color: #b91c1c;
+}
+
+/* Route Details: space three invalid fields without changing column sizes or route logic.
+   The previous 2px inset left adjacent warnings touching. 7px per side
+   creates a visible 14px gap, even when the input columns sit side by side. */
+[data-dvi-route-date-missing="true"] > td:nth-child(2),
+[data-dvi-route-source-missing="true"] > td:nth-child(3),
+[data-dvi-route-next-missing="true"] > td:nth-child(4) {
+  outline-offset: -7px !important;
+  background: transparent !important;
+  border-radius: 8px;
+}
+
+/* DVI_REQUIRED_V5_REMOVE_OUTER_RED_BOXES_20261129
+   Remove only extra RED CONTAINERS, not the red input borders,
+   red field labels or the 'Required' help text. Existing layout and logic stay intact.
+*/
+/* Keep the original form / route / vehicle card border instead of turning entire cards red. */
+[data-dvi-live-missing-fields],
+[data-dvi-live-route-incomplete],
+[data-dvi-live-vehicle-incomplete] {
+  border-color: #efdef8 !important;
+}
+/* No large red outline around the whole empty field. */
+[data-dvi-live-missing-fields] [data-field],
+[data-dvi-live-missing-fields~="foodPreference"] [data-dvi-live-meal-preference="true"],
+[data-dvi-vehicle-type-missing="true"],
+[data-dvi-vehicle-count-missing="true"] {
+  outline: none !important;
+  outline-offset: 0 !important;
+}
+/* Save-time old error classes should not draw an extra OUTER border either. */
+[data-dvi-live-missing-fields] [data-field][class*="border-red-"],
+[data-dvi-live-missing-fields] [data-field] > div[class*="border-red-"],
+[data-dvi-live-route-incomplete] [data-field][class*="border-red-"],
+[data-dvi-live-route-incomplete] [data-field] > div[class*="border-red-"],
+[data-dvi-live-vehicle-incomplete] [data-field][class*="border-red-"] {
+  border-color: transparent !important;
+}
+/* Route Details: remove red full-table-cell boxes on every day.
+   Preserve red borders on the actual date/from/to controls and their Required text. */
+[data-dvi-route-date-missing="true"] > td:nth-child(2),
+[data-dvi-route-source-missing="true"] > td:nth-child(3),
+[data-dvi-route-next-missing="true"] > td:nth-child(4) {
+  outline: none !important;
+  outline-offset: 0 !important;
+  background: transparent !important;
+}

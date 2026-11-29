@@ -227,6 +227,7 @@ const [editingCardMealPlanByHotel, setEditingCardMealPlanByHotel] =
     hobseSearchResultsByPane = {},
     hobseSearchStatusByPane = {},
     handleRowClick,
+    closeExpandedHotelList,
     loadingRowKey,
     activeGroupType,
     selectedByGroup,
@@ -484,6 +485,19 @@ const handleProfitAmountChange = React.useCallback(
       return dateA.localeCompare(dateB) || String(a?.day || '').localeCompare(String(b?.day || ''));
     })
   ), [currentHotelRows, routeDateMeta]);
+
+  // DVI_HOTEL_PANE_STAY_OPEN_V7: the row's display date can be rehydrated
+  // from a different API field after interacting with a card. Never mistake
+  // that presentation-only key change for an intentional close action.
+  const exactExpandedPanePresent = Boolean(expandedRowKey && orderedHotelRows.some(
+    (row) => getHotelPaneKey(row) === expandedRowKey,
+  ));
+  const expandedRouteId = Number(String(expandedRowKey || '').split('::')[0]) || 0;
+  const firstExpandedRouteRow = !exactExpandedPanePresent && expandedRouteId > 0
+    ? orderedHotelRows.find((row) =>
+        Number(row.itineraryRouteId || row.routeId || 0) === expandedRouteId,
+      )
+    : null;
 
   // Use the same ordered rows that are rendered below. The previous code
   // compared an index from currentHotelRows with an index from
@@ -870,7 +884,10 @@ const refreshCardHotelRates = async (
                 const isConfirmedHold = holdStatus === 'CONFIRMED';
                 const holdRequestId = Number(holdRequest?.id || 0);
                 const canEditHotelRow = !readOnly && !isConfirmedHold && !context.isDraftTboGroup;
-                const isExpanded = !isConfirmedHold && expandedRowKey === paneKey;
+                const isExpanded = !isConfirmedHold && (
+                  expandedRowKey === paneKey ||
+                  (expandedRouteId > 0 && firstExpandedRouteRow === hotel)
+                );
                 const isExternalStay = isExternalStayRow(hotel);
                 const isEmptyStay = !String(hotel.hotelName || '').trim();
                 const resolvedDestination = getResolvedDestination(hotel);
@@ -2806,7 +2823,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                         inDialog={hotelChangeDialogPaneKey === paneKey && context.isActiveView !== false}
                         dialogTableBody={hotelChangePaneHost || null}
                       >
-                      <tr className="bg-[#fdf6ff] border-t">
+                      <tr className="bg-[#fdf6ff] border-t" data-dvi-expanded-hotel-options="true" onClick={(event) => event.stopPropagation()}>
                         <td
                           colSpan={tableColumnCount}
                           className="px-4 py-3 text-sm text-[#4a4260]"
@@ -3933,7 +3950,10 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                           currency: batchSupplierQuote?.currency || batchOffer.currency,
                                         },
                                       });
-                                      if (saved) onHotelChangeSelectionApplied?.();
+                                      if (saved) {
+                                        onHotelChangeSelectionApplied?.();
+                                        closeExpandedHotelList?.();
+                                      }
                                     } catch (error) {
                                       setBatchSelectionError({
                                         key: identKey,
@@ -3945,6 +3965,8 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                     return;
                                   }
                                   handleChooseOrUpdateHotel(cardSelectionOption, {
+                                    // DVI_HOTEL_CLICK_AWAY_V8: finish saving before closing this hotel pane.
+                                    keepExpanded: false,
                                     // Choosing a hotel card selects the property. The
                                     // room/meal dropdowns are the explicit rate intents;
                                     // using RATE_OPTION here pins the card's default

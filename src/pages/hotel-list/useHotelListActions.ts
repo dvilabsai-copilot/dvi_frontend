@@ -1077,6 +1077,8 @@ selectionKey: intent === 'RATE_OPTION'
         // loading and explicit reset/rebuild flows.
         onGroupTypeChange?.(targetGroupType);
         pendingHotelAction.onSelectionApplied?.();
+        // DVI_HOTEL_CLICK_AWAY_V8: a successful Choose closes the picker;
+        // explicit header room/meal edits may preserve it with keepExpanded.
         if (!pendingHotelAction.keepExpanded) {
           setExpandedRowKey(null);
           setRoomDetails([]);

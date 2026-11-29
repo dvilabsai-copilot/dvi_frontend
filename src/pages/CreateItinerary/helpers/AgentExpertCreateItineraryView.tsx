@@ -1188,6 +1188,124 @@ const isTravelExpertToursRoute =
       Number(layoutUser?.permissionRoleId ?? 0) === 3 &&
       Number(layoutUser?.staffId ?? layoutUser?.staff_id ?? 0) > 0));
 
+// DVI_AUTOSCROLL_VEHICLE_AFTER_PLAN_V9
+// One owner for the Vehicle -> Route transition. No UI, pricing or route changes.
+// Once the upper form is complete, scroll to Vehicle. Hold for seven seconds
+// after the smooth approach. Only a real user Vehicle edit can skip the hold.
+const dviAutoVehicleTargetRef = useRef<HTMLDivElement | null>(null);
+const dviAutoRouteTargetRef = useRef<HTMLDivElement | null>(null);
+const dviAutoPhaseRef = useRef<"idle" | "vehicle" | "route">("idle");
+const dviAutoVehicleUserChangedRef = useRef(false);
+const dviAutoPreviousSignatureRef = useRef<string | null>(null);
+const dviAutoVehicleStartTimerRef = useRef<number | null>(null);
+const dviAutoRouteTimeoutRef = useRef<number | null>(null);
+
+const dviUpperPlanComplete = Boolean(
+  (isTravelExpertTours || isTravelExpertCabs) &&
+  !isSaving &&
+  (agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId)) &&
+  String(arrivalLocation || "").trim() &&
+  String(departureLocation || "").trim() &&
+  String(tripStartDate || "").trim() &&
+  String(tripEndDate || "").trim() &&
+  (itineraryPreference === "vehicle" || (
+    Array.isArray(rooms) && rooms.length > 0 &&
+    rooms.every((room: any) => Number(room.adults) >= 1) &&
+    selectedHotelCategoryIds.length > 0 &&
+    String(mealPlanCode || "").trim() &&
+    String(foodPreference || "").trim() &&
+    String(nationality || "").trim() &&
+    String(entryTicketRequired ?? "").trim() &&
+    String(guideRequired ?? "").trim()
+  ))
+);
+const dviAutoVehicleValid = Boolean(
+  Array.isArray(vehicles) && vehicles.length > 0 &&
+  vehicles.every((vehicle: any) =>
+    String(vehicle.type || "").trim() &&
+    Number.isInteger(Number(vehicle.count)) && Number(vehicle.count) >= 1
+  ) && !vehiclePaxValidationError
+);
+const dviAutoVehicleSignature = Array.isArray(vehicles)
+  ? vehicles.map((vehicle: any) => `${vehicle.id}:${vehicle.type}:${vehicle.count}`).join("|")
+  : "";
+
+const dviAutoAdvanceToRoute = () => {
+  if (!dviUpperPlanComplete || isSaving || dviAutoPhaseRef.current !== "vehicle") return;
+  const target = dviAutoRouteTargetRef.current;
+  if (!target) return;
+  dviAutoPhaseRef.current = "route";
+  if (dviAutoVehicleStartTimerRef.current !== null) {
+    window.clearTimeout(dviAutoVehicleStartTimerRef.current);
+    dviAutoVehicleStartTimerRef.current = null;
+  }
+  if (dviAutoRouteTimeoutRef.current !== null) {
+    window.clearTimeout(dviAutoRouteTimeoutRef.current);
+    dviAutoRouteTimeoutRef.current = null;
+  }
+  target.scrollIntoView({
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? "auto" : "smooth",
+    block: "start",
+  });
+};
+
+useEffect(() => {
+  if (!dviUpperPlanComplete) {
+    dviAutoPhaseRef.current = "idle";
+    dviAutoVehicleUserChangedRef.current = false;
+    dviAutoPreviousSignatureRef.current = null;
+    return;
+  }
+  if (dviAutoPhaseRef.current === "route") return;
+  dviAutoPhaseRef.current = "vehicle";
+  dviAutoPreviousSignatureRef.current = dviAutoVehicleSignature;
+  let cancelled = false;
+  // Wait for open date pickers / selection dialogs before shifting the viewport.
+  const revealVehicle = () => {
+    if (cancelled || dviAutoPhaseRef.current !== "vehicle") return;
+    if (document.querySelector('[role="dialog"][data-state="open"], [role="listbox"][data-state="open"]')) {
+      dviAutoVehicleStartTimerRef.current = window.setTimeout(revealVehicle, 250);
+      return;
+    }
+    const target = dviAutoVehicleTargetRef.current;
+    if (!target) return;
+    target.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? "auto" : "smooth",
+      block: "start",
+    });
+    // Give the smooth approach ~600ms, then hold Vehicle for 7 full seconds.
+    dviAutoRouteTimeoutRef.current = window.setTimeout(() => {
+      dviAutoRouteTimeoutRef.current = null;
+      if (!cancelled) dviAutoAdvanceToRoute();
+    }, 7600);
+  };
+  dviAutoVehicleStartTimerRef.current = window.setTimeout(revealVehicle, 50);
+  // Handles plan resets, mode changes, navigation, and React Strict Mode replay.
+  return () => {
+    cancelled = true;
+    if (dviAutoVehicleStartTimerRef.current !== null) {
+      window.clearTimeout(dviAutoVehicleStartTimerRef.current);
+      dviAutoVehicleStartTimerRef.current = null;
+    }
+    if (dviAutoRouteTimeoutRef.current !== null) {
+      window.clearTimeout(dviAutoRouteTimeoutRef.current);
+      dviAutoRouteTimeoutRef.current = null;
+    }
+  };
+}, [dviUpperPlanComplete]);
+
+// Dropdown options render in a portal. Record interaction on the original
+// Vehicle trigger; do not treat automatic Sedan recommendations as user edits.
+useEffect(() => {
+  const previous = dviAutoPreviousSignatureRef.current;
+  dviAutoPreviousSignatureRef.current = dviAutoVehicleSignature;
+  if (dviUpperPlanComplete && dviAutoPhaseRef.current === "vehicle" &&
+      previous !== null && previous !== dviAutoVehicleSignature &&
+      dviAutoVehicleUserChangedRef.current && dviAutoVehicleValid) {
+    dviAutoAdvanceToRoute();
+  }
+}, [dviUpperPlanComplete, dviAutoVehicleSignature, dviAutoVehicleValid]);
+
 const handleTeToursOptimizeRoute = async () => {
   if (teToursRouteBusy || isSaving) return;
   setTeToursRouteMessage("");
@@ -1346,6 +1464,8 @@ useEffect(() => {
     vehicleSignature: autoScrollVehicleSignature,
   };
   if (!mode || !previous.initialized || previous.mode !== mode) return;
+  // V9: one owner for Vehicle -> Route scrolling.
+  if (mode === "cabs") return;
 
   const selector = !previous.formComplete && autoScrollFormComplete
     ? '[data-field="vehicleType"]'
@@ -1419,6 +1539,8 @@ useEffect(() => {
   }
   if (toursCompletedStage <= progress.stage) return;
   progress.stage = toursCompletedStage;
+  // V9: earlier step guidance remains active.
+  if (toursCompletedStage >= 4) return;
 
   const selectors: Record<number, string> = {
     1: '[aria-label="Arrival and departure details"]',
@@ -2144,6 +2266,8 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
         data-dvi-agent-route-ready={routeLocked ? "false" : "true"}
         data-dvi-te-tours-route-palette={isTravelExpertTours ? "true" : undefined}
         data-field="firstRouteSource"
+        ref={dviAutoRouteTargetRef}
+        style={{ scrollMarginTop: "112px" }}
         className={
           validationErrors.firstRouteSource || validationErrors.firstRouteNext
             ? "border border-red-500 rounded-md p-2"
@@ -2244,6 +2368,7 @@ onDeleteDay={deleteDay}
       )}
 
     <RouteDetailsBlock
+      liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
       key={start}
       itineraryPreference={itineraryPreference}
           headerExtra={showToursTimelineV3 ? (
@@ -2328,9 +2453,14 @@ enableToursOptimization={
 
 <div
   data-field="vehicleType"
-  className={itineraryPreference === "both" && !isTravelExpertCabs ? "dvi-te-tours-no-outer-vehicle" : (vehicleValidationMessage ? "border border-red-500 rounded-md p-2" : "")}
+  ref={dviAutoVehicleTargetRef}
+  style={{ scrollMarginTop: "112px" }}
+  onPointerDownCapture={() => { dviAutoVehicleUserChangedRef.current = true; }}
+  onKeyDownCapture={() => { dviAutoVehicleUserChangedRef.current = true; }}
+  className={itineraryPreference === "both" && !isTravelExpertCabs ? "dvi-te-tours-no-outer-vehicle" : ""}
  data-dvi-te-tours-vehicle-tight={pageMode === "create-itinerary" && itineraryPreference === "both" ? "true" : undefined}>
   <VehicleBlock
+      liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
     vehicleTypes={vehicleTypes}
     vehicles={vehicles}
     setVehicles={setVehicles}
