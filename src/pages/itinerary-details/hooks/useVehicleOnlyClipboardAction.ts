@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import {
   buildHighlightsHotspotDetailsHtml as buildHighlightsHotspotDetailsHtmlFromDays,
+  syncClipboardViaRoutes,
 } from "../utils/highlightsHotspotHtml.utils";
 
 import {
@@ -611,11 +612,14 @@ export const useVehicleOnlyClipboardAction = ({
             [],
           );
 
-        const backendHtml =
-          response?.html || "";
+      const backendHtml =
+  syncClipboardViaRoutes(
+    response?.html || "",
+    itinerary?.days,
+  );
 
-        const backendPlainText =
-          response?.plainText || "";
+const backendPlainText =
+  response?.plainText || "";
 
 let html = backendHtml
   ? cleanVehicleOnlyB2BHtml(
@@ -641,6 +645,11 @@ let html = backendHtml
     moveHighlightSignatureBelow(html);
 }
 
+html = syncClipboardViaRoutes(
+  html,
+  itinerary?.days,
+);
+
 /*
  * Load all Continue Planning history.
  */
@@ -664,11 +673,14 @@ const previousLegHtmlParts =
           [],
         );
 
-      const previousBackendHtml =
-        previousResponse?.html || "";
+  const previousBackendHtml =
+  syncClipboardViaRoutes(
+    previousResponse?.html || "",
+    previousLeg.details.days,
+  );
 
-      const previousBackendPlainText =
-        previousResponse?.plainText || "";
+const previousBackendPlainText =
+  previousResponse?.plainText || "";
 
       let previousHtml =
         previousBackendHtml
@@ -702,7 +714,10 @@ const previousLegHtmlParts =
         );
       }
 
-      return previousHtml;
+     return syncClipboardViaRoutes(
+  previousHtml,
+  previousLeg.details.days,
+);
     }),
   );
 
