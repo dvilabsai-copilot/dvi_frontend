@@ -1567,15 +1567,15 @@ body:has(.dvi-mmt-root[data-dvi-mmt="true"])
 /* DVI_TE_PORTAL_DIALOG_ABOVE_NAV_V7 */
 /* Dialogs only. Do not modify the Travel Expert navigation. */
 
-/* Radix dialog dark overlay */
+/* Radix dialog and alert dialog dark overlay */
 body:has(.dvi-mmt-root[data-dvi-mmt="true"])
-.fixed.inset-0[data-state="open"]:not([role="dialog"]) {
+.fixed.inset-0[data-state="open"]:not([role="dialog"]):not([role="alertdialog"]) {
   z-index: 3000 !important;
 }
 
-/* Radix dialog content, including Fit Here and Learn Preview */
+/* Keep normal dialogs and alert dialogs above their overlays */
 body:has(.dvi-mmt-root[data-dvi-mmt="true"])
-[role="dialog"][data-state="open"] {
+:is([role="dialog"], [role="alertdialog"])[data-state="open"] {
   z-index: 3001 !important;
 }
 

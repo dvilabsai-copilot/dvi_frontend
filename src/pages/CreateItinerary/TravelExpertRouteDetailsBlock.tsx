@@ -132,7 +132,10 @@ export const RouteDetailsBlock = ({
   hideIntercityKm = false,
   travelExpertCabs = false,
 }: RouteDetailsBlockProps) => {
-  const houseboats = useHouseboatPreference(setRouteDetails, itineraryPreference);
+const houseboats = useHouseboatPreference(
+  setRouteDetails,
+  itineraryPreference,
+);
   const sanitizeOptions = (options: AutoSuggestOption[]): AutoSuggestOption[] => {
     const seen = new Set<string>();
     return options
@@ -774,8 +777,13 @@ className={`min-w-0 flex-1 ${
     onChange={async (val) => {
       if (isLastRowLocked) return;
 
-      const chosen = String(val || "");
-      void houseboats.promptForDestination(row, chosen, !isLastRow);
+const chosen = String(val || "");
+
+void houseboats.promptForDestination(
+  row,
+  chosen,
+  !isLastRow,
+);
 
       const updatedRow: RouteDetailRow = {
         ...row,
@@ -823,9 +831,24 @@ className={`min-w-0 flex-1 ${
         return updated;
       });
 
-      moveFocusToNextDestination(idx);
+const destinationCity = chosen
+  .split(",")[0]
+  .trim()
+  .toLowerCase();
 
-      if (onRefreshRouteDistance) {
+const isAlleppeyHouseboatDestination =
+  !isLastRow &&
+  chosen !== row.next &&
+  (itineraryPreference === "both" ||
+    itineraryPreference === "hotel") &&
+  (destinationCity === "alleppey" ||
+    destinationCity === "alappuzha");
+
+if (!isAlleppeyHouseboatDestination) {
+  moveFocusToNextDestination(idx);
+}
+
+if (onRefreshRouteDistance) {
         const km = await onRefreshRouteDistance(updatedRow);
 
         setRouteDetails((prev) => {
