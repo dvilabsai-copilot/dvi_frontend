@@ -116,6 +116,10 @@ export default function HotspotForm() {
   }>({ types: [], locations: [], vehicleTypes: [] });
 
   const [loading, setLoading] = useState(false);
+  // Persist after a successful master save: a subsequent upload failure must not
+  // create a duplicate hotspot when the user clicks Save again.
+  const savedHotspotIdRef = useRef<number | null>(null);
+  const uploadedGalleryFilesRef = useRef<Set<File>>(new Set());
   const [timingSaving, setTimingSaving] = useState(false);
   const timingSaveLock = useRef(false);
   const [hotspotTypeInput, setHotspotTypeInput] = useState("");
@@ -350,13 +354,29 @@ useEffect(() => {
     try {
       setLoading(true);
 
-      const saved = await hotspotService.saveHotspot(form as any);
+      let hotspotIdForUpload = savedHotspotIdRef.current;
+      if (hotspotIdForUpload === null) {
+        const saved = await hotspotService.saveHotspot(form as any);
+        const newId = Number(form.id ?? saved?.id);
+        if (!Number.isSafeInteger(newId) || newId <= 0) {
+          throw new Error("Hotspot save did not return a valid ID; check the hotspot list before retrying.");
+        }
+        savedHotspotIdRef.current = newId;
+        hotspotIdForUpload = newId;
+      }
 
-      const hotspotIdForUpload = Number(form.id ?? saved.id);
-      if (pendingGalleryFiles.length > 0 && hotspotIdForUpload > 0) {
-        await Promise.all(
-          pendingGalleryFiles.map((f) => hotspotService.uploadGallery(hotspotIdForUpload, f))
-        );
+      // Upload one by one and remember successes, so a retry cannot duplicate
+      // either the hotspot master row or already uploaded gallery files.
+      for (const file of pendingGalleryFiles) {
+        if (uploadedGalleryFilesRef.current.has(file)) continue;
+        try {
+          await hotspotService.uploadGallery(hotspotIdForUpload, file);
+          uploadedGalleryFilesRef.current.add(file);
+        } catch (error) {
+          toast.error("Hotspot saved, but an image upload failed. Click Save again to retry only remaining images; no new hotspot will be created.");
+          console.warn("Hotspot gallery upload failed after master save", error);
+          return;
+        }
       }
 
       toast.success("Hotspot saved successfully");

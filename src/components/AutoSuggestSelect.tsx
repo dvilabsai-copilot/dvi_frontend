@@ -201,7 +201,7 @@ dropdownPlacement = "auto",
       const rank = (name: string): number => {
         const label = name.trim().toLowerCase();
         if (/\b(bus\s*(?:stand|station|terminal|stop|depot|terminus)|cmbt|mofussil)\b/.test(label)) return 2;
-        if (/\b(railway|rail\s*station|train\s*station|railroad|junction|jct|central\s*station|rly)\b/.test(label)) return 1;
+        if (/\b(railway|rail\s*station|train\s*station|railroad|junction|jct|central\s*station|egmore(?:\s+(?:railway\s+)?station)?|rly)\b/.test(label)) return 1;
         if (/\b(airport|air\s*terminal|aerodrome)\b/.test(label)) return 0;
         return 3;
       };

@@ -360,6 +360,8 @@ const showTravelExpertToursCounters =
 const [travelExpertLocationAdd, setTravelExpertLocationAdd] = useState<{
   field: "arrival" | "departure";
   searched: string;
+  // Tracks a successful POST so retries never create the same location twice.
+  savedName?: string;
 } | null>(null);
 
 const handleTravelExpertAddLocation = async (payload: CreateLocationPayload): Promise<boolean> => {
@@ -375,10 +377,26 @@ const handleTravelExpertAddLocation = async (payload: CreateLocationPayload): Pr
     return false;
   }
 
+  const nameToRefresh = travelExpertLocationAdd.savedName || name;
+  if (!travelExpertLocationAdd.savedName) {
+    try {
+      await locationsApi.create(payload);
+      // The POST succeeded. Only the dropdown refresh is retryable now.
+      setTravelExpertLocationAdd((current) => current
+        ? { ...current, savedName: name } : current);
+    } catch (error) {
+      toast({
+        title: "Could not create this location",
+        description: error instanceof Error ? error.message : "Check the details and permissions.",
+        variant: "destructive",
+      });
+      return false;
+    }
+  }
+
   try {
-    await locationsApi.create(payload);
-    // Re-query the authoritative itinerary source list: never invent a selectable location.
-    const canonicalName = await onLocationCreated(name);
+    // Use the backend's actual option list; no fabricated select values.
+    const canonicalName = await onLocationCreated(nameToRefresh);
     if (travelExpertLocationAdd.field === "arrival") {
       setArrivalLocation(canonicalName);
     } else {
@@ -389,11 +407,12 @@ const handleTravelExpertAddLocation = async (payload: CreateLocationPayload): Pr
     return true;
   } catch (error) {
     toast({
-      title: "Could not add this location",
-      description: error instanceof Error ? error.message : "Check the location details and permissions, then try again.",
+      title: "Location saved, but the dropdown did not refresh",
+      description: "Click Save again to retry the dropdown refresh; the location will not be created twice. " +
+        (error instanceof Error ? error.message : ""),
       variant: "destructive",
     });
-    return false; // Keep the dialog open and preserve the form fields.
+    return false;
   }
 };
 
