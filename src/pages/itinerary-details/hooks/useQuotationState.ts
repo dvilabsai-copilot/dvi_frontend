@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+export const LEAD_GUEST_SALUTATIONS = ["Mr", "Ms", "Mrs", "Miss", "Mx", "Dr"] as const;
+
 export type AdditionalPassenger = {
   title: string;
   name: string;

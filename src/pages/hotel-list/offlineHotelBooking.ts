@@ -85,6 +85,7 @@ export type OfflineHotelBookingDefaults = {
 };
 
 export type OfflineVoucherTemplate = "hotel-voucher";
+export type ItineraryLeadGuest = { salutation: string; name: string };
 
 export const offlineVoucherStay = ({ routeId, hotelKey, checkIn, checkOut, hotelName, destination }: OfflineBookingStay): OfflineVoucherStay => ({
   routeId, hotelKey, checkIn, checkOut, hotelName, destination: destination || "",
@@ -97,6 +98,10 @@ const endpoint = (planId: number, groupType: number) =>
   `/itineraries/${planId}/offline-hotel-bookings/${groupType}`;
 
 export const offlineHotelBookingApi = {
+  leadGuest: (planId: number, signal?: AbortSignal): Promise<ItineraryLeadGuest> =>
+    api(`/hotel-blocks/lead-guest/${planId}`, { signal, cache: "no-store", redirectOnForbidden: false }),
+  saveLeadGuest: (planId: number, guest: ItineraryLeadGuest): Promise<ItineraryLeadGuest> =>
+    api(`/hotel-blocks/lead-guest/${planId}`, { method: "PUT", body: guest, redirectOnForbidden: false }),
   roomCategories: async (planId: number, groupType: number, stay: OfflineBookingStay, signal: AbortSignal) => {
     const delimiter = stay.hotelKey.indexOf(":");
     const { rooms } = await getHotelRoomCategories({

@@ -128,6 +128,7 @@ confirmRequiredAmount,
 }: QuotationConfirmationModalControllerProps) {
   const lastPersistedGuestDetailsRef = useRef("");
   const guestDetailsSignature = JSON.stringify({
+    salutation: String(guestDetails.salutation || "").trim(),
     name: String(guestDetails.name || "").trim(),
     age: String(guestDetails.age ?? "").trim(),
     contactNo: String(guestDetails.contactNo || "").trim(),
@@ -246,6 +247,7 @@ confirmRequiredAmount,
         if (Object.keys(savedGuest).length > 0) {
           setGuestDetails((previous) => ({ ...previous, ...savedGuest } as GuestDetails));
           lastPersistedGuestDetailsRef.current = JSON.stringify({
+            salutation: String(savedGuest.salutation || "").trim(),
             name: String(savedGuest.name || "").trim(),
             age: String(savedGuest.age ?? "").trim(),
             contactNo: String(savedGuest.contactNo || "").trim(),

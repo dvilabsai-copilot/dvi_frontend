@@ -42,6 +42,7 @@ const waitForBookingToClose = () => waitFor(() =>
 describe("Offline Booking from the Hotel List", () => {
   beforeEach(() => {
     vi.spyOn(ItineraryService, "getDetails").mockResolvedValue({});
+    vi.spyOn(offlineHotelBookingApi, "leadGuest").mockResolvedValue({ name: "", salutation: "" });
     vi.spyOn(offlineHotelBookingApi, "roomCategories").mockResolvedValue(["Deluxe Double Room"]);
     vi.spyOn(offlineHotelBookingApi, "defaults").mockResolvedValue({
       confirmedBy: "Assigned Travel Expert",
@@ -50,6 +51,65 @@ describe("Offline Booking from the Hotel List", () => {
         "tbo:vsr_52": { emails: ["booking@cloud-valley.example"], phone: "9876543200" },
       },
     });
+  });
+
+  it("saves one lead guest for the itinerary and restores it when Hotel Stays reopens", async () => {
+    const user = userEvent.setup();
+    const rows = hotels.filter((hotel) => hotel.groupType === 1);
+    const stays = getOfflineBookingStays(rows, 1);
+    const bookings = stays.map((entry) => ({
+      ...entry, version: 1, details: { ...entry.defaults, emails: ["hotel@example.test"] },
+    }));
+    vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue(bookings);
+    let savedGuest = { name: "", salutation: "" };
+    vi.mocked(offlineHotelBookingApi.leadGuest).mockImplementation(async () => savedGuest);
+    const saveGuest = vi.spyOn(offlineHotelBookingApi, "saveLeadGuest")
+      .mockRejectedValueOnce(new Error("Guest details could not be saved."))
+      .mockImplementation(async (_, guest) => { savedGuest = guest; return guest; });
+    const preview = vi.spyOn(offlineHotelBookingApi, "previewVoucher").mockResolvedValue({
+      subject: "Voucher (Test Guest)", html: "<p>Guest Name: Dr. Test Guest</p>",
+    });
+    const send = vi.spyOn(offlineHotelBookingApi, "sendVouchers").mockResolvedValue({
+      results: bookings.map((entry) => ({ key: offlineBookingKey(entry), status: "sent" })),
+    });
+    render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={rows} roomCount={1} groupChanging={false} />);
+    await user.click(bookingButton());
+    const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    const form = await dialog.findByRole("form", { name: "Itinerary lead guest" });
+    const actions = await dialog.findByRole("region", { name: "Email Actions" });
+    expect(form.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const name = within(form).getByRole("textbox", { name: "Lead Guest Name" });
+    const title = within(form).getByRole("combobox", { name: "Salutation" });
+    const saveButton = within(form).getByRole("button", { name: "Save Lead Guest" });
+    await waitFor(() => expect(name).toBeEnabled());
+    expect(saveButton).toBeDisabled();
+    await user.selectOptions(title, "Dr");
+    await user.type(name, "  Test Guest  ");
+    const previewButton = within(actions).getByRole("button", { name: "Preview Voucher" });
+    expect(previewButton).toBeDisabled();
+    await user.click(saveButton);
+    expect(await within(form).findByRole("alert")).toHaveTextContent("Guest details could not be saved.");
+    expect(name).toHaveValue("  Test Guest  ");
+    await user.click(saveButton);
+    expect(await within(form).findByText("Saved for this itinerary")).toBeInTheDocument();
+    expect(saveGuest).toHaveBeenLastCalledWith(42, { name: "Test Guest", salutation: "Dr" });
+
+    await user.click(previewButton);
+    const voucher = within(await screen.findByRole("dialog", { name: "Preview Voucher" }));
+    expect(await voucher.findByTitle("Hotel voucher email")).toHaveAttribute("srcdoc", "<p>Guest Name: Dr. Test Guest</p>");
+    expect(preview).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    await user.click(within(actions).getByRole("button", { name: "Send to All Hotels" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(42, 1, "hotel-voucher", expect.any(Array)));
+    expect(send.mock.calls[0][3]).toHaveLength(2);
+    expect(saveGuest).toHaveBeenCalledTimes(2);
+
+    await user.click(await dialog.findByRole("button", { name: "Close", exact: true }));
+    await waitForBookingToClose();
+    await user.click(bookingButton());
+    const reopened = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    await waitFor(() => expect(reopened.getByRole("textbox", { name: "Lead Guest Name" })).toHaveValue("Test Guest"));
+    expect(reopened.getByRole("combobox", { name: "Salutation" })).toHaveValue("Dr");
   });
 
   afterEach(() => {
