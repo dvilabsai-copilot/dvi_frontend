@@ -224,8 +224,8 @@ describe("Offline Booking from the Hotel List", () => {
       expect(await voucherDialog.findByTitle("Hotel voucher email")).toHaveAttribute("srcdoc", "<h1>Voucher</h1>");
       await user.click(voucherDialog.getByRole("button", { name: "Close" }));
       await user.selectOptions(category, "Deluxe Double Room");
-      await user.click(dialog.getByRole("button", { name: "Save Booking" }));
-      await waitForBookingToClose();
+      await user.click(dialog.getByRole("button", { name: "Save", exact: true }));
+      const submit = await dialog.findByRole("button", { name: "Submit", exact: true });
       expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({
         checkIn: dates[0], checkOut: "2026-12-18",
         details: expect.objectContaining({
@@ -234,6 +234,8 @@ describe("Offline Booking from the Hotel List", () => {
           })),
         }),
       }));
+      await user.click(submit);
+      await waitForBookingToClose();
       view.unmount();
     }
     const existingFirstNight = { ...fullStay, checkOut: dates[1], version: 2, details: fullStay.defaults };
@@ -242,15 +244,15 @@ describe("Offline Booking from the Hotel List", () => {
       [10, dates[0], dates[1]], [11, dates[1], "2026-12-18"],
     ]);
     expect(split[1].defaults.rooms.map(room => room.nightDate)).toEqual(dates.slice(1));
-  });
+  }, 15000);
 
-  it("closes after a successful save and restores the saved stay after remount", async () => {
+  it("opens the next unsaved stay, finishes on Submit, and restores saved stays after remount", async () => {
     setRole(USER_ROLES.ADMIN);
     const savedByGroup: Record<number, SavedOfflineBooking[]> = {};
     const list = vi.spyOn(offlineHotelBookingApi, "list").mockImplementation(async (_, group) => savedByGroup[group] ?? []);
     const save = vi.spyOn(offlineHotelBookingApi, "save").mockImplementation(async (_, group, details) => {
       const saved = { ...details, version: details.version + 1 };
-      savedByGroup[group] = [saved];
+      savedByGroup[group] = [...(savedByGroup[group] ?? []).filter(entry => offlineBookingKey(entry) !== offlineBookingKey(saved)), saved];
       return saved;
     });
     const notifySaved = vi.spyOn(toast, "success");
@@ -276,8 +278,10 @@ describe("Offline Booking from the Hotel List", () => {
     await user.click(editor.getByRole("button", { name: "Add Policy Row" }));
     fireEvent.change(editor.getByLabelText("Before date"), { target: { value: "2027-01-09" } });
     fireEvent.change(editor.getByLabelText("Cancellation %"), { target: { value: "50" } });
-    await user.click(editor.getByRole("button", { name: "Save Booking" }));
-    await waitForBookingToClose();
+    await user.type(dialog.getByRole("searchbox", { name: "Search hotel" }), "Cloud Valley");
+    await user.click(editor.getByRole("button", { name: "Save", exact: true }));
+    const next = within(await dialog.findByRole("form", { name: "Booking details for Tea Castle" }));
+    expect(dialog.getByRole("searchbox", { name: "Search hotel" })).toHaveValue("");
     expect(notifySaved).toHaveBeenCalledWith("Booking details saved.");
     expect(save).toHaveBeenCalledWith(42, 1, expect.objectContaining({
       hotelKey: "tbo:vsr_52", routeId: 12, checkIn: "2027-01-12", checkOut: "2027-01-13", version: 0,
@@ -287,6 +291,12 @@ describe("Offline Booking from the Hotel List", () => {
         cancellationPolicies: [{ beforeDate: "2027-01-09", percentage: 50 }],
       }),
     }));
+    await user.click(next.getByRole("button", { name: "Save", exact: true }));
+    const submit = await next.findByRole("button", { name: "Submit", exact: true });
+    expect(save).toHaveBeenCalledTimes(2);
+    await user.click(submit);
+    await waitForBookingToClose();
+    expect(save).toHaveBeenCalledTimes(2);
     expect(bookingButton()).toHaveFocus();
     view.unmount();
 
@@ -301,9 +311,12 @@ describe("Offline Booking from the Hotel List", () => {
     expect(dialog.getByLabelText("Email ID")).toHaveValue("contact@example.com");
     expect(dialog.getByLabelText("Rate / room / night")).toHaveValue(4500);
     expect(dialog.getByLabelText("Cancellation %")).toHaveValue(50);
-    await user.click(dialog.getByRole("button", { name: "Save Booking" }));
+    expect(dialog.getByRole("button", { name: "Submit", exact: true })).toBeVisible();
+    fireEvent.change(dialog.getByLabelText("Rate / room / night"), { target: { value: "4550" } });
+    await user.click(dialog.getByRole("button", { name: "Save", exact: true }));
+    await user.click(await dialog.findByRole("button", { name: "Submit", exact: true }));
     await waitForBookingToClose();
-    expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({ version: 1 }));
+    expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({ hotelKey: "tbo:vsr_52", version: 1 }));
 
     const secondGroup = screen.getByRole("tab", { name: /Recommended #2/ });
     await user.click(secondGroup);
@@ -315,6 +328,37 @@ describe("Offline Booking from the Hotel List", () => {
     expect(dialog.queryByRole("button", { name: /Cloud Valley/ })).toBeNull();
     expect(list).toHaveBeenLastCalledWith(42, 2, expect.any(AbortSignal));
   }, 15000);
+
+  it("advances from a saved Bellmount stay without rewriting it and saves Coffee Routes before Submit", async () => {
+    const rows = [
+      stay({ hotelName: "Bellmount Resorts" }),
+      stay({ hotelName: "Coffee Routes", hotelId: 456, hotelCode: "456", itineraryRouteId: 11, date: "2027-01-11", selectionId: 2 }),
+    ];
+    const [bellmount] = getOfflineBookingStays(rows, 1);
+    const list = vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([{
+      ...bellmount,
+      version: 3,
+      details: { ...bellmount.defaults, status: "confirmed", confirmedBy: "Reservations", phone: "9876543210", emails: ["hotel@example.test"] },
+    }]);
+    const save = vi.spyOn(offlineHotelBookingApi, "save").mockImplementation(async (_, __, booking) => ({
+      ...booking, version: 1,
+    }));
+    const send = vi.spyOn(offlineHotelBookingApi, "sendVouchers");
+    const user = userEvent.setup();
+    render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={rows} roomCount={1} groupChanging={false} />);
+    await user.click(bookingButton());
+    const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    const first = within(await dialog.findByRole("form", { name: "Booking details for Bellmount Resorts" }));
+    await user.click(first.getByRole("button", { name: "Save", exact: true }));
+    const next = within(await dialog.findByRole("form", { name: "Booking details for Coffee Routes" }));
+    expect(save).not.toHaveBeenCalled();
+    await user.click(next.getByRole("button", { name: "Save", exact: true }));
+    await user.click(await next.findByRole("button", { name: "Submit", exact: true }));
+    await waitForBookingToClose();
+    expect(save).toHaveBeenCalledExactlyOnceWith(42, 1, expect.objectContaining({ hotelKey: "offline:456", version: 0 }));
+    expect(send).not.toHaveBeenCalled();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
 
   it("allows Travel Experts to reopen after errors and keeps unsaved inputs when a save fails", async () => {
     setRole(USER_ROLES.TRAVEL_EXPERT);
@@ -331,10 +375,10 @@ describe("Offline Booking from the Hotel List", () => {
     fireEvent.change(await dialog.findByLabelText("Confirmed by"), { target: { value: "Nandini" } });
     fireEvent.change(dialog.getByLabelText("Mobile number"), { target: { value: "" } });
     await user.selectOptions(dialog.getByLabelText("Status"), "confirmed");
-    await user.click(dialog.getByRole("button", { name: "Save Booking" }));
+    await user.click(dialog.getByRole("button", { name: "Save", exact: true }));
     expect(save).not.toHaveBeenCalled();
     await user.selectOptions(dialog.getByLabelText("Status"), "pending");
-    await user.click(dialog.getByRole("button", { name: "Save Booking" }));
+    await user.click(dialog.getByRole("button", { name: "Save", exact: true }));
     expect(await dialog.findByRole("alert")).toHaveTextContent("This stay was updated.");
     expect(screen.getByRole("dialog", { name: "Hotel Stays" })).toBeVisible();
     expect(dialog.getByLabelText("Confirmed by")).toHaveValue("Nandini");
@@ -497,7 +541,7 @@ describe("Offline Booking from the Hotel List", () => {
     ]);
   }, 15000);
 
-  it("keeps other hotel drafts after saving, closing, and switching recommendations", async () => {
+  it("keeps another hotel's draft when saving advances to it", async () => {
     setRole(USER_ROLES.ADMIN);
     const savedHotels: SavedOfflineBooking[] = [];
     vi.spyOn(offlineHotelBookingApi, "list").mockImplementation(async (_, group) => group === 1 ? [...savedHotels] : []);
@@ -523,17 +567,12 @@ describe("Offline Booking from the Hotel List", () => {
     expect(dialog.getByRole("button", { name: /Tea Castle.*Awaiting.*Unsaved/ })).toBeVisible();
     expect(save).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    await user.click(dialog.getByRole("button", { name: "Save Booking" }));
-    await waitForBookingToClose();
+    await user.click(dialog.getByRole("button", { name: "Save", exact: true }));
+    expect(await dialog.findByRole("form", { name: "Booking details for Cloud Valley" })).toBeVisible();
     expect(save.mock.calls.map(([, , booking]) => [booking.routeId, booking.details.status])).toEqual([[10, "confirmed"]]);
-    await user.click(screen.getByRole("tab", { name: /Recommended #2/ }));
-    await user.click(screen.getByRole("tab", { name: /Recommended #1/ }));
-    await user.click(bookingButton());
-    dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
-    expect(await dialog.findByRole("button", { name: /Tea Castle.*Confirmed/ })).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: /Cloud Valley.*Awaiting.*Unsaved/ }));
     expect(status()).toHaveValue("cancelled");
-    await user.click(dialog.getByRole("button", { name: "Save Booking" }));
+    await user.click(dialog.getByRole("button", { name: "Save", exact: true }));
+    await user.click(await dialog.findByRole("button", { name: "Submit", exact: true }));
     await waitForBookingToClose();
     expect(save.mock.calls.map(([, , booking]) => [booking.routeId, booking.details.status])).toEqual([
       [10, "confirmed"], [12, "cancelled"],
