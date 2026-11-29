@@ -304,12 +304,9 @@ confirmRequiredAmount,
 
       if (travellersFromPlan.length > 0 && modalPrefill) {
         setConfirmOccupanciesTemplate(modalPrefill.occupancyTemplate);
-        // Split holds need named passengers for every room in the saved occupancy.
-        if (Object.values(selectedHotelBookings).some(getSavedTboMultiBatchStay)) {
-          setAdditionalAdults(modalPrefill.additionalAdults);
-          setAdditionalChildren(modalPrefill.additionalChildren);
-          setAdditionalInfants(modalPrefill.additionalInfants);
-        }
+        setAdditionalAdults(modalPrefill.additionalAdults);
+        setAdditionalChildren(modalPrefill.additionalChildren);
+        setAdditionalInfants(modalPrefill.additionalInfants);
       }
 
       if (isVehicleOnlyItinerary) {
