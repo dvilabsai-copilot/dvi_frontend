@@ -998,7 +998,6 @@ export const HotelList: React.FC<HotelListProps> = ({
   }, [expandedRowKey, dviHotelPaneScope]);
   const paginationExpansionRef = useRef<string | null>(null);
   const [hotelChangeDialogOpen, setHotelChangeDialogOpen] = useState(false);
-  const [hotelChangeSelectionApplied, setHotelChangeSelectionApplied] = useState(false);
   const [hotelChangeDialogTarget, setHotelChangeDialogTarget] = useState<{
     paneKey: string;
     row: ItineraryHotelRow;
@@ -1913,12 +1912,8 @@ useEffect(() => {
     setHotelChangeDialogTarget(null);
     setHotelChangePaneHost(null);
     onHotelChangeRequestHandled?.();
-    onHotelChangeDialogClosed?.(selectionApplied || hotelChangeSelectionApplied);
-    setHotelChangeSelectionApplied(false);
-    // DVI_HOTEL_PANE_STAY_OPEN_V6: dismissing the change-hotel dialog (even
-    // after a successful selection) must NOT close the underlying hotel list.
-    // Only the explicit "Close hotel list" button is allowed to do that.
-  }, [hotelChangeSelectionApplied, onHotelChangeDialogClosed, onHotelChangeRequestHandled]);
+    onHotelChangeDialogClosed?.(selectionApplied);
+  }, [onHotelChangeDialogClosed, onHotelChangeRequestHandled]);
 
 
   // DVI_HOTEL_CLICK_AWAY_V8: Clicking the page or a non-control area of
@@ -2059,7 +2054,6 @@ useEffect(() => {
     handledHotelChangeRequestRef.current = hotelChangeRequest.requestId;
     const targetPaneKey = getHotelPaneKey(targetRow);
     void (async () => {
-      setHotelChangeSelectionApplied(false);
       setHotelChangeDialogTarget({ paneKey: targetPaneKey, row: targetRow as ItineraryHotelRow });
       setHotelChangeDialogOpen(true);
       if (expandedRowKey !== targetPaneKey) {
@@ -2148,7 +2142,10 @@ useEffect(() => {
     closeExpandedHotelList,
     hotelChangeDialogPaneKey: hotelChangeDialogOpen ? hotelChangeDialogTarget?.paneKey ?? null : null,
     hotelChangePaneHost: hotelChangeDialogOpen ? hotelChangePaneHost : null,
-    onHotelChangeSelectionApplied: hotelChangeDialogOpen ? () => setHotelChangeSelectionApplied(true) : undefined,
+    onHotelChangeSelectionApplied: hotelChangeDialogOpen ? () => {
+      closeHotelChangeDialog(true);
+      closeExpandedHotelList();
+    } : undefined,
     onBeforeConfirmHotelChange: requestChangeHotelHoldRemoval,
     isExternalStayRow,
     getHotelAmountWithRooms,

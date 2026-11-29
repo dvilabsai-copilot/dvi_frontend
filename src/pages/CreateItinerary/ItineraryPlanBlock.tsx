@@ -1350,7 +1350,6 @@ const {
           >
             <Label className="text-sm block mb-1">Arrival *</Label>
         <AutoSuggestSelect
-  prioritizeTransportLocations
   mode="single"
   value={arrivalLocation}
   onChange={(val) => setArrivalLocation(val as string)}
@@ -1375,7 +1374,6 @@ const {
           >
             <Label className="text-sm block mb-1">Departure *</Label>
         <AutoSuggestSelect
-  prioritizeTransportLocations
   mode="single"
   value={departureLocation}
   onChange={(val) => setDepartureLocation(val as string)}

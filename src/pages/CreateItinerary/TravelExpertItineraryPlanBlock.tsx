@@ -81,8 +81,6 @@ import { useItineraryPlanDefaults } from "./helpers/useItineraryPlanDefaults";
 import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
 import { getAuthenticatedUser } from "@/services/accessControl";
-import { AddLocationDialog } from "@/pages/locations/components/AddLocationDialog";
-import { locationsApi, type CreateLocationPayload } from "@/services/locations";
 import { TravelExpertHotelSearchRepeater } from "./TravelExpertHotelSearchRepeater";
 import { TravelExpertToursModernTimePicker } from "./TravelExpertToursModernTimePicker";
 import { TravelExpertHotelDateRangeInput } from "./TravelExpertHotelDateRangeInput";
@@ -122,7 +120,6 @@ isAgentLocked?: boolean;
 isVehicleAgent?: boolean;
 
   locations: LocationOption[];
-  onLocationCreated?: (name: string) => Promise<string>;
   arrivalLocation: string;
   setArrivalLocation: (val: string) => void;
   departureLocation: string;
@@ -243,7 +240,6 @@ setPendingNewAgent,
 isAgentLocked = false,
 isVehicleAgent = false,
 locations,
-  onLocationCreated,
   arrivalLocation,
   setArrivalLocation,
   departureLocation,
@@ -358,45 +354,6 @@ const showTravelExpertToursCounters =
   isTravelExpertPartnerField &&
   pageMode === "create-itinerary" &&
   itineraryPreference === "both";
-const [travelExpertLocationAdd, setTravelExpertLocationAdd] = useState<{
-  field: "arrival" | "departure";
-  searched: string;
-} | null>(null);
-
-const handleTravelExpertAddLocation = async (payload: CreateLocationPayload): Promise<boolean> => {
-  if (!isTravelExpertPartnerField || pageMode !== "create-itinerary" ||
-      !travelExpertLocationAdd || !onLocationCreated) return false;
-
-  const name = String(payload.source_location ?? "").trim();
-  if (!name || !String(payload.source_city ?? "").trim() ||
-      !String(payload.source_state ?? "").trim() ||
-      !String(payload.source_latitude ?? "").trim() ||
-      !String(payload.source_longitude ?? "").trim()) {
-    toast({ title: "Complete all required location details", variant: "destructive" });
-    return false;
-  }
-
-  try {
-    await locationsApi.create(payload);
-    // Re-query the authoritative itinerary source list: never invent a selectable location.
-    const canonicalName = await onLocationCreated(name);
-    if (travelExpertLocationAdd.field === "arrival") {
-      setArrivalLocation(canonicalName);
-    } else {
-      setDepartureLocation(canonicalName);
-    }
-    setTravelExpertLocationAdd(null);
-    toast({ title: "Location available", description: `${canonicalName} is selected.` });
-    return true;
-  } catch (error) {
-    toast({
-      title: "Could not add this location",
-      description: error instanceof Error ? error.message : "Check the location details and permissions, then try again.",
-      variant: "destructive",
-    });
-    return false; // Keep the dialog open and preserve the form fields.
-  }
-};
 // DVI_TE_TOURS_CHILD_POPUP_DISMISS_V1
 const [isToursChildPopupOpen, setIsToursChildPopupOpen] = useState(false);
 const toursChildPopupRef = useRef<HTMLDivElement | null>(null);
@@ -2088,16 +2045,12 @@ const {
         <Label className="mb-1 block text-xs font-semibold">Arrival Place <span className="text-red-500" aria-hidden="true">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
-          prioritizeTransportLocations
           mode="single"
           value={arrivalLocation}
           onChange={(value) => setArrivalLocation(value as string)}
           options={locationOptions}
           placeholder="Choose Location"
           noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
-          onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
-            ? (searched) => setTravelExpertLocationAdd({ field: "arrival", searched })
-            : undefined}
         />
         {validationErrors?.arrivalLocation && (
           <p className="mt-1 text-xs text-red-600">{validationErrors.arrivalLocation}</p>
@@ -2144,16 +2097,12 @@ const {
         <Label className="mb-1 block text-xs font-semibold">Departure Place <span className="text-red-500" aria-hidden="true">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
-          prioritizeTransportLocations
           mode="single"
           value={departureLocation}
           onChange={(value) => setDepartureLocation(value as string)}
           options={locationOptions}
           placeholder="Choose Location"
           noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
-          onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
-            ? (searched) => setTravelExpertLocationAdd({ field: "departure", searched })
-            : undefined}
         />
         {validationErrors?.departureLocation && (
           <p className="mt-1 text-xs text-red-600">{validationErrors.departureLocation}</p>
@@ -2382,16 +2331,12 @@ className="h-9"
             <Label className="text-sm block mb-1">Arrival <span className="dvi-required-star">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
-          prioritizeTransportLocations
   mode="single"
   value={arrivalLocation}
   onChange={(val) => setArrivalLocation(val as string)}
   options={locationOptions}
   placeholder="Choose Location"
   noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
-  onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
-    ? (searched) => setTravelExpertLocationAdd({ field: "arrival", searched })
-    : undefined}
 />
             {validationErrors?.arrivalLocation && (
               <p className="mt-1 text-xs text-red-500">
@@ -2411,16 +2356,12 @@ className="h-9"
             <Label className="text-sm block mb-1">Departure <span className="dvi-required-star">*</span></Label>
         <AutoSuggestSelect
           prioritizeMainLocation
-          prioritizeTransportLocations
   mode="single"
   value={departureLocation}
   onChange={(val) => setDepartureLocation(val as string)}
   options={locationOptions}
   placeholder="Choose Location"
   noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
-  onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
-    ? (searched) => setTravelExpertLocationAdd({ field: "departure", searched })
-    : undefined}
 />
             {validationErrors?.departureLocation && (
               <p className="mt-1 text-xs text-red-500">
@@ -3609,12 +3550,6 @@ day:
         </>
       )}
       </CardContent>
-      <AddLocationDialog
-        open={Boolean(travelExpertLocationAdd)}
-        onClose={() => setTravelExpertLocationAdd(null)}
-        onSubmit={handleTravelExpertAddLocation}
-        initialSourceLocation={travelExpertLocationAdd?.searched ?? ""}
-      />
     </Card>
   );
 };
