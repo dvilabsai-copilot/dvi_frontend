@@ -34,6 +34,7 @@ type RoomsBlockProps = {
 
 const MAX_ADULTS_PER_ROOM = 3;
 const MAX_OCCUPANTS_PER_ROOM = 4;
+const ROOM_PAX_WARNING = "Room limit reached! Maximum 4 Pax per room (Adults + Children). Please add another room.";
 const MAX_ROOMS = 25;
 
 const getAutomaticExtraBeds = (adults: number): number =>
@@ -188,6 +189,7 @@ export const RoomsBlock = ({ itineraryPreference, summaryOnly = false, rooms, se
   const [roomsExpanded, setRoomsExpanded] = useState(false);
   const [maxRoomOccupancyAlertRoomId, setMaxRoomOccupancyAlertRoomId] = useState<number | null>(null);
   const [roomValidationMessage, setRoomValidationMessage] = useState<string | null>(null);
+  const [roomPaxWarningScope, setRoomPaxWarningScope] = useState<"default" | number | null>(null);
   const [stagedDefaultRoomTemplate, setStagedDefaultRoomTemplate] = useState<RoomTemplate | null>(null);
   const displayedDefaultRoom = stagedDefaultRoomTemplate || defaultRoomTemplate;
 
@@ -221,6 +223,7 @@ const validateRoomChange = (
   adults: number,
   children: number,
   infants: number,
+  scope: "default" | number,
 ): boolean => {
   const currentAdults = Math.max(Number(room.adults || 0), 0);
   const currentChildren = Math.max(Number(room.children || 0), 0);
@@ -254,6 +257,19 @@ const validateRoomChange = (
     ) &&
     nextPaidOccupants <= currentPaidOccupants;
 
+  const paidOccupants = adults + children;
+  const exceedsInfantAllowance =
+    (paidOccupants < MAX_OCCUPANTS_PER_ROOM && paidOccupants + infants > MAX_OCCUPANTS_PER_ROOM) ||
+    (paidOccupants === MAX_OCCUPANTS_PER_ROOM && infants > 1);
+  if (!isReducingLegacyInvalidOccupancy && (
+    adults > MAX_ADULTS_PER_ROOM ||
+    paidOccupants > MAX_OCCUPANTS_PER_ROOM ||
+    exceedsInfantAllowance
+  )) {
+    setRoomPaxWarningScope(scope);
+    return false;
+  }
+  setRoomPaxWarningScope(null);
   if (
     !isReducingLegacyInvalidOccupancy &&
     !validateCombination(adults, children, infants)
@@ -336,12 +352,12 @@ const validateRoomChange = (
   };
 
   const handleDefaultCountsChange = (adults: number, children: number, infants: number) => {
-    if (!validateRoomChange(displayedDefaultRoom, adults, children, infants)) return;
+    if (!validateRoomChange(displayedDefaultRoom, adults, children, infants, "default")) return;
     stageOrApplyDefaultEdit({ ...displayedDefaultRoom, adults, children, infants, extraBeds: getAutomaticExtraBeds(adults) });
   };
 
   const handleActualCountsChange = (room: RoomRow, adults: number, children: number, infants: number) => {
-    if (!validateRoomChange(room, adults, children, infants)) return;
+    if (!validateRoomChange(room, adults, children, infants, room.id)) return;
     updateActualRoom(room.id, { adults, children, infants, extraBeds: getAutomaticExtraBeds(adults) });
     if (adults === 2 && children === 2 && infants === 1) setMaxRoomOccupancyAlertRoomId(room.id);
   };
@@ -600,9 +616,9 @@ const validateRoomChange = (
       <div className={summaryOnly ? "hidden" : "overflow-hidden rounded-xl border border-[#ebe5f1] bg-white shadow-sm"}>
         <div className="flex flex-col gap-3 border-b border-[#eee8f3] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"><div><h3 className="text-base font-semibold text-[#312746]">Room Configuration</h3><p className="mt-0.5 text-xs text-[#8c8498]">Set a Default Room, then customize individual rooms only when needed.</p></div><div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-xs text-[#746b80]">Total Rooms<Input type="number" min={1} max={MAX_ROOMS} value={targetRoomCount} aria-label="Total Rooms" className="h-9 w-16 border-[#e3d8eb] bg-white text-center" onChange={(event) => handleTotalRoomsChange(Number(event.target.value))} /></label><Button type="button" variant="outline" disabled={targetRoomCount >= MAX_ROOMS} onClick={() => handleTotalRoomsChange(targetRoomCount + 1)} className="h-9 border-[#c93bc4] px-4 text-[#b526b0] hover:bg-[#fff4ff] hover:text-[#9e1999]"><Plus className="mr-1.5 h-4 w-4" />Add Room</Button><Button type="button" variant="outline" aria-expanded={roomsExpanded} aria-controls="individual-room-list" onClick={() => setRoomsExpanded((expanded) => !expanded)} className="h-9 border-[#7c5bd6] px-4 text-[#6542b5]">{roomsExpanded ? "Close Rooms" : "Edit Individual Rooms"}<ChevronDown className={`ml-1.5 h-4 w-4 transition-transform ${roomsExpanded ? "rotate-180" : ""}`} /></Button></div></div>
 
-        <div className="border-b border-[#eee8f3] bg-[#fcfaff] px-4 py-4 sm:px-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold text-[#312746]">Default Room</h4><p className="text-xs text-[#8c8498]">Template only — not saved as a room or traveller.</p></div><span className="rounded-full bg-[#f2e8ff] px-2.5 py-1 text-[10px] font-medium text-[#6941a5]">Applied to new rooms</span></div><OccupancyEditor room={displayedDefaultRoom} label="Default" onCountsChange={handleDefaultCountsChange} onChildAgeChange={handleDefaultChildAgeChange} onChildBedTypeChange={handleDefaultBedTypeChange} />{defaultOccupancyAlertChildIndex >= 0 && <OccupancyAlert onAddExtraBed={() => handleAddExtraBedForDefault(defaultOccupancyAlertChildIndex)} onProceedWithoutExtraBed={() => handleProceedWithoutExtraBedForDefault(defaultOccupancyAlertChildIndex)} />}{customRoomCount > 0 && <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{customRoomCount} individual {customRoomCount === 1 ? "room is" : "rooms are"} customized. Changing the Default Room will ask before replacing those customizations.</p>}</div>
+        <div className="border-b border-[#eee8f3] bg-[#fcfaff] px-4 py-4 sm:px-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold text-[#312746]">Default Room</h4><p className="text-xs text-[#8c8498]">Template only — not saved as a room or traveller.</p></div><span className="rounded-full bg-[#f2e8ff] px-2.5 py-1 text-[10px] font-medium text-[#6941a5]">Applied to new rooms</span></div><OccupancyEditor room={displayedDefaultRoom} label="Default" onCountsChange={handleDefaultCountsChange} onChildAgeChange={handleDefaultChildAgeChange} onChildBedTypeChange={handleDefaultBedTypeChange} />{roomPaxWarningScope === "default" && <p role="alert" aria-live="polite" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{ROOM_PAX_WARNING}</p>}{defaultOccupancyAlertChildIndex >= 0 && <OccupancyAlert onAddExtraBed={() => handleAddExtraBedForDefault(defaultOccupancyAlertChildIndex)} onProceedWithoutExtraBed={() => handleProceedWithoutExtraBedForDefault(defaultOccupancyAlertChildIndex)} />}{customRoomCount > 0 && <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{customRoomCount} individual {customRoomCount === 1 ? "room is" : "rooms are"} customized. Changing the Default Room will ask before replacing those customizations.</p>}</div>
 
-        {roomsExpanded && <div id="individual-room-list" role="region" className="max-h-[55vh] overflow-y-auto divide-y divide-[#eee8f3] lg:max-h-[560px]" aria-label="Individual room editors">{rooms.map((room, index) => { const isTemplateManagedRoom = areRoomTemplatesEqual(room, defaultRoomTemplate); const alertChildIndex = isTemplateManagedRoom ? -1 : getOccupancyAlertChildIndex(room); return <div key={room.id} className="relative px-4 py-4 sm:px-5">{rooms.length > 1 && <Button type="button" variant="ghost" size="icon" aria-label={`Delete room ${index + 1}`} onClick={() => handleDeleteRoom(room.id)} className="absolute right-3 top-3 h-8 w-8 text-[#ef5a61] hover:bg-[#fff1f1] hover:text-[#dc343d]"><Trash2 className="h-4 w-4" /></Button>}<OccupancyEditor room={room} label={`#Room ${index + 1}`} onCountsChange={(adults, children, infants) => handleActualCountsChange(room, adults, children, infants)} onChildAgeChange={(childIndex, value) => handleActualChildAgeChange(room.id, childIndex, value)} onChildBedTypeChange={(childIndex, bedType) => handleActualBedTypeChange(room, childIndex, bedType)} />{alertChildIndex >= 0 && <OccupancyAlert onAddExtraBed={() => handleAddExtraBedForChild(room.id, alertChildIndex)} onAddAdditionalRoom={() => handleAddAdditionalRoomForChild(room.id, alertChildIndex)} onProceedWithoutExtraBed={() => handleProceedWithoutExtraBed(room.id, alertChildIndex)} />}</div>; })}</div>}
+        {roomsExpanded && <div id="individual-room-list" role="region" className="max-h-[55vh] overflow-y-auto divide-y divide-[#eee8f3] lg:max-h-[560px]" aria-label="Individual room editors">{rooms.map((room, index) => { const isTemplateManagedRoom = areRoomTemplatesEqual(room, defaultRoomTemplate); const alertChildIndex = isTemplateManagedRoom ? -1 : getOccupancyAlertChildIndex(room); return <div key={room.id} className="relative px-4 py-4 sm:px-5">{rooms.length > 1 && <Button type="button" variant="ghost" size="icon" aria-label={`Delete room ${index + 1}`} onClick={() => handleDeleteRoom(room.id)} className="absolute right-3 top-3 h-8 w-8 text-[#ef5a61] hover:bg-[#fff1f1] hover:text-[#dc343d]"><Trash2 className="h-4 w-4" /></Button>}<OccupancyEditor room={room} label={`#Room ${index + 1}`} onCountsChange={(adults, children, infants) => handleActualCountsChange(room, adults, children, infants)} onChildAgeChange={(childIndex, value) => handleActualChildAgeChange(room.id, childIndex, value)} onChildBedTypeChange={(childIndex, bedType) => handleActualBedTypeChange(room, childIndex, bedType)} />{roomPaxWarningScope === room.id && <p role="alert" aria-live="polite" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{ROOM_PAX_WARNING}</p>}{alertChildIndex >= 0 && <OccupancyAlert onAddExtraBed={() => handleAddExtraBedForChild(room.id, alertChildIndex)} onAddAdditionalRoom={() => handleAddAdditionalRoomForChild(room.id, alertChildIndex)} onProceedWithoutExtraBed={() => handleProceedWithoutExtraBed(room.id, alertChildIndex)} />}</div>; })}</div>}
         {roomsExpanded && <div className="border-t border-[#eee8f3] px-4 py-3 text-right"><Button type="button" variant="ghost" aria-label="Close individual room editors" onClick={() => setRoomsExpanded(false)}>Close Rooms</Button></div>}
       </div>
 
