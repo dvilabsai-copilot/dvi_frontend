@@ -26,9 +26,38 @@ describe("Supplier voucher page", () => {
     }));
   });
 
+  it("shows the email's branding and booking details on a confirmed Hotel Stays voucher", async () => {
+    vi.spyOn(apiClient, "api").mockResolvedValue({
+      kind: "hotel", reference: "FIX-42", supplierName: "Fixture Hotel", status: "confirmed", canConfirm: false,
+      stays: [{ checkIn: "2027-02-02", checkOut: "2027-02-03", roomCount: 1 }],
+      rooms: [{ category: "Deluxe Room", quantity: 1, rate: 3359.65 }],
+      hotelVoucher: {
+        siteTitle: "DVi Holidays", logoUrl: "https://vouchers.example/uploads/logo/logo.png",
+        greeting: "Dear Mr/Ms Reservations & Sales", welcome: "Greetings from DVi Holidays!",
+        introduction: "Thank you for your support. Please review the stay details below.",
+        guestName: "Mr. Sample Guest", hotelAddress: "12 Tea Hill Road\nMunnar, Kerala 685612",
+        travelExpert: { name: "Assigned Expert", phone: "9876543210", email: "expert@example.com" },
+      },
+    });
+    openVoucher();
+    expect(await screen.findByRole("heading", { name: "Hotel Voucher - Confirmed" })).toBeVisible();
+    expect(screen.getByRole("img", { name: "DVi Holidays logo" })).toHaveAttribute("src", "https://vouchers.example/uploads/logo/logo.png");
+    expect(screen.getByText("Dear Mr/Ms Reservations & Sales")).toBeVisible();
+    expect(screen.getByText("Mr. Sample Guest")).toBeVisible();
+    expect(screen.getByText("12 Tea Hill Road Munnar, Kerala 685612")).toBeVisible();
+    expect(screen.getByText("Assigned Expert - 9876543210")).toBeVisible();
+    expect(screen.getByText("expert@example.com")).toBeVisible();
+    expect(screen.getByText(/Deluxe Room.*3,359\.65/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Confirm Book" })).toBeNull();
+  });
+
   it.each(["hotel", "vehicle"] as const)("offers pending %s confirmation through the signed endpoint", async (kind) => {
     const api = vi.spyOn(apiClient, "api").mockResolvedValueOnce({
       kind, reference: "FIX-42", supplierName: "Fixture supplier", status: "pending", canConfirm: true,
+      ...(kind === "hotel" ? { hotelVoucher: {
+        siteTitle: "DVi Holidays", greeting: "Dear Reservations Team,", welcome: "Greetings from DVi Holidays!",
+        introduction: "Please review and confirm the reservation.", guestName: "", travelExpert: {},
+      } } : {}),
     }).mockResolvedValueOnce({ confirmed: true });
     const user = userEvent.setup();
     openVoucher();

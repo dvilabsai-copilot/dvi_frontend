@@ -19,6 +19,11 @@ type Props = {
 
 type RoomMode = "regular" | "group";
 type GuestType = "adults" | "children" | "infants";
+const ROOM_PAX_WARNING = "Room limit reached! Maximum 4 Pax per room (Adults + Children). Please add another room.";
+const getInfantLimitWarning = (room: RoomRow): string =>
+  Number(room.adults) + Number(room.children) === 4
+    ? "Infant limit reached! Only 1 infant is allowed with 4 adults and children. Please add another room."
+    : "Infant limit reached! Maximum 4 total occupants per room (including infants). Please add another room.";
 
 const MAX_REGULAR_ROOMS = 8;
 const MIN_GROUP_ROOMS = 9;
@@ -152,14 +157,20 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
     setError("");
   };
 
-  const changeOneRoom = (index: number, update: (room: RoomRow) => RoomRow) => {
+  const changeOneRoom = (index: number, update: (room: RoomRow) => RoomRow, guestIncrease = false) => {
     const originalRoom = draftRooms[index];
     if (!originalRoom) return false;
     const proposedRoom = update(originalRoom);
+    if (guestIncrease && proposedRoom === originalRoom) {
+      setError(ROOM_PAX_WARNING);
+      return false;
+    }
     const proposed = draftRooms.map((room, i) => i === index ? proposedRoom : room);
     const issue = getRoomOccupancyValidationError(proposedRoom);
     if (issue) {
-      setError(`Room ${index + 1}: ${issue}`);
+      setError(guestIncrease
+        ? (proposedRoom.infants > originalRoom.infants ? getInfantLimitWarning(originalRoom) : ROOM_PAX_WARNING)
+        : `Room ${index + 1}: ${issue}`);
       return false;
     }
     if (paidTotal(proposed) > paidGuestLimit(proposed.length)) {
@@ -216,7 +227,18 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
         return;
       }
     }
-    setError(`Cannot ${delta > 0 ? "add" : "remove"} this guest. Check room limits and child beds.`);
+    if (delta > 0) {
+      const limit = paidGuestLimit(draftRooms.length);
+      setError(field !== "infants" && paidTotal(draftRooms) >= limit
+        ? `Maximum ${limit} adults and older children allowed.`
+        : field === "infants"
+          ? (draftRooms.some((room) => Number(room.adults) + Number(room.children) === 4 && room.infants >= 1)
+              ? "Infant limit reached! Only 1 infant is allowed with 4 adults and children. Please add another room."
+              : "Infant limit reached! Maximum 4 total occupants per room (including infants). Please add another room.")
+          : ROOM_PAX_WARNING);
+    } else {
+      setError("Cannot remove this guest. Check room limits and child beds.");
+    }
   };
 
   const changeChildAge = (roomIndex: number, childIndex: number, age: number | "") => {
@@ -328,13 +350,16 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
                   <button
                     type="button"
                     aria-label={`Increase ${item.label}`}
-                    disabled={item.field === "rooms" ? draftRooms.length >= maxRooms : (item.field !== "infants" && paidTotal(draftRooms) >= paidGuestLimit(draftRooms.length))}
+                    disabled={item.field === "rooms" && draftRooms.length >= maxRooms}
                     onClick={() => item.field === "rooms" ? changeRoomCount(1) : changeTotal(item.field, 1)}
                     className="flex h-8 w-8 items-center justify-center rounded hover:bg-[#f7f3fc] disabled:cursor-not-allowed disabled:opacity-30"
                   ><Plus className="h-4 w-4" /></button>
                 </div>
               </div>
             ))}
+            {(error || invalidRoom) && (
+              <p role="alert" aria-live="polite" className="rounded-md border border-red-200 bg-red-50 p-2 text-xs font-medium text-red-700">{error || invalidRoom}</p>
+            )}
             </div>
 
             {/* Only the lower child age / bed details and customization scroll. */}
@@ -401,7 +426,7 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
                         <div className="flex shrink-0 items-center gap-1">
                           <Button size="icon" type="button" variant="outline" aria-label={`Remove ${label} from room ${roomIndex + 1}`} disabled={room[field] <= (field === "adults" ? 1 : 0)} onClick={() => changeOneRoom(roomIndex, (current) => nextRoom(current, field, -1))}><Minus className="h-4 w-4" /></Button>
                           <span className="min-w-6 text-center text-sm font-semibold">{room[field]}</span>
-                          <Button size="icon" type="button" variant="outline" aria-label={`Add ${label} to room ${roomIndex + 1}`} onClick={() => changeOneRoom(roomIndex, (current) => nextRoom(current, field, 1))}><Plus className="h-4 w-4" /></Button>
+                          <Button size="icon" type="button" variant="outline" aria-label={`Add ${label} to room ${roomIndex + 1}`} onClick={() => changeOneRoom(roomIndex, (current) => nextRoom(current, field, 1), true)}><Plus className="h-4 w-4" /></Button>
                         </div>
                       </div>
                     ))}
@@ -423,8 +448,6 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
                 ))}
               </div>
             </details>
-            {invalidRoom && <p role="alert" className="text-xs text-red-700">{invalidRoom}</p>}
-            {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">{error}</p>}
             </div>
           </div>
 
