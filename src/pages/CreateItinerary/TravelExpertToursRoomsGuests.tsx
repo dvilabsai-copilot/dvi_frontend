@@ -20,6 +20,10 @@ type Props = {
 type RoomMode = "regular" | "group";
 type GuestType = "adults" | "children" | "infants";
 const ROOM_PAX_WARNING = "Room limit reached! Maximum 4 Pax per room (Adults + Children). Please add another room.";
+const getInfantLimitWarning = (room: RoomRow): string =>
+  Number(room.adults) + Number(room.children) === 4
+    ? "Infant limit reached! Only 1 infant is allowed with 4 adults and children. Please add another room."
+    : "Infant limit reached! Maximum 4 total occupants per room (including infants). Please add another room.";
 
 const MAX_REGULAR_ROOMS = 8;
 const MIN_GROUP_ROOMS = 9;
@@ -164,7 +168,9 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
     const proposed = draftRooms.map((room, i) => i === index ? proposedRoom : room);
     const issue = getRoomOccupancyValidationError(proposedRoom);
     if (issue) {
-      setError(guestIncrease ? ROOM_PAX_WARNING : `Room ${index + 1}: ${issue}`);
+      setError(guestIncrease
+        ? (proposedRoom.infants > originalRoom.infants ? getInfantLimitWarning(originalRoom) : ROOM_PAX_WARNING)
+        : `Room ${index + 1}: ${issue}`);
       return false;
     }
     if (paidTotal(proposed) > paidGuestLimit(proposed.length)) {
@@ -225,7 +231,11 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
       const limit = paidGuestLimit(draftRooms.length);
       setError(field !== "infants" && paidTotal(draftRooms) >= limit
         ? `Maximum ${limit} adults and older children allowed.`
-        : ROOM_PAX_WARNING);
+        : field === "infants"
+          ? (draftRooms.some((room) => Number(room.adults) + Number(room.children) === 4 && room.infants >= 1)
+              ? "Infant limit reached! Only 1 infant is allowed with 4 adults and children. Please add another room."
+              : "Infant limit reached! Maximum 4 total occupants per room (including infants). Please add another room.")
+          : ROOM_PAX_WARNING);
     } else {
       setError("Cannot remove this guest. Check room limits and child beds.");
     }
