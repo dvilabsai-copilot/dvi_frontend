@@ -9,9 +9,9 @@ vi.mock("@/services/GlobalSettingsService", () => ({
   }),
 }));
 
-function RouteEditor({ itineraryPreference }: { itineraryPreference: "both" | "hotel" | "vehicle" }) {
+function RouteEditor({ itineraryPreference, allowCabsHouseboatPreference = false }: { itineraryPreference: "both" | "hotel" | "vehicle"; allowCabsHouseboatPreference?: boolean }) {
   const [routes, setRoutes] = useState([{ id: 1, day: 1, next: "Kochi", preferHouseboats: false }]);
-  const preference = useHouseboatPreference(setRoutes, itineraryPreference);
+  const preference = useHouseboatPreference(setRoutes, itineraryPreference, allowCabsHouseboatPreference);
   const [route] = routes;
   return (
     <>
@@ -29,11 +29,14 @@ function RouteEditor({ itineraryPreference }: { itineraryPreference: "both" | "h
 }
 
 describe("route houseboat preference", () => {
-  it.each(["both", "hotel"] as const)("confirms the initial choice and preserves the switch on cancel for %s trips", async (itineraryPreference) => {
-    render(<RouteEditor itineraryPreference={itineraryPreference} />);
+  it.each(["both", "hotel", "vehicle"] as const)("confirms the initial choice and preserves the switch on cancel for %s trips", async (itineraryPreference) => {
+    render(<RouteEditor itineraryPreference={itineraryPreference} allowCabsHouseboatPreference={itineraryPreference === "vehicle"} />);
     expect(screen.queryByRole("switch")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Choose Alappuzha" }));
     await screen.findByRole("alertdialog", { name: "Would you like to stay on a houseboat in Alleppey?" });
+    if (itineraryPreference === "vehicle") {
+      expect(screen.getByText(/Cabs records an overnight preference only/)).toBeTruthy();
+    }
     fireEvent.click(screen.getByRole("button", { name: "Choose houseboat" }));
     const toggle = screen.getByRole("switch", { name: "Prefer houseboats in Alleppey on day 1" });
     expect(toggle).toBeChecked();
