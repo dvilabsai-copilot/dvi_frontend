@@ -1580,7 +1580,7 @@ return (
       onOpenChange={onMobileToggle}
     >
         <SheetContent data-agent-reference={isAgent ? "true" : undefined} data-sidebar-shell data-agent-panel={isAgent ? "true" : undefined} side="left" className="w-64 p-0 md:hidden">
-          <SidebarContent />
+          {role === USER_ROLES.ADMIN ? SidebarContent() : <SidebarContent />}
         </SheetContent>
       </Sheet>
 
@@ -1590,7 +1590,7 @@ return (
         className="hidden md:flex fixed left-0 top-0 h-screen bg-white border-r flex-col transition-all duration-300"
         style={{ width: collapsed ? "5rem" : "16rem" }}
       >
-        <SidebarContent />
+        {role === USER_ROLES.ADMIN ? SidebarContent() : <SidebarContent />}
       </aside>
     </>
   );
