@@ -1,4 +1,4 @@
-// FILE: src/pages/CreateItinerary/VehicleBlock.tsx
+// FILE: src/pages/CreateItinerary/TravelExpertVehicleBlock.tsx
 
 import "./TravelExpertToursVehicleAgentV6.css"; // DVI_TE_TOURS_VEHICLE_AGENT_V6
 import "./helpers/dviLiveRequiredWarnings.css";
@@ -15,12 +15,18 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { SimpleOption } from "@/services/itineraryDropdownsMock";
-import { getVehicleOptionCapacity } from "./helpers/createItinerary.utils";
+import {
+  compareVehicleCapacityPreference,
+  getVehicleOptionCapacity,
+  getRecommendedVehicleTypeIdForPax,
+  getDraftVehicleRecommendation,
+} from "./helpers/createItinerary.utils";
 import "./TravelExpertToursVehicleLayoutV4.css"; // DVI_TE_TOURS_VEHICLE_LAYOUT_V4
 import { useToast } from "@/components/ui/use-toast";
 
 type VehicleRow = {
   id: number;
+  vehicle_details_id?: number;
   type: string; // vehicle_type_id from DB as string
   count: number;
 };
@@ -45,6 +51,7 @@ type VehicleBlockProps = {
   liveWarningsEnabled?: boolean; // DVI_REQUIRED_V4_PARTNER_MEAL_ROUTE_SPACING_20261129
   travelExpertCabs?: boolean;
   autoMatchPax?: boolean;
+  protectSelection?: boolean;
   totalTravellingPax?: number;
 };
 
@@ -70,19 +77,8 @@ const VehicleTypeSelect = ({
   const [open, setOpen] = useState(false);
   const selectedOptionRef = useRef<HTMLButtonElement | null>(null);
   const selectedOption = options.find((option) => String(option.id) === value);
-  // DVI_TE_SEATING_SORT_V1: Sort Travel Expert vehicle choices by passenger seats.
-  // Prefer explicit label sizes (e.g., 6+1, 7+1, 9 Seat, 12 Seated).
-  // Use existing option capacity when no explicit seat count appears.
-  const getDisplaySeatingCapacity = (option: SimpleOption): number => {
-    const label = String(option.label ?? "").trim();
-    const passengersPlusDriver = label.match(/(\d+)\s*\+\s*1\b/i);
-    if (passengersPlusDriver) return Number(passengersPlusDriver[1]);
-
-    const explicitSeats = label.match(/\b(\d+)\s*(?:seater|seated|seats?|pax|passengers?)\b/i);
-    if (explicitSeats) return Number(explicitSeats[1]);
-
-    return getVehicleOptionCapacity(option) ?? Number.POSITIVE_INFINITY;
-  };
+  const getDisplaySeatingCapacity = (option: SimpleOption): number =>
+    getVehicleOptionCapacity(option) ?? Number.POSITIVE_INFINITY;
 
   // UI-only sorting: no change to option IDs, API values, prices or auto matching.
   const displayOptions = [...options].sort((a, b) => {
@@ -187,6 +183,7 @@ export const VehicleBlock = ({
   liveWarningsEnabled = true,
   travelExpertCabs = false,
   autoMatchPax = false,
+  protectSelection = false,
   totalTravellingPax = 0,
 }: VehicleBlockProps) => {
   const { toast } = useToast();
@@ -211,61 +208,43 @@ export const VehicleBlock = ({
   }, [selectedVehicleIds, vehicles.length, setVehicles]);
 
 
-  // DVI_TE_AUTO_VEHICLE_MATCH_V3: change vehicle when guest totals change; never guess unknown capacities.
-  // Keep existing valid manual multi-vehicle selections unless they become insufficient.
+  // Manual and saved selections are never replaced by a delayed estimate.
+  const manualVehicleSelectionRef = useRef(false);
   const lastAutoMatchedPaxRef = useRef<number | null>(null);
+  const pax = Number(totalTravellingPax);
+  const draftRecommendation = getDraftVehicleRecommendation(vehicleTypes || [], pax);
   useEffect(() => {
-    const pax = Math.max(0, Math.ceil(Number(totalTravellingPax) || 0));
-    if (!autoMatchPax || pax <= 0) {
-      lastAutoMatchedPaxRef.current = null;
-      return;
-    }
-    if (!hasVehicleTypes) return;
-    const available = vehicleTypes
-      .map((option) => ({ option, capacity: getVehicleOptionCapacity(option) }))
-      .filter((item): item is { option: SimpleOption; capacity: number } =>
-        item.capacity !== null && item.capacity > 0,
-      )
-      .sort((a, b) => a.capacity - b.capacity || String(a.option.label || "").localeCompare(String(b.option.label || "")));
-    if (!available.length) return;
-
-    const previousPax = lastAutoMatchedPaxRef.current;
-    const guestCountChanged = previousPax !== null && previousPax !== pax;
+    if (!showVehicleBlock || !autoMatchPax || protectSelection || !Number.isSafeInteger(pax) || pax <= 0 ||
+        !hasVehicleTypes || selectedVehicleIds.length > 0 || manualVehicleSelectionRef.current) return;
+    const known = vehicleTypes.map((option) => ({ option, capacity: getVehicleOptionCapacity(option) }))
+      .filter((item): item is { option: SimpleOption; capacity: number } => item.capacity !== null);
+    if (!known.length) return;
+    const paxChanged = lastAutoMatchedPaxRef.current !== null && lastAutoMatchedPaxRef.current !== pax;
     lastAutoMatchedPaxRef.current = pax;
-
+    const single = draftRecommendation || getRecommendedVehicleTypeIdForPax({ vehicleTypes, totalTravellingPax: pax });
     setVehicles((previous) => {
-      if (!previous.length) return previous;
-      const capacityOf = (row: VehicleRow) => {
-        const option = vehicleTypes.find((item) => String(item.id) === String(row.type || ""));
-        return getVehicleOptionCapacity(option);
-      };
-      const rowSeats = (row: VehicleRow) => {
-        const capacity = capacityOf(row);
-        const count = Number(row.count);
-        return capacity !== null && Number.isInteger(count) && count > 0
-          ? capacity * count : 0;
-      };
-      const knownAndValid = previous.every((row) => !!row.type && rowSeats(row) > 0);
-      const existingSeats = previous.reduce((sum, row) => sum + rowSeats(row), 0);
-
-      // Preserve manually assembled combinations if they fit.
-      if (previous.length > 1 && knownAndValid && existingSeats >= pax) return previous;
-      // No traveller change: preserve any valid selection, including a larger preferred car.
-      if (!guestCountChanged && knownAndValid && existingSeats >= pax) return previous;
-
-      const lastIndex = previous.length - 1;
-      const seatsInOtherRows = previous.slice(0, lastIndex).reduce((sum, row) => sum + rowSeats(row), 0);
-      const needed = Math.max(1, pax - seatsInOtherRows);
-      const recommendation = available.find((item) => item.capacity >= needed) || available[available.length - 1];
-      const nextType = String(recommendation.option.id);
-      const nextCount = Math.max(1, Math.ceil(needed / recommendation.capacity));
-      const last = previous[lastIndex];
-      if (String(last.type || "") === nextType && Number(last.count) === nextCount) return previous;
-      return previous.map((row, index) => index === lastIndex
-        ? { ...row, type: nextType, count: nextCount }
-        : row);
+      if (manualVehicleSelectionRef.current || previous.length !== 1 || previous[0].vehicle_details_id) return previous;
+      const row = previous[0];
+      const currentCapacity = getVehicleOptionCapacity(vehicleTypes.find((item) => String(item.id) === String(row.type)));
+      const currentCount = Number(row.count);
+      let nextType = single;
+      let nextCount = 1;
+      if (!single) {
+        // Unknown capacity might conceal a suitable single vehicle; do not increase quantity in that case.
+        if (known.length !== vehicleTypes.length) return previous;
+        const ordered = [...known].sort((a, b) => compareVehicleCapacityPreference(a, b));
+        const largest = ordered[ordered.length - 1];
+        if (!largest) return previous;
+        nextType = String(largest.option.id);
+        nextCount = Math.ceil(pax / largest.capacity);
+      } else if (!draftRecommendation && !paxChanged && currentCapacity !== null && currentCapacity >= pax && currentCount === 1) {
+        // Keep a suitable current selection while pricing is pending/unavailable.
+        return previous;
+      }
+      if (String(row.type) === nextType && currentCount === nextCount) return previous;
+      return [{ ...row, type: nextType, count: nextCount }];
     });
-  }, [autoMatchPax, totalTravellingPax, hasVehicleTypes, vehicleTypes, setVehicles]);
+  }, [showVehicleBlock, autoMatchPax, protectSelection, pax, hasVehicleTypes, vehicleTypes, selectedVehicleIds.length, draftRecommendation, setVehicles]);
 
   // Keep hook order stable across renders; conditionally render only after hooks.
   if (!showVehicleBlock) {
@@ -318,9 +297,10 @@ export const VehicleBlock = ({
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={() =>
-                    (removeVehicle ?? internalRemoveVehicle)(vehicle.id)
-                  }
+                  onClick={() => {
+                    manualVehicleSelectionRef.current = true;
+                    (removeVehicle ?? internalRemoveVehicle)(vehicle.id);
+                  }}
                   className={(autoMatchPax && !travelExpertCabs ? "!absolute !right-2 !left-auto !top-2 z-20 flex h-8 w-8 items-center justify-center text-rose-600 hover:bg-rose-50" + " DVI_TE_VEHICLE_DELETE_POSITION_V5" : (autoMatchPax && !travelExpertCabs ? "dvi-te-tours-vehicle-delete-v4 absolute right-3 top-2 z-10 h-7 w-7 text-[#e63963]" : "h-7 w-7 text-[#e63963]")) + (pref === "both" && !travelExpertCabs ? " dvi-te-v6-vehicle-delete" : "")}
                  style={autoMatchPax && !travelExpertCabs ? { position: "absolute", top: 8, right: 8, left: "auto" } : undefined}>
                   <Trash2 className="h-4 w-4" />
@@ -349,20 +329,21 @@ export const VehicleBlock = ({
                   disabled={!hasVehicleTypes}
                   travelExpertCabs={travelExpertCabs}
                    fullVehicleList={autoMatchPax}
-                  onChange={(val) =>
+                  onChange={(val) => {
+                    manualVehicleSelectionRef.current = true;
                     setVehicles((prev) =>
                       prev.map((v) =>
                         v.id === vehicle.id ? { ...v, type: val } : v
                       )
-                    )
-                  }
+                    );
+                  }}
                   onUnavailableOpen={() =>
                     toast({
                       variant: "destructive",
-                      title: "No vehicles available",
+                      title: travelExpertCabs ? "Vehicle types unavailable" : "Please fill Route Details first",
                       description: travelExpertCabs
                         ? "Vehicle types could not be loaded. Please retry or contact support."
-                        : "Check the route dates and the vendor rates for those dates.",
+                        : "Vehicle types will be available once you add at least one day in Route Details.",
                     })
                   }
                 />
@@ -381,7 +362,8 @@ export const VehicleBlock = ({
                 </Label>
                 <Input
                   value={vehicle.count}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    manualVehicleSelectionRef.current = true;
                     setVehicles((prev) =>
                       prev.map((v) =>
                         v.id === vehicle.id
@@ -396,8 +378,8 @@ export const VehicleBlock = ({
                             }
                           : v
                       )
-                    )
-                  }
+                    );
+                  }}
                   type="number"
                   min={1}
                   className="h-9 border-[#e5d7f6]"
@@ -415,13 +397,14 @@ export const VehicleBlock = ({
             if (!travelExpertCabs && !hasVehicleTypes) {
               toast({
                 variant: "destructive",
-                title: "No vehicles available",
+                title: travelExpertCabs ? "Vehicle types unavailable" : "Please fill Route Details first",
                 description: travelExpertCabs
                   ? "Vehicle types could not be loaded. Please retry or contact support."
                   : "You can add vehicles only after filling the Route Details section.",
               });
               return;
             }
+            manualVehicleSelectionRef.current = true;
             (addVehicle ?? internalAddVehicle)();
           }}
           className="bg-[#f054b5] hover:bg-[#e249a9]"

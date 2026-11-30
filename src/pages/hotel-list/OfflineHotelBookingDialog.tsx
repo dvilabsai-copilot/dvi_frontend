@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, BedDouble, CalendarDays, ChevronRight, Loader2, MapPin, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import {
 import styles from "./OfflineHotelBookingDialog.module.css";
 
 type BookingDialogProps = {
+  bottomTriggerContainer?: HTMLSpanElement | null;
   planId: number;
   groupType: number | null;
   groupLabel?: string;
@@ -320,6 +322,7 @@ export function OfflineHotelBookingDialog(props: BookingDialogProps) {
 
 function GroupBookingDialog({
   planId, groupType, groupLabel, rows, savedRoutes, destinations, roomCount, groupChanging, drafts, setDrafts,
+  bottomTriggerContainer,
 }: BookingDialogProps & { drafts: BookingDrafts; setDrafts: (update: (previous: BookingDrafts) => BookingDrafts) => void }) {
   const [openedStays, setOpenedStays] = useState<OfflineBookingStay[] | null>(null);
   const [bookings, setBookings] = useState<Record<string, SavedOfflineBooking> | null>(null);
@@ -342,6 +345,8 @@ function GroupBookingDialog({
   const [checkedStayKeys, setCheckedStayKeys] = useState<Set<string>>(() => new Set());
   const [saveError, setSaveError] = useState("");
   const dialogTitle = useRef<HTMLHeadingElement>(null);
+  const bottomTriggerRef = useRef<HTMLButtonElement>(null);
+  const openedFromBottom = useRef(false);
   const activeStayButton = useRef<HTMLButtonElement>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
 
@@ -547,12 +552,34 @@ function GroupBookingDialog({
           Offline Booking
         </Button>
       </DialogTrigger>
+      {bottomTriggerContainer && createPortal(
+        <Button ref={bottomTriggerRef} type="button" size="sm" variant="outline"
+          className="border-violet-200 text-xs font-semibold text-violet-800 hover:bg-violet-50 hover:text-violet-900"
+          disabled={!planId || !groupType || groupChanging}
+          aria-haspopup="dialog" aria-expanded={stays !== null}
+          onClick={() => {
+            if (!planId || !groupType || groupChanging || stays !== null) return;
+            openedFromBottom.current = true;
+            changeOpen(true);
+          }}>
+          Offline Booking
+        </Button>,
+        bottomTriggerContainer,
+      )}
       {stays && (
         <DialogContent
           className={styles.dialog}
           overlayClassName="bg-slate-950/45"
           hideClose={saving || sending || savingLeadGuest}
           onInteractOutside={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => {
+            if (!openedFromBottom.current) return;
+            openedFromBottom.current = false;
+            if (bottomTriggerRef.current?.isConnected && !bottomTriggerRef.current.disabled) {
+              event.preventDefault();
+              bottomTriggerRef.current.focus();
+            }
+          }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             dialogTitle.current?.focus();

@@ -15,6 +15,7 @@ import {
 export type ClipboardMode = "recommended" | "highlights" | "para";
 
 type ItineraryActionButtonsProps = {
+  offlineBookingSlotRef?: React.RefCallback<HTMLSpanElement>;
   isConfirmedPresentation: boolean;
   onCopyClipboard: (mode: ClipboardMode) => void;
   onDownloadPluckCard: () => void | Promise<void>;
@@ -39,6 +40,7 @@ onBackToTop: () => void;
 
 /** Keeps action menus and presentation-only controls out of the page controller. */
 export const ItineraryActionButtons: React.FC<ItineraryActionButtonsProps> = ({
+  offlineBookingSlotRef,
   isConfirmedPresentation,
   onCopyClipboard,
   onDownloadPluckCard,
@@ -120,6 +122,9 @@ onBackToTop,
     Continue Planning
   </Button>
 </Link>
+            {offlineBookingSlotRef && !readOnly && !isConfirmedItinerary && !isExpiredItinerary && (
+              <span ref={offlineBookingSlotRef} className="contents" />
+            )}
             {(readOnly || isConfirmedItinerary) && <Button variant="outline" className="border-[#dc3545] text-[#dc3545] hover:bg-[#dc3545] hover:text-white" onClick={onExtendTrip}><Trash2 className="mr-2 h-4 w-4" /> Extend Trip</Button>}
             <Button
               className="bg-[#d546ab] hover:bg-[#c03d9f]"

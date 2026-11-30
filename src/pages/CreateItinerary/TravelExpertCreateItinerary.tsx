@@ -1310,6 +1310,8 @@ const [savedEditPlanIds, setSavedEditPlanIds] =
 const nextDraftIdRef = useRef(1);
 
 useCreateItineraryEffects({
+  pageMode, startTime, endTime, embeddedDraft,
+  protectVehicleSelection: Boolean(itineraryPlanId || continueFromPlanId || initialDraft?.savedLeg?.plan),
   setSavedEditLegs: (savedLegs: any[]) => {
     const planIds = savedLegs.map((leg) =>
       Number(leg.plan?.itinerary_plan_ID || 0)
@@ -2521,6 +2523,7 @@ arrivalLocation,
    <CreateItineraryView
   context={{
     embeddedDraft,
+    protectVehicleSelection: Boolean(itineraryPlanId || continueFromPlanId || initialDraft?.savedLeg?.plan),
     dviFreezeDuringSave: Boolean(dviFreezeDuringSave || (dviFreezeApprovedRole && (
       dviFreezeAllRoutesPending || isSaving || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open
     ))),
