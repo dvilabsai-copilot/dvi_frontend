@@ -52,7 +52,7 @@ export function ItineraryDetailsPageView({
   const { open: quotationOpen, onOpenChange: onQuotationOpenChange, ...quotationDialogProps } = quotation;
   return (
     <div className="w-full max-w-full space-y-1 pb-8">
-      {isConfirmedPresentation && <ConfirmedQuoteBanner />}
+      {isConfirmedPresentation && !travelSections.hideCurrentLegContent && <ConfirmedQuoteBanner />}
       <ItineraryRouteProgressOverlay {...routeProgress} />
       <VehicleRouteRestrictionDialog message={routeRestrictionError} onClose={onCloseRouteRestrictionError} />
       <ItineraryDetailsTravelSections {...travelSections} />

@@ -119,7 +119,7 @@ const handleFinalSellingPriceChange = useCallback(
     }
   />
 )}
-{!hideHeader && header.itinerary.quoteRevision && (
+{!hideHeader && !hideCurrentLegContent && header.itinerary.quoteRevision && (
   <QuoteRevisionHistory quoteId={header.itinerary.quoteId} revision={header.itinerary.quoteRevision} />
 )}
 
@@ -138,7 +138,7 @@ const handleFinalSellingPriceChange = useCallback(
           HotelList already shows the validating state, so replacing it with
           an empty/loading block would make the hotel section disappear while
           its totals remain visible elsewhere on the page. */}
-      {shouldShowHotels && loadingHotels && !hotelDetailsPresent && <HotelListLoadingState hotelListRef={hotelListRef} summaryStickyHeight={summaryStickyHeight} />}
+      {shouldShowHotels && loadingHotels && !hotelDetailsPresent && <HotelListLoadingState hotelListRef={hotelListRef} summaryStickyHeight={summaryStickyHeight} anchorPrefix={hotelList.anchorPrefix} />}
   {shouldShowHotels && hotelDetailsPresent && (
   <ItineraryHotelListSection
     {...hotelList}

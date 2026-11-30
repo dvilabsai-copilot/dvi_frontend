@@ -16,6 +16,7 @@ import type {
 interface VehicleSectionProps {
   vehicleListRef: RefObject<HTMLDivElement>;
   summaryStickyHeight: number;
+  anchorPrefix?: string;
    vehicles: ItineraryVehicleRow[];
   vehicleSelections?: VehicleSelection[];
   vehicleRateAvailability?: Array<{
@@ -54,6 +55,7 @@ const getVehicleQuotedAmount = (vehicle: ItineraryVehicleRow): number => {
 export const VehicleSection: React.FC<VehicleSectionProps> = ({
   vehicleListRef,
   summaryStickyHeight,
+  anchorPrefix = "",
    vehicles,
   vehicleSelections = [],
   vehicleRateAvailability = [],
@@ -234,7 +236,7 @@ const canLoadVehicleUpgradeOptions =
     >
     <div
       ref={vehicleListRef}
-      id="vehicle-list-section"
+      id={`${anchorPrefix}vehicle-list-section`}
       style={{
         scrollMarginTop: `${summaryStickyHeight + 12}px`,
         ["--dvi-vehicle-scroll-offset" as string]: `${summaryStickyHeight + 12}px`,

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, no-irregular-whitespace */
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { fetchAgents } from "@/services/accountsManagerApi";
 import {
   fetchItineraryTypes,
@@ -48,6 +48,9 @@ itineraryTypeSelect, arrivalType, departureType, budget, entryTicketRequired, gu
     loggedInAgentId, setAgents, setLocations, setItineraryTypes, setTravelTypes,
     setEntryTicketOptions, setGuideOptions, setNationalities, setFoodPreferences,
 setMealPlanOptions, setHotelCategoryOptions, setHotelFacilityOptions, itineraryPlanId,
+    setSavedEditLegs, savedEmbeddedLeg, savedEditLookups,
+    setSavedLegHydration, savedLegRetry = 0,
+    vehicleLookupPlanId = itineraryPlanId,
 continueFromPlanId,
 setContinuationSource,
 itineraryService = DefaultItineraryService, setAgentId, setArrivalLocation,
@@ -174,23 +177,8 @@ useEffect(() => {
   };
 }, []);
 
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      try {
-        const [
-          agentsRes,
-          locationsRes,
-          itineraryTypesRes,
-          travelTypesRes,
-          entryTicketRes,
-          guideRes,
-          nationalityRes,
-          foodRes,
-          mealPlansRes,
-          hotelCatRes,
-          hotelFacilityRes,
-        ] = await Promise.all([
+  // DVI direct saved-leg hydration V3: one loader, one saved-form mapper.
+        const loadLookups = () => Promise.all([
           fetchAgents(),
           fetchStoredSourceLocations(),
           fetchItineraryTypes(),
@@ -203,6 +191,22 @@ useEffect(() => {
           fetchHotelCategories(),
           fetchHotelFacilities(),
         ]);
+
+  type EditLookups = Awaited<ReturnType<typeof loadLookups>>;
+  const applySavedEditLookups = (lookupResults: EditLookups) => {
+        const [
+          agentsRes,
+          locationsRes,
+          itineraryTypesRes,
+          travelTypesRes,
+          entryTicketRes,
+          guideRes,
+          nationalityRes,
+          foodRes,
+          mealPlansRes,
+          hotelCatRes,
+          hotelFacilityRes,
+        ] = lookupResults;
 
         setAgents(
           isAgentLogin && loggedInAgentId
@@ -220,47 +224,21 @@ useEffect(() => {
         setHotelCategoryOptions(hotelCatRes);
         setHotelFacilityOptions(hotelFacilityRes);
 
-      if (itineraryPlanId) {
-  const existing = await itineraryService.getOne(itineraryPlanId);
+  };
 
-  if (existing?.plan) {
+  const hydrateSavedEditForm = (existing: any, savedLegs: any[], splitSavedForms: boolean, lookupResults: EditLookups) => {
     const p = existing.plan;
-
-    const savedLegs: any[] = [existing];
-    const visited = new Set<number>([Number(itineraryPlanId)]);
-
-    let parentId = Number(
-      p.continued_from_plan_ID ??
-      p.continuedFromPlanId ??
-      0
-    );
-
-    while (parentId > 0 && !visited.has(parentId)) {
-      visited.add(parentId);
-
-      const parent = await itineraryService.getOne(parentId);
-
-      if (!parent?.plan) {
-        throw new Error(
-          `Unable to load linked itinerary plan ${parentId}`
-        );
-      }
-
-      savedLegs.unshift(parent);
-
-      parentId = Number(
-        parent.plan.continued_from_plan_ID ??
-        parent.plan.continuedFromPlanId ??
-        0
-      );
-    }
-
+    const foodRes = lookupResults[7];
+    const mealPlansRes = lookupResults[8];
     const rootPlan = savedLegs[0].plan;
 
+    if (savedLegs.some(leg => !Array.isArray(leg.routes) || !leg.routes.length)) {
+      throw new Error("A saved itinerary leg has no route rows.");
+    }
     const starts: number[] = [];
     const chainRoutes: any[] = [];
 
-    for (const leg of savedLegs) {
+    for (const leg of (splitSavedForms ? [savedLegs[0]] : savedLegs)) {
       if (!Array.isArray(leg.routes) || !leg.routes.length) {
         throw new Error(
           "A saved itinerary leg has no route rows."
@@ -488,6 +466,111 @@ if (chainRoutes.length) {
             if (hydratedRooms[0] && setDefaultRoomTemplate) {
               setDefaultRoomTemplate(roomToTemplate(hydratedRooms[0]));
             }
+  };
+
+  // Persisted children have their full edit response and options already.
+  // Hydrate before paint. Do not run the generic async loader for these forms.
+  useLayoutEffect(() => {
+    if (!savedEmbeddedLeg) return;
+    const started = performance.now();
+    try {
+      const planId = Number(savedEmbeddedLeg.plan?.itinerary_plan_ID || 0);
+      if (!Number.isSafeInteger(planId) || planId <= 0 || !Array.isArray(savedEmbeddedLeg.routes) || !savedEmbeddedLeg.routes.length) {
+        throw new Error("Saved leg response is incomplete.");
+      }
+      if (!Array.isArray(savedEditLookups) || savedEditLookups.length !== 11) {
+        throw new Error("Parent lookup snapshot is missing. Reopen the complete itinerary.");
+      }
+      const lookups = savedEditLookups as EditLookups;
+      applySavedEditLookups(lookups);
+      hydrateSavedEditForm(savedEmbeddedLeg, [savedEmbeddedLeg], false, lookups);
+      setSavedLegHydration?.("ready");
+      console.info("[DVI SAVED LEG HYDRATED]", { planId, routeCount: savedEmbeddedLeg.routes.length, milliseconds: Math.round(performance.now() - started) });
+    } catch (error) {
+      console.error("[DVI SAVED LEG HYDRATION FAILED]", error);
+      setSavedLegHydration?.("error");
+    } finally {
+      setLoading(false);
+    }
+  }, [savedEmbeddedLeg, savedEditLookups, savedLegRetry]);
+
+  useEffect(() => {
+    if (savedEmbeddedLeg) return;
+    (async () => {
+      setLoading(true);
+      try {
+        // Persisted child forms reuse the parent lookup snapshot.
+        // A child does not wait on a second set of dropdown API requests.
+        const lookupResults = await loadLookups();
+        const [
+          agentsRes,
+          locationsRes,
+          itineraryTypesRes,
+          travelTypesRes,
+          entryTicketRes,
+          guideRes,
+          nationalityRes,
+          foodRes,
+          mealPlansRes,
+          hotelCatRes,
+          hotelFacilityRes,
+        ] = lookupResults;
+
+        applySavedEditLookups(lookupResults);
+
+      if (itineraryPlanId || savedEmbeddedLeg) {
+  let existing = savedEmbeddedLeg || await itineraryService.getOne(itineraryPlanId);
+  if (!existing?.plan) throw new Error("Unable to load the saved itinerary.");
+
+  if (existing?.plan) {
+    let p = existing.plan;
+    if (savedEmbeddedLeg && (!Number.isSafeInteger(Number(p.itinerary_plan_ID)) || Number(p.itinerary_plan_ID) <= 0)) {
+      throw new Error("Saved leg has no valid plan ID.");
+    }
+
+    const savedLegs: any[] = [existing];
+    const visited = new Set<number>([Number(itineraryPlanId)]);
+
+    let parentId = savedEmbeddedLeg ? 0 : Number(
+      p.continued_from_plan_ID ??
+      p.continuedFromPlanId ??
+      0
+    );
+
+    while (parentId > 0 && !visited.has(parentId)) {
+      visited.add(parentId);
+
+      const parent = await itineraryService.getOne(parentId);
+
+      if (!parent?.plan) {
+        throw new Error(
+          `Unable to load linked itinerary plan ${parentId}`
+        );
+      }
+
+      savedLegs.unshift(parent);
+
+      parentId = Number(
+        parent.plan.continued_from_plan_ID ??
+        parent.plan.continuedFromPlanId ??
+        0
+      );
+    }
+
+    if (parentId > 0) throw new Error("Circular itinerary continuation detected.");
+    // The verified Agent/Admin/Accounts and Travel Expert forms support separate editable drafts.
+    // Leave the legacy flattened representation alone for other consumers.
+    const splitSavedForms = !savedEmbeddedLeg && context.pageMode === "create-itinerary" && typeof setSavedEditLegs === "function";
+    if (splitSavedForms) {
+      const ids = savedLegs.map(leg => Number(leg.plan?.itinerary_plan_ID || 0));
+      if (ids.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== ids.length || ids[ids.length - 1] !== Number(itineraryPlanId)) {
+        throw new Error("Saved itinerary chain identity is invalid.");
+      }
+      existing = savedLegs[0];
+      p = existing.plan;
+    }
+    hydrateSavedEditForm(existing, savedLegs, splitSavedForms, lookupResults);
+            if (splitSavedForms) setSavedEditLegs(savedLegs, lookupResults);
           }
  } else if (continueFromPlanId) {
   const previous = await itineraryService.getOne(continueFromPlanId);
@@ -685,19 +768,23 @@ if (
 }
       } catch (err) {
         console.error("Failed to load data", err);
+
       } finally {
         setLoading(false);
       }
     })();
  }, [
   itineraryPlanId,
+  savedEmbeddedLeg,
+  savedEditLookups,
+  savedLegRetry,
   continueFromPlanId,
   setRouteDetails,
   setRooms,
 ]);
 
 useEffect(() => {
-  if (itineraryPlanId) return;
+  if (itineraryPlanId || savedEmbeddedLeg) return;
   if (skipReusableRouteTemplate) return;
 
   const selectedTypeLabel =
@@ -879,7 +966,7 @@ useEffect(() => {
   (async () => {
     try {
       let result = await fetchEligibleVehicleTypes({
-        itineraryPlanId: itineraryPlanId ?? null,
+        itineraryPlanId: vehicleLookupPlanId ?? null,
         sourceLocation: exactPayload.sourceLocation,
         nextVisitingLocation: exactPayload.nextVisitingLocation,
         routes: exactPayload.routes,
@@ -910,7 +997,7 @@ useEffect(() => {
         fallbackPayload.nextVisitingLocation.length > 0
       ) {
         result = await fetchEligibleVehicleTypes({
-          itineraryPlanId: itineraryPlanId ?? null,
+          itineraryPlanId: vehicleLookupPlanId ?? null,
           sourceLocation: fallbackPayload.sourceLocation,
           nextVisitingLocation: fallbackPayload.nextVisitingLocation,
           routes: exactPayload.routes,
@@ -947,6 +1034,9 @@ const recommendedVehicleTypeId = getRecommendedVehicleTypeIdForPax({
 if (recommendedVehicleTypeId) {
   setVehicles((prev: VehicleRow[]) => {
     if (!Array.isArray(prev) || prev.length === 0) {
+      return prev;
+    }
+    if ((savedEmbeddedLeg || context.isMultiLegEdit) && prev.some(vehicle => Boolean(vehicle.type))) {
       return prev;
     }
 
@@ -1031,6 +1121,7 @@ if (
 }, [
   routeDetails,
   itineraryPlanId,
+  vehicleLookupPlanId,
   arrivalLocation,
   departureLocation,
   itineraryTypeSelect,

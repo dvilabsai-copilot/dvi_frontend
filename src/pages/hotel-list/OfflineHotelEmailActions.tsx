@@ -1,5 +1,6 @@
-import { useRef, useState, type FormEvent } from "react";
-import { Eye, Loader2, Mail, Send } from "lucide-react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { FileText, Loader2, Mail, Send } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -30,29 +31,77 @@ function savedVoucherFor({ stay, details, savedVersion, hasDraft }: EmailTarget)
 type EmailActionsProps = {
   planId: number;
   groupType: number;
-  activeStay?: OfflineBookingStay;
-  activeDetails?: OfflineBookingDetails;
   selected: EmailTarget[];
   all: EmailTarget[];
   saving: boolean;
   sending: boolean;
+  sendTarget: HTMLElement | null;
   onSendingChange: (sending: boolean) => void;
   onSaveVoucherBooking: (stay: OfflineBookingStay, details: OfflineBookingDetails, version: number) => Promise<SavedOfflineBooking>;
   onReviewBooking: (stay: OfflineBookingStay) => void;
 };
 
-export function OfflineHotelEmailActions({
-  planId, groupType, activeStay, activeDetails, selected, all, saving, sending, onSendingChange, onSaveVoucherBooking, onReviewBooking,
-}: EmailActionsProps) {
-  const [template, setTemplate] = useState<OfflineVoucherTemplate>("hotel-voucher");
+// DVI Hotel Stays approved expandable table V3: use the same saved-details preview API for the clicked stay.
+export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, disabled }: {
+  planId: number; groupType: number; stay: OfflineBookingStay; details: OfflineBookingDetails; disabled: boolean;
+}) {
+  const template: OfflineVoucherTemplate = "hotel-voucher";
+  const descriptionId = useId();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [previewError, setPreviewError] = useState("");
+  const previewRequest = useRef(0);
+  const changePreviewOpen = async (open: boolean) => {
+    if (!open) {
+      previewRequest.current++;
+      setPreviewOpen(false);
+      return;
+    }
+    if (disabled) return;
+    const request = ++previewRequest.current;
+    setPreview(null);
+    setPreviewError("");
+    setPreviewOpen(true);
+    try {
+      const voucher = await offlineHotelBookingApi.previewVoucher(
+        planId, groupType, template, offlineVoucherStay(stay), { ...details, emails: [] },
+      );
+      if (request === previewRequest.current) setPreview(voucher);
+    } catch (error) {
+      if (request === previewRequest.current) {
+        setPreviewError(error instanceof Error ? error.message : "Unable to preview the voucher.");
+      }
+    }
+  };
+
+  return (
+        <Dialog open={previewOpen} onOpenChange={(open) => void changePreviewOpen(open)}>
+          <DialogTrigger asChild>
+            <Button type="button" variant="ghost" size="icon" className={styles.rowVoucher}
+              aria-label="Preview Voucher" title={`Preview voucher for ${stay.hotelName}`} aria-describedby={descriptionId} disabled={disabled}>
+              <FileText aria-hidden="true" />
+              <span id={descriptionId} className="sr-only">{stay.hotelName}</span>
+            </Button>
+          </DialogTrigger>
+          <DialogContent className={styles.voucherPreview}>
+            <DialogTitle>Preview Voucher</DialogTitle>
+            <DialogDescription>{preview?.subject ?? stay.hotelName}</DialogDescription>
+            {previewError ? <p role="alert" className={styles.error}>{previewError}</p>
+              : preview ? <iframe title="Hotel voucher email" srcDoc={preview.html} sandbox="" />
+                : <p role="status">Loading voucher…</p>}
+          </DialogContent>
+        </Dialog>
+  );
+}
+
+export function OfflineHotelEmailActions({
+  planId, groupType, selected, all, saving, sending, sendTarget, onSendingChange, onSaveVoucherBooking, onReviewBooking,
+}: EmailActionsProps) {
+  const template: OfflineVoucherTemplate = "hotel-voucher";
   const [feedback, setFeedback] = useState<{ summary: string; issues: string[] }>();
   const [contactKeys, setContactKeys] = useState<Set<string>>();
   const [contactEdits, setContactEdits] = useState<Record<string, VoucherContact>>({});
   const [contactErrors, setContactErrors] = useState<Record<string, string>>({});
-  const previewRequest = useRef(0);
   const sendButton = useRef<HTMLButtonElement | null>(null);
   const contactTargets = all.filter(({ stay }) => contactKeys?.has(offlineBookingKey(stay)));
   const contactsToSave = contactTargets.filter((target) => !savedVoucherFor(target));
@@ -62,29 +111,6 @@ export function OfflineHotelEmailActions({
   const contactFor = ({ stay, details }: EmailTarget): VoucherContact => contactEdits[offlineBookingKey(stay)] ?? {
     email: details.emails.find((email) => email.trim()) ?? "",
     phone: details.phone,
-  };
-
-  const changePreviewOpen = async (open: boolean) => {
-    if (!open) {
-      previewRequest.current++;
-      setPreviewOpen(false);
-      return;
-    }
-    if (saving || sending || !activeStay || !activeDetails) return;
-    const request = ++previewRequest.current;
-    setPreview(null);
-    setPreviewError("");
-    setPreviewOpen(true);
-    try {
-      const voucher = await offlineHotelBookingApi.previewVoucher(
-        planId, groupType, template, offlineVoucherStay(activeStay), { ...activeDetails, emails: [] },
-      );
-      if (request === previewRequest.current) setPreview(voucher);
-    } catch (error) {
-      if (request === previewRequest.current) {
-        setPreviewError(error instanceof Error ? error.message : "Unable to preview the voucher.");
-      }
-    }
   };
 
   const deliver = async (stays: VoucherToSend[]) => {
@@ -172,32 +198,9 @@ export function OfflineHotelEmailActions({
   };
 
   return (
-    <section className={styles.emailActions} aria-label="Email Actions">
-      <div className={styles.emailToolbar}>
-        <h3><Mail aria-hidden="true" /> Email Actions</h3>
-        <label className={styles.templateField}>
-          <span>Email Template</span>
-          <select className={styles.select} aria-label="Email Template" value={template} disabled={sending}
-            onChange={(event) => setTemplate(event.target.value as OfflineVoucherTemplate)}>
-            <option value="hotel-voucher">Hotel Voucher (Default)</option>
-          </select>
-        </label>
-        <Dialog open={previewOpen} onOpenChange={(open) => void changePreviewOpen(open)}>
-          <DialogTrigger asChild>
-            <Button type="button" variant="outline" size="sm" className={styles.emailOutline}
-              disabled={saving || sending || !activeStay || !activeDetails}>
-              <Eye aria-hidden="true" /> Preview Voucher
-            </Button>
-          </DialogTrigger>
-          <DialogContent className={styles.voucherPreview}>
-            <DialogTitle>Preview Voucher</DialogTitle>
-            <DialogDescription>{preview?.subject ?? activeStay?.hotelName}</DialogDescription>
-            {previewError ? <p role="alert" className={styles.error}>{previewError}</p>
-              : preview ? <iframe title="Hotel voucher email" srcDoc={preview.html} sandbox="" />
-                : <p role="status">Loading voucher…</p>}
-          </DialogContent>
-        </Dialog>
-        <div className={styles.sendActions}>
+    <>
+      {sendTarget && createPortal(
+        <div className={styles.hotelSendActions} role="group" aria-label="Send hotel vouchers">
           <Button type="button" variant="outline" size="sm" className={styles.emailOutline}
             disabled={saving || sending || !selected.length} onClick={(event) => void send(selected, event.currentTarget)}>
             <Mail aria-hidden="true" /> Send to Selected ({selected.length})
@@ -207,8 +210,7 @@ export function OfflineHotelEmailActions({
             {sending ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
             Send to All Hotels
           </Button>
-        </div>
-      </div>
+        </div>, sendTarget)}
       {feedback && <div className={styles.emailFeedback} role={feedback.issues.length ? "alert" : "status"}>
         {feedback.summary && <p>{feedback.summary}</p>}
         {feedback.issues.length > 0 && <ul>{feedback.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>}
@@ -277,6 +279,6 @@ export function OfflineHotelEmailActions({
           </form>
         </DialogContent>
       </Dialog>
-    </section>
+    </>
   );
 }

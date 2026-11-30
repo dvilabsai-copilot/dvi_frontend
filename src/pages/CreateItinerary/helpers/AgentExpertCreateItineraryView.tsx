@@ -2353,19 +2353,6 @@ onDeleteDay={deleteDay}
 
      return (
   <div key={start} className="relative">
-    {context.embeddedDraft &&
-      context.onRemoveDraft &&
-      routeIndex === 0 && (
-        <button
-          type="button"
-          onClick={context.onRemoveDraft}
-          disabled={isSaving}
-          className="absolute right-5 top-5 z-10 rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-semibold text-red-600 shadow-sm hover:bg-red-50 disabled:opacity-50"
-          aria-label="Remove this route"
-        >
-          Remove Route
-        </button>
-      )}
 
     <RouteDetailsBlock
       liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
@@ -2485,8 +2472,7 @@ enableToursOptimization={
 <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
  {!context.hideInlineSaveActions &&
   context.handleAddInlineRoute &&
-  context.pageMode === "create-itinerary" &&
-  !context.itineraryPlanId && (
+  context.pageMode === "create-itinerary" && (
       <Button
         type="button"
         variant="outline"

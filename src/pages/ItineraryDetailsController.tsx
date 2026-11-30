@@ -132,6 +132,8 @@ type EmbeddedLegProps = ItineraryDetailsProps & {
   quoteIdOverride?: string;
   embeddedLeg?: boolean;
   dayDisplayOffset?: number;
+  legNumber?: number;
+  journeyBackToListHref?: string;
 };
 
 export const ItineraryDetails: React.FC<EmbeddedLegProps> = ({
@@ -140,6 +142,8 @@ export const ItineraryDetails: React.FC<EmbeddedLegProps> = ({
   quoteIdOverride,
   embeddedLeg = false,
   dayDisplayOffset = 0,
+  legNumber,
+  journeyBackToListHref,
 }) => {
   const { id: urlQuoteId } = useParams();
 
@@ -1549,6 +1553,7 @@ confirmRequiredAmount,
   const { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, handleConfirmQuotation, holdRequests, refreshHoldRequests, vsrConfirmationReview, clearVsrConfirmationReview } = quotationConfirmationWorkflow;
   const hotelConfirmationLinkConsumedRef = useRef(false);
   useEffect(() => {
+    if (embeddedLeg) return;
     const params = new URLSearchParams(location.search);
     if (params.get("openHotelConfirmation") !== "1" || hotelConfirmationLinkConsumedRef.current || !itinerary?.planId) return;
     hotelConfirmationLinkConsumedRef.current = true;
@@ -1557,7 +1562,7 @@ confirmRequiredAmount,
       const nextSearch = params.toString();
       navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
     });
-  }, [itinerary?.planId, location.pathname, location.search, navigate, openConfirmQuotationModal]);
+  }, [embeddedLeg, itinerary?.planId, location.pathname, location.search, navigate, openConfirmQuotationModal]);
   const cancelHotelHold = useCallback(async (requestId: number, hotelierContact?: { name: string; phone: string }) => {
     try {
       await ItineraryService.cancelHotelBlock(requestId, hotelierContact);
@@ -1596,6 +1601,7 @@ confirmRequiredAmount,
   }, [itinerary?.planId, refreshHoldRequests]);
 
   useItineraryScrollEffects({
+    anchorPrefix: embeddedLeg ? `leg-${itinerary?.planId}-` : "",
     itinerary,
     pendingScrollDayNumber,
     setPendingScrollDayNumber,
@@ -1876,10 +1882,13 @@ travelSections={{
   isConfirmedPresentation,
   isAdminLogin,
   isAgentLogin,
-  hideHeader: embeddedLeg,
+  hideHeader: false,
    hideActions: embeddedLeg || isHistoricalRevision,
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
+  embeddedLeg,
+  legNumber,
+  hideCurrentSummary: !embeddedLeg && !currentLegVisible,
   summaryStickyRef,
   itineraryRouteOptions,
   onPreviousLegsChange: setPreviousLegs,
@@ -1892,11 +1901,11 @@ travelSections={{
   itineraryPreference,
   scrollToVehicleList,
   scrollToHotelList,
-  backToListHref: isTravelExpertUIAccount() &&
-  Number(itineraryPreference) === 2 &&
-  Number(itinerary.planId) > 0
-    ? `/create-itinerary?id=${itinerary.planId}&dviPreference=vehicle`
-    : isHistoricalRevision ? "/latest-itinerary" : modifyItineraryHref,
+  backToListHref: isHistoricalRevision ? "/latest-itinerary" :
+    (embeddedLeg && journeyBackToListHref ? journeyBackToListHref :
+      isTravelExpertUIAccount() && Number(itineraryPreference) === 2 && Number(itinerary.planId) > 0
+        ? `/create-itinerary?id=${itinerary.planId}&dviPreference=vehicle`
+        : modifyItineraryHref),
   itinerary,
 isAgentLogin,
 handleDownloadPluckCard,
@@ -1919,6 +1928,7 @@ handleDownloadInvoice,
      daysContext: {
   displayDays: Number(itineraryPreference || 0) === 1 ? [] : displayDays,
   dayDisplayOffset: effectiveDayDisplayOffset,
+  anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "",
   getDisplayDistances,
   getGuestFoodPreferenceText,
   itinerary,
@@ -1942,7 +1952,7 @@ handleDownloadInvoice,
         // by Reset/check-availability. hotelsForDisplay is intentionally
         // reduced for the itinerary summary and can collapse a continuous
         // stay to its first night.
-        hotelList: { hotelListRef, summaryStickyHeight, hotels: hotelDetails?.hotels?.length ? hotelDetails.hotels : hotelsForDisplay, restrictedHotels: hotelDetails?.restrictedHotels || [], hotelTabs: hotelDetails?.hotelTabs || [], hotelSelectionState: hotelDetails?.hotelSelectionState || [], hotelIndex: hotelDetails?.hotelIndex || [], hotelRatesVisible: Boolean(hotelDetails?.hotelRatesVisible), showHotelMargins: Boolean(hotelDetails?.showHotelMargins), roomCount: Number(itinerary.roomCount || 1), adultCount: Number(itinerary.adults || 2), childCount: Number(itinerary.children || 0), infantCount: Number(itinerary.infants || 0), guestNationality: String(quotationState.guestDetails.nationality || 'IN'), extraBedCount: Number(itinerary.extraBed || 0), childWithBedCount: Number(itinerary.childWithBed || 0), childWithoutBedCount: Number(itinerary.childWithoutBed || 0), onToggleHotelRates: setClipboardRatesVisible, quoteId: quoteId!, planId: itinerary.planId, hotelHoldRequests: holdRequests, onRefreshHotelHoldRequests: refreshHoldRequests, onViewHotelVoucher: handleCreateVoucher, onCancelHotelHold: cancelHotelHold,
+        hotelList: { anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "", hotelListRef, summaryStickyHeight, hotels: hotelDetails?.hotels?.length ? hotelDetails.hotels : hotelsForDisplay, restrictedHotels: hotelDetails?.restrictedHotels || [], hotelTabs: hotelDetails?.hotelTabs || [], hotelSelectionState: hotelDetails?.hotelSelectionState || [], hotelIndex: hotelDetails?.hotelIndex || [], hotelRatesVisible: Boolean(hotelDetails?.hotelRatesVisible), showHotelMargins: Boolean(hotelDetails?.showHotelMargins), roomCount: Number(itinerary.roomCount || 1), adultCount: Number(itinerary.adults || 2), childCount: Number(itinerary.children || 0), infantCount: Number(itinerary.infants || 0), guestNationality: String(quotationState.guestDetails.nationality || 'IN'), extraBedCount: Number(itinerary.extraBed || 0), childWithBedCount: Number(itinerary.childWithBed || 0), childWithoutBedCount: Number(itinerary.childWithoutBed || 0), onToggleHotelRates: setClipboardRatesVisible, quoteId: quoteId!, planId: itinerary.planId, hotelHoldRequests: holdRequests, onRefreshHotelHoldRequests: refreshHoldRequests, onViewHotelVoucher: handleCreateVoucher, onCancelHotelHold: cancelHotelHold,
             hotelChangeRequest: hotelWorkflowState.hotelChangeRequest,
             onHotelChangeRequestHandled: () => hotelWorkflowState.setHotelChangeRequest(null),
             onHotelChangeDialogClosed: handleHotelChangeDialogClosed,
@@ -1974,6 +1984,7 @@ onHotelSelectionsChange: handleHotelSelectionsChange, onTemporarySelectionCostPr
         shouldShowVehicles,
         hasVehicles: Boolean((itinerary.vehicles && itinerary.vehicles.length) || (itinerary.vehicleRateAvailability && itinerary.vehicleRateAvailability.length)),
        vehicleSection: {
+  anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "",
   vehicleListRef,
   summaryStickyHeight,
   vehicles: itinerary.vehicles,

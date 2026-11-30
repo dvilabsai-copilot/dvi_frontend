@@ -321,8 +321,10 @@ export function getOfflineBookingStays(
 
     const start = toDate(row.hotelCheckInDate) || toDate(row.checkInDate);
     const checkIn = start && start <= routeDate ? start : routeDate;
+    const priceSnapshot = row.selectedPriceSnapshot;
     const storedNight = provider === "offline" && !row.earlyCheckIn &&
-      row.selectedPriceSnapshot?.pricingScope === "ROUTE_NIGHT";
+      priceSnapshot !== null && typeof priceSnapshot === "object" &&
+      "pricingScope" in priceSnapshot && priceSnapshot.pricingScope === "ROUTE_NIGHT";
     const end = storedNight ? nextDate(routeDate) : toDate(row.checkOutDate);
     const checkOut = end > routeDate ? end : nextDate(routeDate);
     if (!checkOut) return [];
