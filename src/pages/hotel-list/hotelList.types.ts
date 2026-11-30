@@ -2,7 +2,7 @@ import type { AgentOption } from "@/services/accountsManagerApi";
 import type { StayExtensionPreviewResponse } from "@/services/itinerary";
 import type { ItineraryHotelRow, ItineraryHotelTab } from "../ItineraryDetails";
 import type { ItineraryHotelIndexEntry, ItineraryHotelSelectionGroupState, TboBatchMealPlanQuote } from "../itinerary-details/itinerary-details.types";
-import type { CostBreakdown, HotelAvailabilityChangeSummary } from "../itinerary-details/itinerary-details.types";
+import type { CostBreakdown, HotelAvailabilityChangeSummary, HotelAvailabilityMeta } from "../itinerary-details/itinerary-details.types";
 import type { SavedTboMultiBatchStay } from "../itinerary-details/utils/tboMultiBatchBookingSelection.utils";
 import type {
   HotelSelectionPreviewOptions,
@@ -60,7 +60,7 @@ export type HotelListProps = {
   hotelIndex?: ItineraryHotelIndexEntry[];
   hotelRatesVisible: boolean;
   showHotelMargins?: boolean;
-  hotelAvailability?: {
+  hotelAvailability?: Pick<HotelAvailabilityMeta, "houseboatPreferences" | "inventorySearchRunId"> & {
     sharedHotelInventory?: ItineraryHotelRow[];
     vsrHotelCardLimit?: number;
     hasSupplierHotels: boolean;

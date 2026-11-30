@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   PreviousLegHistory,
+  ItineraryLegNavigation,
   type PreviousLegItem,
 } from "./PreviousLegHistory";
 import { ArrowLeft, Calendar, CreditCard, FileText, Plus, Receipt, Trash2 } from "lucide-react";
@@ -55,6 +56,9 @@ const formatHeaderDateRange = (dateRange?: string) => {
 const INVOICE_ELIGIBILITY_START_DATE = "2026-08-15";
 
 interface ItineraryHeaderProps {
+  embeddedLeg?: boolean;
+  hideCurrentSummary?: boolean;
+  legNumber?: number;
   summaryStickyRef: React.RefObject<HTMLDivElement>;
   itineraryRouteOptions: ItineraryPlanRouteOption[];
   onPreviousLegsChange?: (legs: PreviousLegItem[]) => void;
@@ -155,35 +159,17 @@ const isExpiredItinerary =
   isItineraryDateExpired(itinerary);
 
 const hasPreviousLeg =
-  Number(itinerary.continuedFromPlanId || 0) > 0;
+  !props.embeddedLeg && Number(itinerary.continuedFromPlanId || 0) > 0;
 
 const displayJourneyQuoteId =
   String(
-    itinerary.continuationRootQuoteId ||
+    ((!props.embeddedLeg && !hasPreviousLeg) ? itinerary.continuationRootQuoteId : undefined) ||
       itinerary.quoteId ||
       "",
   ).trim();
 
-const [previousLegs, setPreviousLegs] =
-  useState<PreviousLegItem[]>([]);
-
 const [previousLegCount, setPreviousLegCount] =
   useState(0);
-const isLegSelected = (index: number) =>
-  visibleLegIndices === null ||
-  visibleLegIndices.includes(index);
-
-const handlePreviousLegClick = (index: number) => {
-  const next =
-    visibleLegIndices === null
-      ? [index]
-      : visibleLegIndices.includes(index)
-        ? visibleLegIndices.filter((item) => item !== index)
-        : [...visibleLegIndices, index].sort((a, b) => a - b);
-
-  onVisibleLegIndicesChange(next);
-};
-
 const expandedPreviousLegIndices =
   visibleLegIndices === null
     ? Array.from({ length: previousLegCount }, (_, index) => index)
@@ -203,7 +189,6 @@ const previousLegChainId = Number(
 );
 
 useEffect(() => {
-  setPreviousLegs([]);
   setPreviousLegCount(0);
 }, [currentQuoteId, previousLegChainId]);
 
@@ -213,7 +198,25 @@ const journeyLatestQuoteId = String(
 
 return (
   <>
+    {hasPreviousLeg && <ItineraryLegNavigation count={previousLegCount + 1} visible={visibleLegIndices} onChange={onVisibleLegIndicesChange} />}
+    {hasPreviousLeg && (
+  <PreviousLegHistory
+    key={`${currentQuoteId}-${previousLegChainId}`}
+    startPlanId={Number(itinerary.continuedFromPlanId)}
+    journeyBackToListHref={backToListHref}
+    rootQuoteId={displayJourneyQuoteId}
+    selectedLegIndex={0}
+    expandedLegIndices={expandedPreviousLegIndices}
+    onLegCountChange={setPreviousLegCount}
+    onPreviousLegsChange={(legs) => {
+      onPreviousLegsChange?.(legs);
+    }}
+    showDetails={expandedPreviousLegIndices.length > 0}
+    readOnly={props.hotelReadOnly}
+  />
+)}
     <div
+      hidden={props.hideCurrentSummary === true}
       ref={summaryStickyRef}
       className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm"
     >
@@ -249,6 +252,11 @@ return (
   </div>
 )}
 
+  {(props.legNumber || (hasPreviousLeg && previousLegCount > 0)) && (
+    <div className="mb-1 flex items-center">
+      <span className="rounded-md bg-[#fce7f3] px-2 py-0.5 text-xs font-semibold text-[#c12987]">Leg {props.legNumber || previousLegCount + 1}</span>
+    </div>
+  )}
   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
               <h1 className="text-xl font-semibold text-[#4a4260] flex flex-wrap items-center gap-1">
                 <span>Tour Itinerary Plan</span>
@@ -313,7 +321,7 @@ return (
                   </Button>
                 </a>
 
-                {itinerary.isConfirmed && (
+                {!props.embeddedLeg && itinerary.isConfirmed && (
                   <>
                       {!isAgentLogin && (
   <Button
@@ -409,39 +417,7 @@ return (
   </span>
 )}
 
-{hasPreviousLeg && previousLegCount > 0 && (
-  <div className="flex flex-wrap items-center gap-2">
-    {Array.from(
-      { length: previousLegCount + 1 },
-      (_, index) => (
-        <button
-          key={index}
-          type="button"
-          onClick={() => handlePreviousLegClick(index)}
-          disabled={
-            index < previousLegCount &&
-            !previousLegs[index]?.actualQuoteId
-          }
-          aria-pressed={isLegSelected(index)}
-          className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-            isLegSelected(index)
-              ? "border-[#c12987] bg-[#c12987] text-white"
-              : "border-[#efb7df] bg-white text-[#c12987] hover:border-[#c12987] hover:bg-[#fff5fb]"
-          }`}
-        >
-          ↻ Leg {index + 1}
-        </button>
-      ),
-    )}
-    <button
-      type="button"
-      onClick={() => onVisibleLegIndicesChange(null)}
-      className="rounded-full border border-[#efb7df] bg-white px-3 py-1 text-xs font-semibold text-[#c12987] hover:bg-[#fff5fb]"
-    >
-      Show All
-    </button>
-  </div>
-)}
+
 
 </div>
 
@@ -522,22 +498,7 @@ return (
         </Card>
       </div>
 
-{hasPreviousLeg && (
-  <PreviousLegHistory
-    key={`${currentQuoteId}-${previousLegChainId}`}
-    startPlanId={Number(itinerary.continuedFromPlanId)}
-    rootQuoteId={displayJourneyQuoteId}
-    selectedLegIndex={0}
-    expandedLegIndices={expandedPreviousLegIndices}
-    onLegCountChange={setPreviousLegCount}
-    onPreviousLegsChange={(legs) => {
-      setPreviousLegs(legs);
-      onPreviousLegsChange?.(legs);
-    }}
-    showDetails={expandedPreviousLegIndices.length > 0}
-    readOnly={props.hotelReadOnly}
-  />
-)}
+
     </>
   );
 }

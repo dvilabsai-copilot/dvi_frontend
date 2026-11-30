@@ -23,6 +23,7 @@ export function useCreateItineraryRouteSave(context: Record<string, any>) {
    buildPayload,
 getAdditionalLegPayloads,
 savedEditPlanIds = [],
+requireLoadedEditChain = false,
 inlineRouteStarts = [0],
     routeDetails = [],
     addRouteAfterSaveRef,
@@ -411,6 +412,10 @@ try {
   setIsSaving(true);
   setSaveErrorMessage(null);
   setActiveSaveType(type);
+
+  if (requireLoadedEditChain && itineraryPlanId && !savedEditPlanIds.includes(Number(itineraryPlanId))) {
+    throw new Error("Saved itinerary legs are not fully loaded. Reopen the complete journey before saving.");
+  }
 
   // Always rebuild from the latest form state.
   // Do not save using an older cached pendingPayload.
@@ -955,6 +960,7 @@ const existingCount = savedLegs.length;
 const isAppending = payloads.length > existingCount;
 
 if (isAppending) {
+  if (!window.confirm("Add new legs using the currently saved journey? Changes made to existing saved legs in this session will NOT be saved. Cancel and save those edits separately first if needed.")) return;
   // When adding new legs, preserve all previously saved plans.
   // Prevent unnoticed edits to their original route/day rows.
   for (let index = 0; index < existingCount; index++) {

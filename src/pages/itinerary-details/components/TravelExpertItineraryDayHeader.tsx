@@ -66,7 +66,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
 
   return (
 <div
-  id={`itinerary-day-${day.dayNumber}`}
+  id={`${context.anchorPrefix || ""}itinerary-day-${day.dayNumber}`}
   data-day-number={day.dayNumber}
   className="pointer-events-none sticky z-20 mx-0 mb-3 mt-1 max-w-full rounded-xl border border-[#e5e7eb] bg-[#fff0fc] px-4 py-2 shadow-sm sm:pl-5 sm:pr-2 xl:w-full"
   style={{ top: `${Math.max(summaryStickyHeight + 4, 4)}px` }}

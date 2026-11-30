@@ -392,7 +392,7 @@ export default function AccountsTransporterLedger() {
             ) || null;
             if (confirmed) {
               confirmedFound = true;
-              aliases = uniqueBy([lookup,
+              aliases = uniqueBy<string>([lookup,
                 clean(confirmed.booking_quote_id), clean(confirmed.itinerary_quote_ID),
                 clean(confirmed.itinerary_booking_ID),
               ].filter(Boolean), normalize);
@@ -401,7 +401,7 @@ export default function AccountsTransporterLedger() {
                 try {
                   const details = await ItineraryService.getConfirmedItinerary(confirmedId) as Record<string, unknown>;
                   const plan = (details?.plan || {}) as Record<string, unknown>;
-                  aliases = uniqueBy([...aliases,
+                  aliases = uniqueBy<string>([...aliases,
                     clean(details?.itinerary_quote_ID), clean(details?.quoteId),
                     clean(plan.itinerary_quote_ID),
                   ].filter(Boolean), normalize);
