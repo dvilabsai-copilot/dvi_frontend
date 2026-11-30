@@ -46,6 +46,7 @@ import {
 import { OfflineHotelBookingDialog } from "./hotel-list/OfflineHotelBookingDialog";
 import {
   publishClipboardHotelListRows,
+  resolveClipboardHotelRows,
 } from "./itinerary-details/utils/clipboardHotelListSnapshot";
 import { useHotelListActions } from "./hotel-list/useHotelListActions";
 import { HotelListDialogs, type BatchHotelFareReview } from "./hotel-list/HotelListDialogs";
@@ -72,6 +73,9 @@ import {
   findHotelRowForChangeRequest,
   getHotelsForStay,
   findHotelSelectionForStay,
+  getHotelMealPlanValue as getClipboardSelectedMealPlan,
+  getHotelRoomTypeValue as getClipboardSelectedRoomType,
+  isOwnStayRow as isClipboardOwnStay,
   getAutoSelectableHotelsRespectingPreviousRoomMeal,
   getLowestRoomTypeAmount,
   getLowestRoomTypeBaseAmount,
@@ -1339,11 +1343,20 @@ export const HotelList: React.FC<HotelListProps> = ({
   useEffect(() => {
     if (!quoteId || readOnly) return;
 
-    return publishClipboardHotelListRows(
-      quoteId,
+    // DVI_MULTI_NIGHT_CLIPBOARD_SELECTION_V1: publish resolved display rows only.
+    const clipboardRows = resolveClipboardHotelRows(
       hotelRowsByGroup,
+      selectedByGroup,
+      userSelectedByGroup,
+      getStayKey,
+      findHotelSelectionForStay,
+      getClipboardSelectedMealPlan,
+      getClipboardSelectedRoomType,
+      isClipboardOwnStay,
+      normalizeMealPlanLabel(String(mealPlanCode || '')),
     );
-  }, [quoteId, readOnly, hotelRowsByGroup]);
+    return publishClipboardHotelListRows(quoteId, clipboardRows);
+  }, [quoteId, readOnly, hotelRowsByGroup, selectedByGroup, userSelectedByGroup, mealPlanCode]);
 
   const searchHobseHotels = useCallback((params: {
     query: string;

@@ -30,8 +30,10 @@ function findCity(cities: City[], destination: string) {
 export function useHouseboatPreference<T extends Route>(
   setRoutes: Dispatch<SetStateAction<T[]>>,
   itineraryPreference?: "both" | "hotel" | "vehicle",
+  allowCabsHouseboatPreference = false,
 ) {
-  const enabled = itineraryPreference === "both" || itineraryPreference === "hotel";
+  const enabled = itineraryPreference === "both" || itineraryPreference === "hotel" ||
+    (itineraryPreference === "vehicle" && allowCabsHouseboatPreference);
   const [cities, setCities] = useState<City[]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
   const citiesRequest = useRef<Promise<City[]> | null>(null);
@@ -74,7 +76,9 @@ export function useHouseboatPreference<T extends Route>(
           <AlertDialogHeader>
             <AlertDialogTitle>{title}</AlertDialogTitle>
             <AlertDialogDescription>
-              Both houseboats and regular hotels stay available to choose manually.
+              {itineraryPreference === "vehicle"
+                ? "Cabs records an overnight preference only. It does not automatically select or book a hotel or houseboat."
+                : "Both houseboats and regular hotels stay available to choose manually."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

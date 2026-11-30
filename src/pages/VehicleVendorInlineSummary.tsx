@@ -7,7 +7,7 @@ interface Props {
   resolveVehicleDisplayAmount: (vehicle: VehicleQuote) => number;
   formatCurrencyINR: (value: number | string | undefined | null) => string;
   vehicleTypeLabel: string;
-hideSelectedPrice?: boolean;
+  hideSelectedPrice?: boolean;
 }
 
 const vendorName = (vehicle: VehicleQuote): string =>
@@ -47,7 +47,7 @@ export const VehicleVendorInlineSummary: React.FC<Props> = ({
 
   const signature = ordered.map(vehicle => [
     vehicle.vendorEligibleId, vehicle.vendorName, vehicle.grandTotal,
-    vehicle.totalAmount, vehicle.isAssigned,
+    vehicle.totalAmount, vehicle.isAssigned, price(vehicle),
   ].join(':')).join('|');
 
   React.useLayoutEffect(() => {
@@ -56,6 +56,7 @@ export const VehicleVendorInlineSummary: React.FC<Props> = ({
     const measure = measureRef.current;
     if (!root || !measure) return;
     const update = () => {
+      // This row stretches to the available parent width, independent of shown vendors.
       const space = Math.floor(root.getBoundingClientRect().width);
       const widths = Array.from(measure.querySelectorAll<HTMLElement>('[data-quote-measure]'))
         .map(node => Math.ceil(node.getBoundingClientRect().width));
@@ -74,10 +75,14 @@ export const VehicleVendorInlineSummary: React.FC<Props> = ({
     };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(root);
+    // Font loading may change individual quote widths without resizing the row.
+    observer?.observe(measure);
+    measure.querySelectorAll<HTMLElement>('[data-quote-measure], [data-overflow-measure]')
+      .forEach(node => observer?.observe(node));
     window.addEventListener('resize',update);
     update();
     return () => {observer?.disconnect(); window.removeEventListener('resize',update);};
- }, [signature, ordered.length, hideSelectedPrice, selectedVendorEligibleId]);
+  }, [signature, ordered.length, hideSelectedPrice, selectedVendorEligibleId]);
 
   React.useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
@@ -120,16 +125,16 @@ export const VehicleVendorInlineSummary: React.FC<Props> = ({
       title={vendorName(vehicle)}>
       <span className="block max-w-[185px] truncate text-sm font-semibold text-purple-800">{vendorName(vehicle)}</span>
       {!shouldHidePrice(vehicle) && (
-  <span className="whitespace-nowrap text-sm font-bold text-purple-800">
-    {price(vehicle)}
-  </span>
-)}
+        <span className="whitespace-nowrap text-sm font-bold text-purple-800">
+          {price(vehicle)}
+        </span>
+      )}
     </div>
   );
 
   return (
     <div ref={containerRef}
-      className="relative flex min-w-0 flex-1 items-center justify-start gap-3"
+      className="relative flex w-full min-w-0 min-h-[44px] flex-none self-stretch items-center justify-start gap-3"
       data-testid="vehicle-vendor-responsive-header">
       {shown.map(quoteMarkup)}
       {hidden.length > 0 && (
@@ -159,10 +164,10 @@ export const VehicleVendorInlineSummary: React.FC<Props> = ({
               data-quote-measure className="flex shrink-0 flex-col items-center gap-0.5 text-center">
               <span className="block max-w-[185px] truncate text-sm font-semibold">{vendorName(vehicle)}</span>
               {!shouldHidePrice(vehicle) && (
-  <span className="whitespace-nowrap text-sm font-bold">
-    {price(vehicle)}
-  </span>
-)}
+                <span className="whitespace-nowrap text-sm font-bold">
+                  {price(vehicle)}
+                </span>
+              )}
             </div>
           ))}
           <span data-overflow-measure className="shrink-0 whitespace-nowrap rounded-lg border border-purple-200 px-3 py-1.5 text-xs font-semibold">
