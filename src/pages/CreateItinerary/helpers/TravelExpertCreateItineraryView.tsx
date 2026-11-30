@@ -2334,6 +2334,7 @@ onDeleteDay={deleteDay}
       liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
       key={start}
       itineraryPreference={itineraryPreference}
+      allowCabsHouseboatPreference={(pageMode === undefined || pageMode === "create-itinerary") && itineraryPreference === "vehicle"}
           headerExtra={showToursTimelineV3 ? (
     <>
       <span className="rounded-full bg-[#f2eaff] px-3 py-1 text-sm font-bold text-[#6236aa]">

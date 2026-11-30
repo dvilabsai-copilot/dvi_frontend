@@ -54,6 +54,7 @@ type RouteDetailsBlockProps = {
   setRouteDetails: React.Dispatch<React.SetStateAction<RouteDetailRow[]>>;
   locations: LocationOption[];
   itineraryPreference?: "both" | "hotel" | "vehicle";
+  allowCabsHouseboatPreference?: boolean;
 
   // optional hooks from parent
   onOpenViaRoutes?: (row: RouteDetailRow) => void;
@@ -117,6 +118,7 @@ export const RouteDetailsBlock = ({
   setRouteDetails,
   locations,
   itineraryPreference,
+  allowCabsHouseboatPreference = false,
   onOpenViaRoutes,
   isViaRouteDisabled,
   onRefreshRouteDistance,
@@ -138,6 +140,7 @@ export const RouteDetailsBlock = ({
 const houseboats = useHouseboatPreference(
   setRouteDetails,
   itineraryPreference,
+  allowCabsHouseboatPreference,
 );
   const sanitizeOptions = (options: AutoSuggestOption[]): AutoSuggestOption[] => {
     const seen = new Set<string>();
@@ -846,7 +849,8 @@ const isAlleppeyHouseboatDestination =
   !isLastRow &&
   chosen !== row.next &&
   (itineraryPreference === "both" ||
-    itineraryPreference === "hotel") &&
+    itineraryPreference === "hotel" ||
+    (itineraryPreference === "vehicle" && allowCabsHouseboatPreference)) &&
   (destinationCity === "alleppey" ||
     destinationCity === "alappuzha");
 
