@@ -1,4 +1,4 @@
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
 import { USER_ROLES } from "@/constants/systemRoles";
 // FILE: src/pages/ItineraryDetails.tsx
@@ -760,9 +760,12 @@ const [savedAgentPricing, setSavedAgentPricing] = React.useState<{
   finalSellingPrice: number | null;
 } | null>(null);
 
+const roleId = getAuthenticatedRoleId();
+const canViewAgentProfit = roleId === USER_ROLES.ADMIN || roleId === USER_ROLES.AGENT;
+
 React.useEffect(() => {
   const planId = Number(itinerary?.planId || 0);
-  if (planId <= 0) return;
+  if (!canViewAgentProfit || planId <= 0) return;
   let disposed = false;
   void api(`/itineraries/${planId}/agent-profit`, { cache: "no-store" })
     .then((data: any) => {
@@ -782,7 +785,7 @@ React.useEffect(() => {
       console.error("Could not load saved agent profit", error);
     });
   return () => { disposed = true; };
-}, [itinerary?.planId]);
+}, [canViewAgentProfit, itinerary?.planId]);
 
 React.useEffect(() => {
   if (!profitStorageKey) {
