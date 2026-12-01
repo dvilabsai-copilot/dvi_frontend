@@ -968,3 +968,131 @@
 .fullWidthWorkspace .expandedContactFields > .emailList { min-width: 0; }
 .fullWidthWorkspace .expandedContactFields { grid-template-columns: minmax(0,.65fr) minmax(0,1.35fr); }
 @media (max-width: 767px) { .fullWidthWorkspace .emailMenuToggle { min-height: 44px; } .fullWidthWorkspace .emailDropdown .remove { min-height: 44px; } }
+
+/* DVI single-click room editor */
+.fullWidthWorkspace .tableContactExtra > .expandedRoomEditor { flex: 1 1 100%; min-width: 0; }
+.fullWidthWorkspace .expandedRoomEditor > .section { margin-top: 0; }
+
+/* DVI SCRUM-466 room nights and totals */
+.fullWidthWorkspace .expandedRoomEditor .roomRow {
+  grid-template-columns: minmax(180px, 2.1fr) 66px 65px minmax(108px, 1.25fr) 70px minmax(95px, 1fr) 72px minmax(95px, 1fr) 50px minmax(122px, 1.3fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 1000px;
+}
+.fullWidthWorkspace .expandedRoomEditor .gridTable { overflow-x: auto; }
+.fullWidthWorkspace .expandedRoomEditor .roomNightCount { text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; }
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; color: #166534; cursor: help; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal strong { overflow-wrap: anywhere; }
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal svg { width: 14px; height: 14px; flex: 0 0 14px; }
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal:focus-visible { outline: 2px solid var(--booking-accent-strong); outline-offset: 2px; border-radius: 4px; }
+.fullWidthWorkspace .expandedRoomEditor .roomRow > .field:nth-child(3) input,
+.fullWidthWorkspace .expandedRoomEditor .roomRow > .field:nth-child(6) input,
+.fullWidthWorkspace .expandedRoomEditor .roomRow > .field:nth-child(8) input { text-align: center; padding-inline: 4px; }
+.fullWidthWorkspace .expandedRoomEditor .tableHeading { display: grid; text-align: center; }
+.fullWidthWorkspace .expandedRoomEditor .tableHeading > span { white-space: normal; }
+
+/* DVI SCRUM-466 centered room fields and calculation card */
+.fullWidthWorkspace .expandedRoomEditor .roomNightCount {
+  display: flex; align-items: center; justify-content: center;
+  height: 36px; min-width: 0; box-sizing: border-box; border: 1px solid var(--booking-line);
+  border-radius: 6px; background: #f7f5fa; color: var(--booking-ink); font-size: .8125rem; font-weight: 650;
+}
+/* Center both actual inputs and the non-editing currency overlay. Keep the rupee prefix separate. */
+.fullWidthWorkspace .expandedRoomEditor .roomRow .roomInput input[type="number"] {
+  text-align: center; padding-inline: 5px; font-variant-numeric: tabular-nums;
+}
+.fullWidthWorkspace .expandedRoomEditor .roomRow .roomInput.moneyInput input[type="number"] { padding-inline: 18px; }
+.fullWidthWorkspace .expandedRoomEditor .roomRow .roomRateRange { text-align: center; padding-inline: 4px; }
+.fullWidthWorkspace .expandedRoomEditor .roomRow .roomInput.moneyInput > span {
+  top: 50%; transform: translateY(-50%); left: 6px; line-height: 1;
+}
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal {
+  width: 100%; min-height: 36px; justify-content: center; padding: 4px 6px;
+  border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer;
+}
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal:hover,
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal[data-state="open"] { background: #f0fdf4; border-color: #bbdfc9; }
+/* Popover is portalled outside the table, so it cannot be clipped by table scrolling. */
+.roomTotalPopover {
+  z-index: 100; width: min(350px, calc(100vw - 32px)); padding: 14px; border: 1px solid #e7deef;
+  border-radius: 12px; background: #fff; color: #252035; box-shadow: 0 10px 30px rgba(48, 25, 74, .16);
+  font-size: .8125rem; font-variant-numeric: tabular-nums;
+}
+.roomTotalCardHeader { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #ece6f2; }
+.roomTotalCardIcon { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 8px; background: #f2e9fb; color: #6b21a8; }
+.roomTotalCardIcon svg { width: 17px; height: 17px; }
+.roomTotalCardHeader h4 { margin: 0; font-size: .9rem; font-weight: 700; color: #581c87; }
+.roomTotalCardHeader p { margin: 3px 0 0; font-size: .75rem; color: #70677d; overflow-wrap: anywhere; }
+.roomTotalLines { max-height: min(280px, 45vh); overflow-y: auto; }
+.roomTotalLine { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f1edf5; }
+.roomTotalLabel { color: #3f3453; font-weight: 650; }
+.roomTotalLine p { margin: 4px 0 0; color: #70677d; font-size: .75rem; line-height: 1.4; overflow-wrap: anywhere; }
+.roomTotalLine strong { color: #342746; font-weight: 650; white-space: nowrap; }
+.roomTotalGrand { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0 0; color: #166534; font-weight: 700; }
+.roomTotalGrand strong { font-size: 1rem; }
+.roomTotalInvalid { margin: 10px 0 0; color: #9a3412; line-height: 1.5; }
+
+/* DVI SCRUM-466 room total hover card */
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal { cursor: help; }
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal:focus-visible,
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal[data-state="delayed-open"],
+.fullWidthWorkspace .expandedRoomEditor .roomRowTotal[data-state="instant-open"] { background: #f0fdf4; border-color: #bbdfc9; }
+
+/* DVI SCRUM-466 meal plan and calculation equals */
+.fullWidthWorkspace .expandedRoomEditor .roomRow {
+  grid-template-columns: minmax(180px,1.65fr) minmax(68px,.62fr) 60px 64px minmax(104px,1.2fr) 65px minmax(88px,1fr) 68px minmax(88px,1fr) 46px minmax(120px,1.25fr);
+  min-width: 1080px;
+}
+.fullWidthWorkspace .expandedRoomEditor .roomMealPlan {
+  display: flex; align-items: center; justify-content: center; min-width: 0;
+  min-height: 36px; box-sizing: border-box; padding: 4px 5px; border: 1px solid var(--booking-line);
+  border-radius: 6px; background: #f7f5fa; color: var(--booking-ink);
+  text-align: center; font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere;
+}
+/* Three aligned columns: description, equals, amount. Keep the existing white hover card. */
+.roomTotalLine, .roomTotalGrand {
+  display: grid; grid-template-columns: minmax(0,1fr) 14px minmax(0,112px);
+  align-items: center; gap: 8px;
+}
+.roomTotalLine strong, .roomTotalGrand strong { text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.roomTotalEquals { text-align: center; font-weight: 700; color: inherit; }
+.roomTotalLine .roomTotalEquals { color: #70677d; }
+.roomTotalGrand .roomTotalEquals { color: #166534; }
+
+/* DVI SCRUM-466 stable hotel search */
+@media (min-width: 1051px) {
+  .header.compactHeader:has(.approvedTitle),
+  .header.compactHeader:has(.approvedTitle):has(.compactGuestRecovery),
+  .header.compactHeader:has(.approvedTitle):has(.compactGuestRecovery > button + button) {
+    grid-template-columns: minmax(300px, 355px) minmax(0, 1fr);
+  }
+  .header.compactHeader:has(.approvedTitle) .compactLeadGuest {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+    grid-template-columns: 82px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .header.compactHeader:has(.approvedTitle) .compactLeadGuest:has(.compactGuestRecovery > button) {
+    grid-template-columns: 82px minmax(0, 1fr) max-content;
+  }
+  .header.compactHeader:has(.approvedTitle) .compactLeadGuest:has(.compactGuestRecovery > button + button) {
+    grid-template-columns: 82px minmax(0, 1fr) max-content max-content;
+  }
+  .header.compactHeader:has(.approvedTitle) .compactLeadGuest > label:first-child { grid-row: 1; grid-column: 1; }
+  .header.compactHeader:has(.approvedTitle) .compactGuestName { grid-row: 1; grid-column: 2; min-width: 0; }
+  .header.compactHeader:has(.approvedTitle) .compactGuestRecovery { display: contents; }
+  .header.compactHeader:has(.approvedTitle) .compactGuestRecovery > button {
+    grid-row: 1; grid-column: 3; align-self: end;
+    min-height: 36px; height: 36px; padding-inline: 8px;
+    font-size: 12px; white-space: nowrap;
+  }
+  .header.compactHeader:has(.approvedTitle) .compactGuestRecovery > button + button { grid-column: 4; }
+  .header.compactHeader:has(.approvedTitle) .compactGuestRecovery > p { grid-row: 2; grid-column: 1 / -1; }
+  .header.compactHeader:has(.approvedTitle) .compactFilters,
+  .header.compactHeader:has(.approvedTitle):has(.compactGuestRecovery > p) .compactFilters {
+    grid-column: 2; grid-row: 2; align-self: start;
+    margin-top: 19px;
+  }
+}
