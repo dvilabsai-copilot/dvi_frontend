@@ -1,16 +1,17 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BedDouble, CalendarDays, ChevronDown, Info, Layers, Loader2, MapPin, Pencil, Phone, Plus, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import * as RoomTotalTooltip from "@radix-ui/react-tooltip";
 import type { ItineraryHotelRow, ItineraryHotelSelectionRouteState } from "../itinerary-details/itinerary-details.types";
 import { LEAD_GUEST_SALUTATIONS } from "../itinerary-details/hooks/useQuotationState";
 import { formatDisplayDate } from "./hotelList.utils";
 import { OfflineHotelEmailActions, OfflineHotelVoucherPreview } from "./OfflineHotelEmailActions";
 import {
-  getOfflineBookingStays, offlineBookingContactRequirements, offlineBookingKey, offlineBookingStatusLabels, offlineHotelBookingApi,
+  getOfflineBookingStays, offlineBookingContactRequirements, offlineBookingKey, offlineBookingStatusLabels, offlineHotelBookingApi, offlineRoomMealPlan,
   retainExistingBookingRanges,
   type ItineraryLeadGuest, type OfflineBookingDetails, type OfflineBookingRoom, type OfflineBookingStatus,
   type OfflineBookingStay, type OfflineHotelBookingDefaults, type SavedOfflineBooking,
@@ -29,6 +30,18 @@ type BookingDialogProps = {
   groupChanging: boolean;
 };
 
+// DVI SCRUM-466 mandatory cancellation policy
+function validCancellationPolicy(details: Pick<OfflineBookingDetails, 'status' | 'cancellationPolicies'>): boolean {
+  if (details.status !== 'cancelled') return true;
+  return Array.isArray(details.cancellationPolicies) && details.cancellationPolicies.length > 0 && details.cancellationPolicies.every(policy => {
+    if (!policy || typeof policy.beforeDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(policy.beforeDate)) return false;
+    const day = new Date(policy.beforeDate + 'T00:00:00Z');
+    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === policy.beforeDate &&
+      Number.isFinite(policy.percentage) && policy.percentage >= 0 && policy.percentage <= 100 &&
+      Math.abs(policy.percentage * 100 - Math.round(policy.percentage * 100)) < 1e-7;
+  });
+}
+
 type BookingDrafts = Record<string, { details: OfflineBookingDetails; version: number }>;
 const emptyDrafts: BookingDrafts = {};
 const emptyLeadGuest: ItineraryLeadGuest = { salutation: "", name: "" };
@@ -37,7 +50,7 @@ const statuses = Object.keys(offlineBookingStatusLabels) as OfflineBookingStatus
 const formatRoomRate = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const roomFields = [
   { key: "quantity", label: "Room qty", step: 1, min: 1 },
-  { key: "rate", label: "Rate / room / night", step: 0.01, currency: true },
+  { key: "rate", label: "Rate per night", step: 0.01, currency: true },
   { key: "extraBeds", label: "Extra bed qty", step: 1 },
   { key: "extraBedRate", label: "Extra bed price", step: 0.01, currency: true },
   { key: "childrenWithoutBed", label: "Child no bed qty", step: 1 },
@@ -69,6 +82,51 @@ function roomCategoryRows(rooms: OfflineBookingRoom[]): number[][] {
     datedByCategory.set(room.category, categoryRows);
   });
   return rows;
+}
+
+// DVI SCRUM-466 room nights and totals: display-only, never rewrite nightly rates.
+export function calculateOfflineRoomRowTotal(rooms: readonly OfflineBookingRoom[], checkIn: string, checkOut: string) {
+  const day = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+    const time = Date.parse(value + "T00:00:00Z");
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;
+  };
+  const start = day(checkIn), end = day(checkOut);
+  const stayNights = (end - start) / 86400000;
+  const invalid = (nights: number | null) => ({ nights, total: null, breakdown: "Total unavailable: check stay dates, quantities and rates." });
+  if (!Number.isSafeInteger(stayNights) || stayNights < 1 || !rooms.length) return invalid(null);
+  const dated = rooms.some(room => Boolean(room.nightDate));
+  if (dated && rooms.some(room => !room.nightDate || !(day(room.nightDate) >= start && day(room.nightDate) < end))) return invalid(null);
+  const nights = dated ? new Set(rooms.map(room => room.nightDate)).size : stayNights;
+  // roomCategoryRows groups at most one record per date, or a single undated record.
+  if ((dated && nights !== rooms.length) || (!dated && rooms.length !== 1)) return invalid(null);
+  const groups = new Map<string, { nights: number; qty: number; rate: number; beds: number; bedRate: number; children: number; childRate: number }>();
+  let totalPaise = 0;
+  for (const room of rooms) {
+    const qty = room.quantity, beds = room.extraBeds, children = room.childrenWithoutBed;
+    const rate = Math.round(room.rate * 100), bedRate = Math.round(room.extraBedRate * 100), childRate = Math.round(room.childWithoutBedRate * 100);
+    if (![qty, beds, children].every(v => Number.isSafeInteger(v) && v >= 0) || qty < 1 ||
+        ![room.rate, room.extraBedRate, room.childWithoutBedRate].every(v => Number.isFinite(v) && v >= 0) ||
+        ![rate, bedRate, childRate].every(Number.isSafeInteger)) return invalid(nights);
+    const count = dated ? 1 : stayNights;
+    const amount = count * (qty * rate + beds * bedRate + children * childRate);
+    if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(totalPaise + amount)) return invalid(nights);
+    totalPaise += amount;
+    const key = JSON.stringify([qty, rate, beds, bedRate, children, childRate]);
+    const existing = groups.get(key);
+    if (existing) existing.nights += count;
+    else groups.set(key, { nights: count, qty, rate, beds, bedRate, children, childRate });
+  }
+  const money = (paise: number) => formatRoomRate.format(paise / 100);
+  const lines = Array.from(groups.values()).flatMap(g => {
+    const prefix = g.nights + (g.nights === 1 ? " night × " : " nights × ");
+    return [
+      "Rooms: " + prefix + g.qty + " × " + money(g.rate) + " = " + money(g.nights * g.qty * g.rate),
+      ...(g.beds ? ["Extra beds: " + prefix + g.beds + " × " + money(g.bedRate) + " = " + money(g.nights * g.beds * g.bedRate)] : []),
+      ...(g.children ? ["Child no bed: " + prefix + g.children + " × " + money(g.childRate) + " = " + money(g.nights * g.children * g.childRate)] : []),
+    ];
+  });
+  return { nights, total: totalPaise / 100, breakdown: [...lines, "Total: " + money(totalPaise)].join("\n") };
 }
 
 const formatRange = (stay: OfflineBookingStay) =>
@@ -211,7 +269,7 @@ function StayCancellationEditor({ details, active, onChange }: {
   const change = (patch: Partial<OfflineBookingDetails>) => onChange({ ...details, ...patch });
   return (
           <section aria-label="Cancellation policy" className={styles.expandedPolicy}>
-            <h4><ShieldCheck aria-hidden="true" /> Cancellation Policy</h4>
+            <h4><ShieldCheck aria-hidden="true" /> Cancellation Policy {details.status === "cancelled" && <span className="text-red-600 text-xs">(Required)</span>}</h4>
             {details.cancellationPolicies.length > 0 ? (
               <div className={styles.gridTable}>
                 <div className={`${styles.policyRow} ${styles.tableHeading}`} aria-hidden="true">
@@ -240,7 +298,7 @@ function StayCancellationEditor({ details, active, onChange }: {
               </div>
             ) : null}
             <div className={styles.policyActionRow}>
-              {details.cancellationPolicies.length === 0 && <p><Info aria-hidden="true" /> No cancellation policy entered.</p>}
+              {details.cancellationPolicies.length === 0 && <p><Info aria-hidden="true" /> {details.status === "cancelled" ? "Cancellation policy is required for a Cancelled hotel." : "No cancellation policy entered."}</p>}
             <Button type="button" variant="secondary" size="sm" className={styles.add}
               disabled={details.cancellationPolicies.length >= 100}
               onClick={() => change({ cancellationPolicies: [...details.cancellationPolicies, { beforeDate: "", percentage: 0 }] })}>
@@ -296,11 +354,16 @@ function BookingEditor({
               <div className={styles.gridTable}>
                 <div className={`${styles.roomRow} ${styles.tableHeading}`} aria-hidden="true">
                   <span>Room category</span>
-                  {roomFields.map(({ key, label }) => <span key={key}>{label}</span>)}
+                  <span>Meal plan</span>
+                  <span>Room qty</span>
+                  <span>No. of nights</span>
+                  {roomFields.slice(1).map(({ key, label }) => <span key={key}>{label}</span>)}
                   <span>Actions</span>
+                  <span>Total</span>
                 </div>
-                {categoryRows.map((indices, index) => (
-                  <div className={styles.roomRow} key={index} role="group" aria-label={`Room category ${index + 1}`}>
+                {categoryRows.map((indices, index) => {
+                  const calculation = calculateOfflineRoomRowTotal(indices.map(i => details.rooms[i]), stay.checkIn, stay.checkOut);
+                  return <div className={styles.roomRow} key={index} role="group" aria-label={`Room category ${index + 1}`}>
                     <Field label="Room category">
                       <select className={styles.select} aria-label="Room category" required
                         value={details.rooms[indices[0]].category}
@@ -309,6 +372,10 @@ function BookingEditor({
                         {categoryOptions.map(category => <option key={category} value={category}>{category}</option>)}
                       </select>
                     </Field>
+                    {/* DVI SCRUM-466 meal plan and calculation equals */}
+                    <span className={styles.roomMealPlan} role="group" aria-label="Meal plan">
+                      {offlineRoomMealPlan(stay, indices.map(i => details.rooms[i]))}
+                    </span>
                     {roomFields.map(field => {
                       const key = field.key;
                       const value = details.rooms[indices[0]][key];
@@ -328,7 +395,8 @@ function BookingEditor({
                       const inputClass = rateSummary || formattedSingleRate ? styles.rangedRate : "currency" in field ? styles.moneyInput : "";
                       const summaryId = rateSummary ? `${roomRateId}-${index}` : undefined;
                       return (
-                        <Field key={key} label={field.label}>
+                        <Fragment key={key}>
+                        <Field label={field.label}>
                           <span className={`${styles.roomInput} ${inputClass}`} data-formatted-rate={formattedSingleRate ? "true" : undefined}>
                             {"currency" in field && !rateSummary && !formattedSingleRate && <span aria-hidden="true">₹</span>}
                             <Input
@@ -346,12 +414,49 @@ function BookingEditor({
                             {formattedSingleRate && <span aria-hidden="true" className={styles.roomRateRange}>{formattedSingleRate}</span>}
                           </span>
                         </Field>
+                        {key === "quantity" && <span className={styles.roomNightCount} role="group" aria-label="No. of nights" title="Calculated from the room stay dates">{calculation.nights ?? "—"}</span>}
+                        </Fragment>
                       );
                     })}
                     <RemoveButton label={`Remove room category ${index + 1}`}
                       onClick={() => change({ rooms: details.rooms.filter((_, i) => !indices.includes(i)) })} />
-                  </div>
-                ))}
+                    {/* DVI SCRUM-466 centered room fields and calculation card */}
+                    {/* DVI SCRUM-466 room total hover card */}
+                    <RoomTotalTooltip.Provider delayDuration={120}>
+                    <RoomTotalTooltip.Root>
+                      <RoomTotalTooltip.Trigger asChild>
+                        <button type="button" className={styles.roomRowTotal} aria-label={`Total for room category ${index + 1}`}>
+                          <strong>{calculation.total === null ? "—" : formatRoomRate.format(calculation.total)}</strong>
+                          <Info aria-hidden="true" />
+                        </button>
+                      </RoomTotalTooltip.Trigger>
+                      <RoomTotalTooltip.Portal>
+                      <RoomTotalTooltip.Content align="end" side="bottom" sideOffset={8} collisionPadding={12}
+                        className={styles.roomTotalPopover} aria-label="Price calculation" data-testid="room-price-calculation">
+                        <div className={styles.roomTotalCardHeader}>
+                          <span className={styles.roomTotalCardIcon}><Info aria-hidden="true" /></span>
+                          <div><h4>Price calculation</h4><p>{calculation.nights ?? "—"} {calculation.nights === 1 ? "night" : "nights"}</p></div>
+                        </div>
+                        {calculation.total === null ? <p className={styles.roomTotalInvalid}>{calculation.breakdown}</p> : <>
+                          <div className={styles.roomTotalLines}>
+                            {calculation.breakdown.split("\n").filter(line => !line.startsWith("Total:")).map((line, lineIndex) => {
+                              const colon = line.indexOf(": ");
+                              const equals = line.lastIndexOf(" = ");
+                              return <div className={styles.roomTotalLine} key={lineIndex}>
+                                <div><span className={styles.roomTotalLabel}>{line.slice(0, colon)}</span><p>{line.slice(colon + 2, equals)}</p></div>
+                                <span className={styles.roomTotalEquals} aria-hidden="true">=</span>
+                                <strong>{line.slice(equals + 3)}</strong>
+                              </div>;
+                            })}
+                          </div>
+                          <div className={styles.roomTotalGrand}><span>Total price</span><span className={styles.roomTotalEquals} aria-hidden="true">=</span><strong>{formatRoomRate.format(calculation.total)}</strong></div>
+                        </>}
+                      </RoomTotalTooltip.Content>
+                      </RoomTotalTooltip.Portal>
+                    </RoomTotalTooltip.Root>
+                    </RoomTotalTooltip.Provider>
+                  </div>;
+                })}
               </div>
             ) : <p className={styles.empty}>No room categories entered.</p>}
             <Button type="button" variant="secondary" size="sm" className={styles.add}
@@ -411,7 +516,7 @@ function GroupBookingDialog({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [mobileDetail, setMobileDetail] = useState(false);
-  const [expandedPanels, setExpandedPanels] = useState<Record<string, { contact?: boolean; policy?: boolean; rooms?: boolean; roomHeading?: boolean }>>({});
+  const [expandedPanels, setExpandedPanels] = useState<Record<string, { contact?: boolean; policy?: boolean; rooms?: boolean }>>({});
   const setPanel = (key: string, panel: "contact" | "policy" | "rooms", open: boolean) =>
     setExpandedPanels(previous => ({ ...previous, [key]: { ...previous[key], [panel]: open } }));
   const [sendTarget, setSendTarget] = useState<HTMLDivElement | null>(null);
@@ -432,7 +537,7 @@ function GroupBookingDialog({
   const bottomTriggerRef = useRef<HTMLButtonElement>(null);
   const openedFromBottom = useRef(false);
   const activeStayButton = useRef<HTMLButtonElement>(null);
-  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const editorHeading = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!groupType || !openedStays?.length) return;
@@ -568,20 +673,24 @@ function GroupBookingDialog({
     setSaveError("");
   };
 
-  // DVI compact room category disclosure V4: room details are collapsed on normal hotel selection.
-  const openStay = (stay: OfflineBookingStay, focusEditor = false) => {
+  // DVI: explicit hotel selection opens its room editor directly; save advancement stays collapsed.
+  const openStay = (stay: OfflineBookingStay, focusEditor = false, openRooms = true) => {
     const key = offlineBookingKey(stay);
     setActiveKey(key);
-    setExpandedPanels(previous => ({ ...previous, [key]: { ...previous[key], roomHeading: true, rooms: false } }));
+    setExpandedPanels(previous => ({ ...previous, [key]: { ...previous[key], rooms: openRooms } }));
     setMobileDetail(true);
     setSaveError("");
     if (focusEditor || window.matchMedia?.("(max-width: 767px)").matches) {
-      requestAnimationFrame(() => editorHeading.current?.focus());
+      requestAnimationFrame(() => {
+        if (openRooms) editorHeading.current?.focus();
+        else activeStayButton.current?.focus();
+      });
     }
   };
 
   const editBooking = (stay: OfflineBookingStay, details: OfflineBookingDetails) => {
     const key = offlineBookingKey(stay);
+    if (details.status === "cancelled" && (!validCancellationPolicy(details) || (drafts[key]?.details.status ?? savedDetailsFor(stay, key).status) !== "cancelled")) setPanel(key, "policy", true);
     setDrafts((previous) => ({
       ...previous,
       [key]: { details, version: previous[key]?.version ?? bookings?.[key]?.version ?? 0 },
@@ -590,6 +699,10 @@ function GroupBookingDialog({
   };
 
   const persistBooking = async (group: number, stay: OfflineBookingStay, details: OfflineBookingDetails, version: number) => {
+    if (!validCancellationPolicy(details)) {
+      setPanel(offlineBookingKey(stay), "policy", true);
+      throw new Error("Add at least one valid cancellation policy before saving a Cancelled hotel.");
+    }
     const { routeId, hotelKey, checkIn, checkOut } = stay;
     const saved = await offlineHotelBookingApi.save(planId, group, {
       routeId, hotelKey, checkIn, checkOut, version,
@@ -606,18 +719,23 @@ function GroupBookingDialog({
       setSearch("");
       setStatusFilter("all");
     }
-    openStay(nextStay, true);
+    openStay(nextStay, true, false);
   };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending || savingLeadGuest || leadGuestDirty) return;
+    if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || activeHiddenBySearch) return;
     if (readyToSubmit) {
       changeOpen(false);
       return;
     }
     if (!activeNeedsSave) {
       openNextUnsavedStay();
+      return;
+    }
+    if (!validCancellationPolicy(activeDetails)) {
+      setPanel(activeKey, "policy", true);
+      setSaveError("Add at least one valid cancellation policy before saving a Cancelled hotel.");
       return;
     }
     setSaving(true);
@@ -645,6 +763,10 @@ function GroupBookingDialog({
       .some((value) => String(value || "").toLowerCase().includes(searchTerm)),
   ) ?? [];
 
+  // DVI SCRUM-466 stable hotel search: keep the current draft while filtering, without showing an unrelated editor.
+  const activeHiddenBySearch = Boolean(searchTerm && activeStay &&
+    !visibleStays.some(stay => offlineBookingKey(stay) === activeKey));
+
   // Every visible stay has independent controlled contact fields.
   const renderStayTable = (roomEditor: ReactNode) => (
     <section className={styles.staySection} aria-label="Hotel stays in this recommendation">
@@ -657,7 +779,7 @@ function GroupBookingDialog({
             <th scope="col"><span><CalendarDays aria-hidden="true" /> Check Out</span></th>
             <th scope="col"><span><MapPin aria-hidden="true" /> Location</span></th>
             <th scope="col"><span><BedDouble aria-hidden="true" /> Hotel Name</span></th>
-            <th scope="col"><span><UserRound aria-hidden="true" /> Guest Contact</span></th>
+            <th scope="col"><span><UserRound aria-hidden="true" /> Hotel Contact</span></th>
             <th scope="col"><span><ShieldCheck aria-hidden="true" /> Cancellation</span></th>
             <th scope="col"><span><Layers aria-hidden="true" /> Status</span></th>
             <th scope="col" className={styles.checkCell}><input type="checkbox" className={styles.stayCheckbox}
@@ -674,11 +796,10 @@ function GroupBookingDialog({
             const contactOpen = expandedPanels[key]?.contact ?? false;
             const policyOpen = expandedPanels[key]?.policy ?? false;
             const roomsOpen = selected && (expandedPanels[key]?.rooms ?? false);
-            const rowExpanded = contactOpen || policyOpen || roomsOpen || Boolean(expandedPanels[key]?.roomHeading);
             const toggleRow = () => {
-              const open = !rowExpanded;
-              setExpandedPanels(previous => ({ ...previous, [key]: { contact: false, policy: false, rooms: false, roomHeading: open } }));
-              if (open && !selected) openStay(stay, true);
+              if (saving || sending) return;
+              if (roomsOpen) setPanel(key, "rooms", false);
+              else openStay(stay, !selected);
             };
             // Reveal invalid hidden controls before focusing them; keep native validation intact.
             const revealInvalid = (panel: "contact" | "policy" | "rooms", open: boolean, event: FormEvent<HTMLDivElement>) => {
@@ -693,10 +814,14 @@ function GroupBookingDialog({
             return <StayContactEditor key={key} details={rowDetails} savedDetails={bookings?.[key]?.details}
               active={selected} onChange={details => editBooking(stay, details)} render={contacts => (
               <tbody data-active={selected}>
-              <tr data-active={selected}>
+              <tr data-active={selected} onClick={event => {
+                // Contact/status/voucher/checkbox controls keep their own independent actions.
+                if (!(event.target instanceof Element) || event.target.closest('button, input, select, textarea, label, a, [role="button"], [role="combobox"]')) return;
+                toggleRow();
+              }}>
               <td className={styles.checkCell}><Button type="button" variant="outline" size="icon" className={styles.expandStayButton}
-                aria-label={rowExpanded ? "Collapse hotel details" : "Expand hotel details"}
-                aria-expanded={rowExpanded} onClick={toggleRow}>
+                aria-label={roomsOpen ? "Collapse hotel details" : "Expand hotel details"}
+                aria-expanded={roomsOpen} disabled={saving || sending} onClick={toggleRow}>
                 <ChevronDown aria-hidden="true" />
               </Button></td>
               <td><strong>{shortDate(stay.checkIn)}</strong></td>
@@ -704,12 +829,12 @@ function GroupBookingDialog({
               <td>{stay.destination || "—"}</td>
               <td><button type="button" className={styles.tableHotelButton} aria-current={selected ? "true" : undefined}
                 aria-label={[stay.hotelName, formatRange(stay), stay.destination, stay.providerLabel, offlineBookingStatusLabels[statusFor(stay)], drafts[key] ? "Unsaved" : selected ? "Open" : "Edit"].filter(Boolean).join(" ")}
-                ref={selected ? activeStayButton : undefined} disabled={saving} onClick={() => openStay(stay)}>
+                ref={selected ? activeStayButton : undefined} disabled={saving || sending} onClick={() => openStay(stay)}>
                <strong>{stay.hotelName}</strong>
               </button></td>
               <td><Button type="button" variant="outline" size="sm" className={styles.rowDisclosure}
                 aria-expanded={contactOpen} onClick={() => setPanel(key, "contact", !contactOpen)}>
-                Guest Contact <ChevronDown aria-hidden="true" />
+                Hotel Contact <ChevronDown aria-hidden="true" />
               </Button></td>
               <td><Button type="button" variant="outline" size="sm" className={styles.rowDisclosure}
                 aria-expanded={policyOpen} onClick={() => setPanel(key, "policy", !policyOpen)}>
@@ -741,7 +866,7 @@ function GroupBookingDialog({
                 <td colSpan={10}>
                   <div className={styles.expandedStayPanels}>
                     <div className={styles.expandedContact} hidden={!contactOpen} onInvalidCapture={event => revealInvalid("contact", contactOpen, event)}>
-                      <h4><UserRound aria-hidden="true" /> Guest Contact</h4>
+                      <h4><UserRound aria-hidden="true" /> Hotel Contact</h4>
                       <div className={styles.expandedContactFields}>{contacts.confirmed}{contacts.email}</div>
                     </div>
                     <div className={styles.expandedCancellation} hidden={!policyOpen} onInvalidCapture={event => revealInvalid("policy", policyOpen, event)}>
@@ -750,20 +875,9 @@ function GroupBookingDialog({
                   </div>
                 </td>
               </tr>
-              <tr className={styles.expandedStayRow} hidden={!rowExpanded}>
+              <tr className={styles.expandedStayRow} hidden={!roomsOpen}>
                 <td colSpan={10} className={styles.compactRoomCell}>
-                  <h4 className={styles.compactRoomHeading} tabIndex={-1} ref={selected ? editorHeading : undefined}>
-                    <button type="button" className={styles.roomDisclosureHeading}
-                      aria-label="Room Category Details" aria-expanded={roomsOpen} disabled={saving || sending}
-                      onClick={() => {
-                        if (!selected) openStay(stay, true);
-                        setPanel(key, "rooms", !roomsOpen);
-                      }}>
-                      <span className={styles.expandStayButton}><ChevronDown aria-hidden="true" /></span>
-                      <span>Room Category Details</span>
-                    </button>
-                  </h4>
-                  {selected && <div className={styles.expandedRoomEditor} hidden={!roomsOpen}
+                  {selected && <div className={styles.expandedRoomEditor} tabIndex={-1} ref={editorHeading} hidden={!roomsOpen}
                     onInvalidCapture={event => revealInvalid("rooms", roomsOpen, event)}>
                     {roomEditor}
                   </div>}
@@ -775,14 +889,15 @@ function GroupBookingDialog({
         </table>
         {!visibleStays.length && <p className={styles.empty}>No stays match your filters.</p>}
       </div>
-      {activeStay && activeDetails && !visibleStays.some(stay => offlineBookingKey(stay) === activeKey) && (
+      {activeStay && activeDetails && !activeHiddenBySearch && !visibleStays.some(stay => offlineBookingKey(stay) === activeKey) && (
         <StayContactEditor key={activeKey} details={activeDetails} savedDetails={bookings?.[activeKey]?.details}
           active onChange={details => editBooking(activeStay, details)} render={contacts => (
             <div className={styles.tableContactExtra} data-active-contact-fallback="true">
               <div className={styles.contacts}>{contacts.confirmed}{contacts.email}{contacts.status}</div>
               <StayCancellationEditor details={activeDetails} active onChange={details => editBooking(activeStay, details)} />
-              <h4 tabIndex={-1} ref={editorHeading} className={styles.compactRoomHeading}>Room Category Details</h4>
-              {roomEditor}
+              <div tabIndex={-1} ref={editorHeading} className={styles.expandedRoomEditor}>
+                {roomEditor}
+              </div>
             </div>
           )} />
       )}
@@ -904,6 +1019,8 @@ function GroupBookingDialog({
               <div className={styles.search}>
                 <Search aria-hidden="true" />
                 <Input type="search" aria-label="Search hotel" placeholder="Search Hotel" value={search}
+                  aria-description={activeHiddenBySearch ? "Select a matching hotel or clear search to save the current hotel." : undefined}
+                  onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); } }}
                   onChange={(event) => setSearch(event.target.value)} />
               </div>
               <select className={styles.select} aria-label="Filter by status" value={statusFilter}
@@ -949,7 +1066,7 @@ function GroupBookingDialog({
                   key={activeKey} planId={planId} groupType={groupType} stay={activeStay}
                   details={activeDetails}
                   onChange={(details) => editBooking(activeStay, details)}
-                  onSave={save} saving={saving || sending} saveDisabled={savingLeadGuest || leadGuestDirty} saveError={saveError}
+                  onSave={save} saving={saving || sending} saveDisabled={savingLeadGuest || leadGuestDirty || activeHiddenBySearch} saveError={saveError}
                   needsSave={activeNeedsSave} readyToSubmit={readyToSubmit}
                   renderStayTable={renderStayTable}
                 />

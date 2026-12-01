@@ -66,6 +66,7 @@ const ensureChildren = (room: RoomRow) =>
  */
 export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTemplate, hotelJoinedBar = false }: Props) {
   const [open, setOpen] = useState(false);
+  const [customizeRoomsOpen, setCustomizeRoomsOpen] = useState(true);
   const [draftRooms, setDraftRooms] = useState<RoomRow[]>([]);
   const [mode, setMode] = useState<RoomMode>("regular");
   const [error, setError] = useState("");
@@ -102,6 +103,7 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
     setMode(nextMode);
     setDraftRooms(fitRooms(rooms, Math.min(max, Math.max(min, rooms.length)), defaultRoomTemplate));
     setError("");
+    setCustomizeRoomsOpen(true);
     setOpen(true);
   };
 
@@ -412,8 +414,8 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
               </div>
             )}
 
-            <details className="rounded-lg border border-[#e8e1f0]">
-              <summary className="cursor-pointer select-none px-3 py-3 text-sm font-medium text-[#514061]">Customize individual rooms, infants &amp; child beds</summary>
+            <details open={customizeRoomsOpen} className="rounded-lg border border-[#e8e1f0]">
+              <summary onClick={(event) => { event.preventDefault(); setCustomizeRoomsOpen(previous => !previous); }} className="cursor-pointer select-none px-3 py-3 text-sm font-medium text-[#514061]">Customize individual rooms, infants &amp; child beds</summary>
               <div className="space-y-3 border-t p-3">
                 {draftRooms.map((room, roomIndex) => (
                   <div key={room.id} className="space-y-3 rounded-lg border border-[#e9dce9] p-3">
