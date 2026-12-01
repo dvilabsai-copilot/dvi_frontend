@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { ItineraryService, type ItineraryClipboardMode } from "@/services/itinerary";
 import { toast } from "sonner";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import {
   addHotspotDetailsParagraphSpacing,
   formatClipboardViaRoute,
@@ -1928,7 +1929,7 @@ const buildSpecialInstructionsHtml = (
               white-space:pre-line;
             "
           >
-            ${escapeHtml(specialInstructions)}
+            ${escapeHtml(replaceStaahBrandForDisplay(specialInstructions))}
           </td>
         </tr>
       `;

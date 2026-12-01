@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getHotelBackendRow } from "@/services/hotels";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 
 /** DVI Super Admin hotel table - compact full-text layout, v4.
  * Business actions remain owned by the existing Hotels.tsx page.
@@ -221,6 +222,7 @@ export default function SuperAdminHotelsTable({
             ) : rows.length === 0 ? (
               <tr><td colSpan={8} className="sah2-empty">No hotels found</td></tr>
             ) : displayRows.map((row) => {
+              const displayName = replaceStaahBrandForDisplay(row.name);
               const detail = detailsById[row.backendId];
               const email = row.email || detail?.email || "";
               // SUPER_ADMIN_CATEGORY_DETAIL_FALLBACK_20261106
@@ -235,8 +237,8 @@ export default function SuperAdminHotelsTable({
                   <td>
                     <div className="sah2-hotel">
                       <div className="sah2-hotel-details">
-                        <button type="button" className="sah2-hotel-name" title={row.name} onClick={() => onView(row)}>
-                          {row.name || "Unnamed hotel"}
+                        <button type="button" className="sah2-hotel-name" title={displayName} onClick={() => onView(row)}>
+                          {displayName || "Unnamed hotel"}
                         </button>
                         <span className="sah2-id">Hotel ID: {row.code || row.backendId}</span>
                       </div>
@@ -249,8 +251,8 @@ export default function SuperAdminHotelsTable({
                         <span>{category.label}</span><ChevronDown size={12} />
                       </span>
                       <select
-                        aria-label={`Hotel category for ${row.name}`}
-                        title={`Change category for ${row.name}`}
+                        aria-label={`Hotel category for ${displayName}`}
+                        title={`Change category for ${displayName}`}
                         value={categoryId}
                         onChange={(event) => onChangeCategory(effectiveRow, event.target.value)}
                         disabled={saving || categoryOptions.length === 0}
@@ -271,7 +273,7 @@ export default function SuperAdminHotelsTable({
                     <div className="sah2-inline sah2-contact-line">
                       <Phone size={15} /><span className="sah2-contact-value" title={row.mobile}>{row.mobile || MISSING}</span>
                       {row.mobile && (
-                        <button type="button" className="sah2-copy" title="Copy mobile" aria-label={`Copy mobile for ${row.name}`} onClick={() => void copyText(row.mobile)}><Copy size={14} /></button>
+                        <button type="button" className="sah2-copy" title="Copy mobile" aria-label={`Copy mobile for ${displayName}`} onClick={() => void copyText(row.mobile)}><Copy size={14} /></button>
                       )}
                     </div>
                   </td>
@@ -280,21 +282,21 @@ export default function SuperAdminHotelsTable({
                       <Mail size={16} />
                       <span className="sah2-contact-value sah2-email" title={email}>{email || MISSING}</span>
                       {email && (
-                        <button type="button" className="sah2-copy" title="Copy email" aria-label={`Copy email for ${row.name}`} onClick={() => void copyText(email)}><Copy size={14} /></button>
+                        <button type="button" className="sah2-copy" title="Copy email" aria-label={`Copy email for ${displayName}`} onClick={() => void copyText(email)}><Copy size={14} /></button>
                       )}
                     </div>
                   </td>
                   <td>
                     <div className="sah2-actions">
-                      <button type="button" className="sah2-action sah2-view" title="Preview" aria-label={`Preview ${row.name}`} onClick={() => onView(row)}><Eye size={16} /></button>
-                      <button type="button" className="sah2-action sah2-edit" title="Edit" aria-label={`Edit ${row.name}`} onClick={() => onEdit(row)}><Pencil size={16} /></button>
-                      <button type="button" className="sah2-action sah2-delete" title="Delete" aria-label={`Delete ${row.name}`} disabled={deletingId === row.backendId} onClick={() => onDelete(row)}><Trash2 size={16} /></button>
+                      <button type="button" className="sah2-action sah2-view" title="Preview" aria-label={`Preview ${displayName}`} onClick={() => onView(row)}><Eye size={16} /></button>
+                      <button type="button" className="sah2-action sah2-edit" title="Edit" aria-label={`Edit ${displayName}`} onClick={() => onEdit(row)}><Pencil size={16} /></button>
+                      <button type="button" className="sah2-action sah2-delete" title="Delete" aria-label={`Delete ${displayName}`} disabled={deletingId === row.backendId} onClick={() => onDelete(row)}><Trash2 size={16} /></button>
                       <button
                         type="button"
                         role="switch"
                         className={`sah2-toggle ${row.isActive ? "sah2-active" : ""}`}
                         aria-checked={row.isActive}
-                        aria-label={`Toggle status for ${row.name}`}
+                        aria-label={`Toggle status for ${displayName}`}
                         title={row.isActive ? "Active - click to deactivate" : "Inactive - click to activate"}
                         disabled={saving}
                         onClick={() => onToggleStatus(row)}

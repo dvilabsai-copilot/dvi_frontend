@@ -55,7 +55,7 @@ itineraryTypeSelect, arrivalType, departureType, budget, entryTicketRequired, gu
 setMealPlanOptions, setHotelCategoryOptions, setHotelFacilityOptions, itineraryPlanId,
 continueFromPlanId,
 setContinuationSource,
-setSavedEditLegs,
+setSavedEditLegs, savedEmbeddedLeg, savedEditLookups, setSavedLegHydration, savedLegRetry = 0, vehicleLookupPlanId = itineraryPlanId,
 itineraryService = DefaultItineraryService, setAgentId, setArrivalLocation,
     setDepartureLocation, setTripStartDate, setTripEndDate, setStartTime, setEndTime,
     setLastArrivalPolicyDecisionKey,
@@ -183,20 +183,8 @@ useEffect(() => {
   useEffect(() => {
     (async () => {
       setLoading(true);
-      try {
-        const [
-          agentsRes,
-          locationsRes,
-          itineraryTypesRes,
-          travelTypesRes,
-          entryTicketRes,
-          guideRes,
-          nationalityRes,
-          foodRes,
-          mealPlansRes,
-          hotelCatRes,
-          hotelFacilityRes,
-        ] = await Promise.all([
+      if (savedEmbeddedLeg) setSavedLegHydration?.("pending");
+      const loadRoleLookups = () => Promise.all([
           fetchAgents(),
           fetchStoredSourceLocations(),
           fetchItineraryTypes(),
@@ -209,6 +197,16 @@ useEffect(() => {
           fetchHotelCategories(),
           fetchHotelFacilities(),
         ]);
+      try {
+        // DVI_ACTUAL_ROLE_SAVED_LEG_LOADING_V4: use the already fetched data for every saved child.
+        if (savedEmbeddedLeg && (!Array.isArray(savedEditLookups) || savedEditLookups.length !== 11)) {
+          throw new Error("Saved route lookup data is missing. Reopen the complete itinerary.");
+        }
+        const lookupResults = savedEmbeddedLeg
+          ? savedEditLookups as Awaited<ReturnType<typeof loadRoleLookups>>
+          : await loadRoleLookups();
+        const [agentsRes, locationsRes, itineraryTypesRes, travelTypesRes, entryTicketRes, guideRes, nationalityRes, foodRes, mealPlansRes, hotelCatRes, hotelFacilityRes] = lookupResults;
+
 
         setAgents(
           isAgentLogin && loggedInAgentId
@@ -226,16 +224,16 @@ useEffect(() => {
         setHotelCategoryOptions(hotelCatRes);
         setHotelFacilityOptions(hotelFacilityRes);
 
-if (itineraryPlanId) {
-  let existing = await itineraryService.getOne(itineraryPlanId);
-
+if (itineraryPlanId || savedEmbeddedLeg) {
+  let existing = savedEmbeddedLeg || await itineraryService.getOne(itineraryPlanId);
+  if (!existing?.plan) throw new Error("Saved itinerary plan is missing.");
   if (existing?.plan) {
     let p = existing.plan;
 
 const savedLegs: any[] = [existing];
     const visited = new Set<number>([Number(itineraryPlanId)]);
 
-    let parentId = Number(
+    let parentId = savedEmbeddedLeg ? 0 : Number(
       p.continued_from_plan_ID ??
       p.continuedFromPlanId ??
       0
@@ -261,6 +259,11 @@ const savedLegs: any[] = [existing];
       );
     }
 
+if (parentId > 0) throw new Error("Circular itinerary continuation detected.");
+const planIds = savedLegs.map(leg => Number(leg.plan?.itinerary_plan_ID || 0));
+if (planIds.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(planIds).size !== planIds.length || (!savedEmbeddedLeg && planIds[planIds.length - 1] !== Number(itineraryPlanId))) {
+  throw new Error("Saved itinerary chain has invalid plan identities.");
+}
 const rootExisting = savedLegs[0];
 const rootPlan = rootExisting.plan;
 
@@ -280,7 +283,7 @@ const chainRoutes: any[] = rootExisting.routes;
 setInlineRouteStarts([0]);
 
 // Restore Leg 2, Leg 3, etc. independently.
-setSavedEditLegs(savedLegs);
+// Publish child forms only after their parent's saved fields are mapped.
             setAgentId(p.agent_id ?? null);
 
             // ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ DB fields are arrival_location / departure_location (NOT arrival_point / departure_point)
@@ -496,6 +499,12 @@ setTransportEarlyArrivalRestMinutes(
             if (hydratedRooms[0] && setDefaultRoomTemplate) {
               setDefaultRoomTemplate(roomToTemplate(hydratedRooms[0]));
             }
+            if (savedEmbeddedLeg) {
+              setSavedLegHydration?.("ready");
+              console.info("[DVI SAVED LEG HYDRATED]", { planId: planIds[0], routeCount: chainRoutes.length });
+            } else {
+              setSavedEditLegs?.(savedLegs, lookupResults);
+            }
           }
  } else if (continueFromPlanId) {
   const previous = await itineraryService.getOne(continueFromPlanId);
@@ -694,19 +703,18 @@ if (
 }
       } catch (err) {
         console.error("Failed to load data", err);
+        if (savedEmbeddedLeg) {
+          setSavedLegHydration?.("error");
+          console.error("[DVI SAVED LEG HYDRATION FAILED]", err);
+        }
       } finally {
         setLoading(false);
       }
     })();
- }, [
-  itineraryPlanId,
-  continueFromPlanId,
-  setRouteDetails,
-  setRooms,
-]);
+ }, [itineraryPlanId, continueFromPlanId, savedEmbeddedLeg, savedEditLookups, savedLegRetry, setRouteDetails, setRooms]);
 
 useEffect(() => {
-  if (itineraryPlanId) return;
+  if (itineraryPlanId || savedEmbeddedLeg) return;
   if (skipReusableRouteTemplate) return;
 
   const selectedTypeLabel =
@@ -971,7 +979,7 @@ useEffect(() => {
   (async () => {
     try {
       let result = await fetchEligibleVehicleTypes({
-        itineraryPlanId: itineraryPlanId ?? null,
+        itineraryPlanId: vehicleLookupPlanId ?? null,
         sourceLocation: exactPayload.sourceLocation,
         nextVisitingLocation: exactPayload.nextVisitingLocation,
         routes: exactPayload.routes,
@@ -1004,7 +1012,7 @@ useEffect(() => {
         fallbackPayload.nextVisitingLocation.length > 0
       ) {
         result = await fetchEligibleVehicleTypes({
-          itineraryPlanId: itineraryPlanId ?? null,
+          itineraryPlanId: vehicleLookupPlanId ?? null,
           sourceLocation: fallbackPayload.sourceLocation,
           nextVisitingLocation: fallbackPayload.nextVisitingLocation,
           routes: exactPayload.routes,
@@ -1060,6 +1068,7 @@ if (!vehicleBlockOwnsSelection && !protectedSelection) {
 }, [
   routeDetails,
   itineraryPlanId,
+  vehicleLookupPlanId,
   arrivalLocation,
   departureLocation,
   itineraryTypeSelect,

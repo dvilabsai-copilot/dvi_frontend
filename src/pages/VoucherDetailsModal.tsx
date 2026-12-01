@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { useNavigate } from "react-router-dom";
 import { ItineraryService } from "@/services/itinerary";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import { Loader2, Building2, Car, CalendarDays, MapPin, Phone, Mail, BedDouble } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HotelVoucherModal } from "@/components/modals/HotelVoucherModal";
@@ -402,7 +403,7 @@ export const VoucherDetailsModal: React.FC<VoucherDetailsModalProps> = ({
                           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                             <div className="space-y-2">
                               <div className="flex flex-wrap items-center gap-2">
-                                <h4 className="text-base font-semibold text-[#4a4260]">{group.hotelName}</h4>
+                                <h4 className="text-base font-semibold text-[#4a4260]">{replaceStaahBrandForDisplay(group.hotelName)}</h4>
                                 <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusBadgeClass(group.bookingStatusLabel)}`}>
                                   {group.bookingStatusLabel}
                                 </span>

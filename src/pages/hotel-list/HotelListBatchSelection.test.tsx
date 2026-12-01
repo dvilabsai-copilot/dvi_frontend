@@ -22,7 +22,14 @@ const currentHotel: ItineraryHotelRow = {
   isSelected: true, selectionOrigin: "AUTO_SELECTED", isSelectable: true, isBookable: true,
 };
 
-function offer(hotelCode: string, hotelName: string, roomType: string, mealPlan: string, payable: number, roomCounts = [6, 2]): ItineraryHotelRow & { cardQuote: HotelCardQuote } {
+function offer(hotelCode: string, hotelName: string, roomType: string, mealPlan: string, payable: number, roomCounts = [6, 2]): ItineraryHotelRow & {
+  cardQuote: HotelCardQuote;
+  tboRoomBatches: Array<{
+    hotelCode: string; roomType: string; mealPlan: string; roomCount: number;
+    batchIndex: number; startRoomIndex: number; bookingCode: string;
+    currency: string; isRefundable: boolean; supplierTotalFare: number;
+  }>;
+} {
   return {
     groupType: 0, hotelId: 0, category: 3, date, checkInDate: date, checkOutDate: "2026-11-26",
     day: "Day 1", itineraryRouteId: routeId, destination: "Mangalore", noOfRooms: 8,
@@ -49,7 +56,7 @@ const inventory = [
   offer("1199999", "Partial Inventory", "Deluxe", "CP", 10000, [6]),
 ];
 
-function fixture(origin: "AUTO_SELECTED" | "USER_SELECTED" | null = "AUTO_SELECTED"): HotelListProps {
+function fixture(origin: "AUTO_SELECTED" | "USER_SELECTED" | null = "AUTO_SELECTED"): HotelListProps & { hotelAvailability: HotelAvailabilityMeta } {
   const hotels = origin ? [{ ...currentHotel, selectionOrigin: origin }, ...inventory] : inventory;
   const hotelTabs = origin ? [{ groupType: 1, label: "Recommended #1", totalAmount: 44520 }] : [];
   return {

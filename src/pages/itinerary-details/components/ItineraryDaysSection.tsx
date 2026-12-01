@@ -9,6 +9,7 @@ type DayRecord = { id?: unknown; dayNumber?: unknown; arrival?: unknown; departu
 type ItineraryDaysContext = {
   displayDays: DayRecord[];
   dayDisplayOffset?: number;
+  anchorPrefix?: string;
   getDisplayDistances: (day: DayRecord) => { intercityDistance: unknown; sightseeingDistance: unknown };
   getGuestFoodPreferenceText: (itinerary: unknown, day: DayRecord) => string;
   itinerary: Record<string, unknown>;
@@ -146,7 +147,7 @@ const canShowGuideActionButton =
           <section key={String(day.id ?? "")} className="mb-4 rounded-lg bg-white pb-6 pt-1 shadow-sm">
         <ItineraryDayHeader context={{
   day, itinerary, summaryStickyHeight, routeNeedsRebuild, dayHasManualOverride, isRebuilding, handleRebuildRoute,
-  dayDisplayOffset,
+  dayDisplayOffset, anchorPrefix: context.anchorPrefix,
   handleUpdateRouteTimesDirect: handleUpdateRouteTimesDirectFromHook,
               canShowGuideActionButton, openSourcePreview, canShowAddHotspotButton, openAddHotspotModal, addHotspotCta, addHotspotLocationName,
               readOnly, isWholeItineraryGuideMode, handleWholeItineraryGuideClick, handleAddGuideClick, currentGuideAssignment, guestFoodPreferenceText,

@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { getHotelCardProviderDisplayName, isDirectApiTboRate, isHoldableVsrRate } from './hotelProviderDisplay';
+import {
+  getHotelCardProviderDisplayName,
+  getHotelProviderDisplayName,
+  isDirectApiTboRate,
+  isHoldableVsrRate,
+  replaceHotelProviderBrandForDisplay,
+  replaceStaahBrandForDisplay,
+} from './hotelProviderDisplay';
 
 describe('hotel card provider labels', () => {
+  it.each(['staah', 'STAAH', 'StAaH', ' STAAH '])('displays %s as SH', (provider) => {
+    expect(getHotelCardProviderDisplayName(provider)).toBe('SH');
+    expect(getHotelProviderDisplayName(undefined, provider)).toBe('SH');
+  });
+
+  it('uses SH in supplier messages alongside existing provider labels', () => {
+    expect(replaceHotelProviderBrandForDisplay('StAaH rates and TBO policies')).toBe('SH rates and VSR policies');
+    expect(replaceStaahBrandForDisplay('staah_ROOM_MAPPING_FAILED')).toBe('SH_ROOM_MAPPING_FAILED');
+    expect(replaceStaahBrandForDisplay('TBO and AxisRooms')).toBe('TBO and AxisRooms');
+    expect(replaceStaahBrandForDisplay(undefined)).toBe('');
+  });
+
   it('marks priority VSR cards with an asterisk', () => {
     expect(getHotelCardProviderDisplayName('tbo', undefined, true)).toBe('VSR*');
   });

@@ -1,3 +1,8 @@
+const SH_PROVIDER_LABEL = 'SH';
+
+export const replaceStaahBrandForDisplay = (value: unknown): string =>
+  String(value ?? '').replace(/staah/gi, SH_PROVIDER_LABEL);
+
 /**
  * Converts internal hotel-provider keys into labels safe to show to users.
  * Provider keys remain unchanged for booking and filtering.
@@ -11,7 +16,7 @@ export const getHotelProviderDisplayName = (
     tbo: 'VSR',
     offline: 'Offline',
     axisrooms: 'AX',
-    staah: 'ST',
+    staah: SH_PROVIDER_LABEL,
     resavenue: 'RS',
     hobse: 'HB',
     external: 'Self-arranged stay',
@@ -21,7 +26,8 @@ export const getHotelProviderDisplayName = (
   if (displayNameByProvider[rawProvider]) return displayNameByProvider[rawProvider];
 
   const explicitLabel = String(providerDisplayName ?? '').trim();
-  return explicitLabel.replace(/\bTBO\b/gi, 'VSR') || (rawProvider ? 'Partner Hotel' : '');
+  return replaceStaahBrandForDisplay(explicitLabel).replace(/\bTBO\b/gi, 'VSR') ||
+    (rawProvider ? 'Partner Hotel' : '');
 };
 
 /**
@@ -116,8 +122,7 @@ export const getHotelCardProviderDisplayName = (
 };
 
 export const replaceHotelProviderBrandForDisplay = (value: unknown): string =>
-  String(value ?? '')
+  replaceStaahBrandForDisplay(value)
     .replace(/\bTBO\b/gi, 'VSR')
     .replace(/\bAxisRooms\b/gi, 'AX')
-    .replace(/\bResAvenue\b/gi, 'RS')
-    .replace(/\bSTAAH\b/gi, 'ST');
+    .replace(/\bResAvenue\b/gi, 'RS');

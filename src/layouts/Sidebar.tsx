@@ -1,4 +1,4 @@
-import {
+import { useRef,
   useState,
   useEffect,
   type FormEvent,
@@ -7,7 +7,7 @@ import {
   NavLink,
   useNavigate,
 } from "react-router-dom";
-import {
+import { Search, X,
   Home,
   FileText,
   CheckCircle,
@@ -352,6 +352,120 @@ const menuItems: MenuItem[] = [
   path: "/profile",
 },
 ];
+// DVI_SUPER_ADMIN_MENU_SEARCH_V1: isolated sidebar menu search for Super Admin only.
+// Local state stays in this standalone component so typing never remounts the input.
+const SuperAdminSidebarSearch = ({
+  items,
+  mobileOpen,
+  onMobileToggle,
+}: {
+  items: MenuItem[];
+  mobileOpen: boolean;
+  onMobileToggle: () => void;
+}) => {
+  const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  const term = query.trim().toLowerCase();
+
+  // Use the already-authorised sidebar menu, including submenu destinations.
+  // A submenu heading is not a page: matching it reveals its real child routes.
+  const results = term
+    ? items.flatMap((item) => {
+        if (item.hasSubmenu && item.children?.length) {
+          return item.children
+            .filter((child) => `${item.title} ${child.title}`.toLowerCase().includes(term))
+            .map((child) => ({
+              key: `${item.id}:${child.id}`,
+              title: child.title,
+              parent: item.title,
+              path: child.path,
+              icon: item.icon,
+            }));
+        }
+        return item.title.toLowerCase().includes(term)
+          ? [{ key: item.id, title: item.title, parent: "", path: item.path, icon: item.icon }]
+          : [];
+      })
+    : [];
+
+  const openResult = (path: string) => {
+    setQuery("");
+    navigate(path);
+    if (mobileOpen) onMobileToggle();
+  };
+
+  return (
+    <div data-super-admin-menu-search className="border-b border-[#e7e2eb] px-3 pb-3 pt-2">
+      <div role="search" className="flex h-9 items-center gap-1 rounded-lg border border-[#e1d8ee] bg-[#faf8fd] px-1 shadow-sm focus-within:border-[#b13dcd] focus-within:ring-1 focus-within:ring-[#b13dcd]/30">
+        <button
+          type="button"
+          aria-label="Focus menu search"
+          title="Search sidebar pages"
+          onClick={() => searchInput.current?.focus()}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#7955a5] hover:bg-[#efe5fa]"
+        >
+          <Search className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <input
+          ref={searchInput}
+          type="search"
+          autoComplete="off"
+          aria-label="Search Super Admin sidebar pages"
+          placeholder="Search menu..."
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setQuery("");
+            } else if (event.key === "Enter" && results.length) {
+              event.preventDefault();
+              openResult(results[0].path);
+            }
+          }}
+          className="h-7 min-w-0 flex-1 bg-transparent px-0 text-xs text-slate-800 outline-none placeholder:text-slate-400 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="Clear menu search"
+            title="Clear search"
+            onClick={() => { setQuery(""); searchInput.current?.focus(); }}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-[#efe5fa]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {term && (
+        <div role="region" aria-label="Matching sidebar pages" className="mt-2 max-h-52 overflow-y-auto rounded-lg border border-[#e7e2eb] bg-white p-1 shadow-sm">
+          <p aria-live="polite" className="px-2 py-1 text-[11px] text-slate-500">
+            {results.length ? `${results.length} matching ${results.length === 1 ? "page" : "pages"}` : "No matching menu pages"}
+          </p>
+          {results.map((result) => {
+            const Icon = result.icon;
+            return (
+              <button
+                key={result.key}
+                type="button"
+                onClick={() => openResult(result.path)}
+                title={`Open ${result.title}`}
+                className="flex w-full items-start gap-2 rounded-md px-2 py-2 text-left hover:bg-[#f7ebff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#b13dcd]"
+              >
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#8247b5]" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-xs font-medium text-slate-800">{result.title}</span>
+                  {result.parent && <span className="block truncate text-[10px] text-slate-500">{result.parent}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface SidebarProps { mobileOpen: boolean; onMobileToggle: () => void; collapsed?: boolean; onCollapsedChange?: (v: boolean) => void }
 
 export const Sidebar = ({ mobileOpen, onMobileToggle, collapsed: collapsedProp, onCollapsedChange }: SidebarProps) => {
@@ -1138,6 +1252,14 @@ const SidebarContent = () => (
 </div>
 
       {/* MENU */}
+      {/* Super Admin only: searchable navigation beneath logo */}
+      {role === USER_ROLES.ADMIN && !collapsed && (
+        <SuperAdminSidebarSearch
+          items={filteredMenuItems}
+          mobileOpen={mobileOpen}
+          onMobileToggle={onMobileToggle}
+        />
+      )}
       <nav data-sidebar-nav className="flex-1 overflow-y-auto py-4">
         <ul className="space-y-1 px-2">
           {filteredMenuItems.map((item) => {
@@ -1458,7 +1580,7 @@ return (
       onOpenChange={onMobileToggle}
     >
         <SheetContent data-agent-reference={isAgent ? "true" : undefined} data-sidebar-shell data-agent-panel={isAgent ? "true" : undefined} side="left" className="w-64 p-0 md:hidden">
-          <SidebarContent />
+          {role === USER_ROLES.ADMIN ? SidebarContent() : <SidebarContent />}
         </SheetContent>
       </Sheet>
 
@@ -1468,7 +1590,7 @@ return (
         className="hidden md:flex fixed left-0 top-0 h-screen bg-white border-r flex-col transition-all duration-300"
         style={{ width: collapsed ? "5rem" : "16rem" }}
       >
-        <SidebarContent />
+        {role === USER_ROLES.ADMIN ? SidebarContent() : <SidebarContent />}
       </aside>
     </>
   );

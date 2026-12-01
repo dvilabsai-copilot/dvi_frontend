@@ -9,7 +9,7 @@ import "./helpers/dvi-agent-route-heading-fix.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { getToken } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
 import { AgentOption, fetchAgents } from "@/services/accountsManagerApi";
 import {
@@ -136,7 +136,6 @@ type CreateItineraryProps = {
     draftId: number,
     api: InlineDraftApi | null,
   ) => void;
-  onRemoveDraft?: () => void;
   /** DVI_SAVE_FREEZE_V6: inherit parent's saving state for additional route forms. */
   dviFreezeDuringSave?: boolean;
 };
@@ -147,7 +146,6 @@ export const CreateItinerary = ({
   draftId,
   initialDraft,
   registerDraft,
-  onRemoveDraft,
   dviFreezeDuringSave = false,
 }: CreateItineraryProps) => {
  const [searchParams] = useSearchParams();
@@ -347,6 +345,7 @@ useEffect(() => {
   }, [isVehicleAgentLogin]);
 
 useEffect(() => {
+  if (embeddedDraft) return;
   const requested = searchParams.get("dviPreference");
     if (requested === "vehicle" || requested === "hotel" || requested === "both") {
       setItineraryPreferenceForRole(requested);
@@ -1306,11 +1305,23 @@ const [savedEditPlanIds, setSavedEditPlanIds] =
   useState<number[]>([]);
 
 const nextDraftIdRef = useRef(1);
+const [savedLegHydration, setSavedLegHydration] = useState<"pending" | "ready" | "error">(
+  embeddedDraft && initialDraft?.savedLeg ? "pending" : "ready"
+);
+const [savedLegRetry, setSavedLegRetry] = useState(0);
+const isPersistedEmbeddedLeg = Boolean(embeddedDraft && initialDraft?.savedLeg);
 
 useCreateItineraryEffects({
   pageMode, startTime, endTime, embeddedDraft,
+  savedEmbeddedLeg: embeddedDraft ? initialDraft?.savedLeg : undefined,
+  savedEditLookups: embeddedDraft ? initialDraft?.savedEditLookups : undefined,
+  savedLegRetry, setSavedLegHydration,
+  vehicleLookupPlanId: isPersistedEmbeddedLeg
+    ? Number(initialDraft.savedLeg.plan.itinerary_plan_ID)
+    : savedEditPlanIds[0] || itineraryPlanId,
+  isMultiLegEdit: savedEditPlanIds.length > 1,
   protectVehicleSelection: Boolean(itineraryPlanId || continueFromPlanId || initialDraft?.savedLeg?.plan),
-  setSavedEditLegs: (savedLegs: any[]) => {
+  setSavedEditLegs: (savedLegs: any[], savedEditLookups: unknown) => {
     const planIds = savedLegs.map((leg) =>
       Number(leg.plan?.itinerary_plan_ID || 0)
     );
@@ -1324,7 +1335,7 @@ useCreateItineraryEffects({
     const restoredDrafts = savedLegs.slice(1).map(
       (leg, index) => ({
         id: index + 1,
-        prefill: { savedLeg: leg },
+        prefill: { savedLeg: leg, savedEditLookups },
       })
     );
 
@@ -1628,12 +1639,36 @@ const captureInlinePrefill = () => ({
 
    endTime,
 });
+// DVI_LOCAL_SAVED_TAIL_REMOVAL_V1: saved routes require a successful server operation.
+const removeSavedTail = async (draft: { id: number; prefill: any }) => {
+  const targetId = Number(draft.prefill?.savedLeg?.plan?.itinerary_plan_ID);
+  const parentId = Number(savedEditPlanIds[savedEditPlanIds.length - 2]);
+  if (!import.meta.env.DEV || isSaving || dviFreezeAllRoutesPending || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open || savedEditPlanIds.length < 2 || targetId !== savedEditPlanIds[savedEditPlanIds.length - 1] || targetId !== itineraryPlanId || !Number.isSafeInteger(parentId) || parentId <= 0) return;
+  if (!window.confirm("Remove this saved route? This removes the last unconfirmed leg from the journey. Any unsaved edits in this form will be discarded. Save your other edits first if needed.")) return;
+  setIsSaving(true);
+  try {
+    const result = await api(`itineraries/${targetId}/continuation-tail/${parentId}`, { method: "DELETE", redirectOnForbidden: false });
+    if (Number(result?.remainingPlanId) !== parentId || Number(result?.removedPlanId) !== targetId) throw new Error("Removal result is uncertain. Reopen the itinerary list before retrying.");
+    const query = new URLSearchParams(window.location.search);
+    query.set("id", String(parentId));
+    query.delete("continueFrom");
+    query.delete("addRoute");
+    window.location.replace(`/create-itinerary?${query.toString()}`);
+  } catch (error) {
+    toast({ title: "Could not remove saved route", description: error instanceof Error ? error.message : "Check the saved itinerary list before retrying.", variant: "destructive" });
+    setIsSaving(false);
+  }
+};
+
 const handleAddInlineRoute = () => {
   if (embeddedDraft || isSaving || pageMode !== "create-itinerary") {
     return;
   }
 
-  if (itineraryPlanId) return;
+  if (itineraryPlanId && !savedEditPlanIds.includes(itineraryPlanId)) {
+    toast({ title: "Itinerary is still loading", description: "Load all saved legs before adding another route.", variant: "destructive" });
+    return;
+  }
 
   if (
     suggestedDefaultRoutes.length &&
@@ -1767,8 +1802,19 @@ useEffect(() => {
   if (!embeddedDraft || !draftId || !registerDraft) return;
 
   registerDraft(draftId, {
-    validate: validateBeforeSave,
-    buildPayload,
+    validate: () => {
+      if (isPersistedEmbeddedLeg && savedLegHydration !== "ready") {
+        toast({ title: "Saved route is not loaded", description: "Load the saved route before saving or adding another route.", variant: "destructive" });
+        return false;
+      }
+      return validateBeforeSave();
+    },
+    buildPayload: () => {
+      if (isPersistedEmbeddedLeg && savedLegHydration !== "ready") {
+        throw new Error("Saved route is not fully loaded.");
+      }
+      return buildPayload();
+    },
     getPrefill: captureInlinePrefill,
   });
 
@@ -1788,154 +1834,8 @@ useEffect(() => {
 
 initializedDraftRef.current = true;
 
-// Restore an existing itinerary leg into its own editable form.
-if (initialDraft.savedLeg?.plan) {
-  const saved = initialDraft.savedLeg;
-  const p = saved.plan;
-
-  setAgentId(p.agent_id ?? null);
-  setPendingNewAgent(null);
-
-  const preference =
-    Number(p.itinerary_preference) === 2
-      ? "vehicle"
-      : Number(p.itinerary_preference) === 1
-        ? "hotel"
-        : "both";
-
-  setItineraryPreferenceForRole(preference);
-
-  setItineraryTypeSelect(String(p.itinerary_type ?? ""));
-  setArrivalType(String(p.arrival_type ?? ""));
-  setDepartureType(String(p.departure_type ?? ""));
-  setEntryTicketRequired(String(p.entry_ticket_required ?? ""));
-  setGuideRequired(String(p.guide_for_itinerary ?? ""));
-  setNationality(String(p.nationality ?? ""));
-  setFoodPreference(String(p.food_type ?? ""));
-
-  setMealPlanCode(
-    resolveMealPlanCodeFromPlan(p, mealPlanOptions)
-  );
-
-  setBudget(p.expecting_budget ?? "");
-  setSpecialInstructions(p.special_instructions ?? "");
-
-  setSelectedHotelCategoryIds(
-    resolveFirstNonEmptyNumberList(
-      p.preferred_hotel_category,
-      p.preferredHotelCategory,
-      saved.preferred_hotel_category,
-      saved.preferredHotelCategory
-    )
-  );
-
-  setSelectedHotelFacilityIds(
-    resolveFirstNonEmptyStringList(
-      p.hotel_facilities,
-      p.hotelFacilities,
-      saved.hotel_facilities,
-      saved.hotelFacilities
-    )
-  );
-
-  // Restore this leg's own arrival/departure details.
-  setArrivalLocation(String(p.arrival_location ?? ""));
-  setDepartureLocation(String(p.departure_location ?? ""));
-
-  setTripStartDate(
-    p.trip_start_date_and_time
-      ? safeDateFromISO(p.trip_start_date_and_time)
-      : ""
-  );
-
-  setTripEndDate(
-    p.trip_end_date_and_time
-      ? safeDateFromISO(p.trip_end_date_and_time)
-      : ""
-  );
-
-  setStartTime(
-    safeTimeFromISO(
-      p.trip_start_date_and_time,
-      DEFAULT_ITINERARY_START_TIME
-    )
-  );
-
-  setEndTime(
-    safeTimeFromISO(
-      p.trip_end_date_and_time,
-      DEFAULT_ITINERARY_END_TIME
-    )
-  );
-
-  // Restore passenger counts and room allocation.
-  const savedRooms =
-    Array.isArray(saved.travellers) && saved.travellers.length
-      ? buildRoomsFromTravellers(saved.travellers)
-      : buildRoomsFromPlanSummary(p);
-
-  setRooms(savedRooms);
-
-  // Restore this leg's own vehicles.
-  setVehicles(
-    Array.isArray(saved.vehicles) && saved.vehicles.length
-      ? saved.vehicles.map((vehicle: any, index: number) => ({
-          id: index + 1,
-          vehicle_details_id:
-            Number(
-              vehicle.vehicle_details_ID ??
-              vehicle.vehicle_details_id ??
-              0
-            ) || undefined,
-          type: String(vehicle.vehicle_type_id ?? ""),
-          count: Number(vehicle.vehicle_count ?? 1),
-        }))
-      : [{ id: 1, type: "", count: 1 }]
-  );
-
-  // Restore ONLY this leg's route rows.
-  const savedRoutes = Array.isArray(saved.routes)
-    ? saved.routes
-    : [];
-
-  setRouteDetails(
-    savedRoutes.map((route: any, index: number): RouteRow => ({
-      id: index + 1,
-      itinerary_route_id:
-        Number(
-          route.itinerary_route_ID ??
-          route.itinerary_route_id ??
-          0
-        ) || undefined,
-      day: Number(route.no_of_days ?? index + 1),
-      date: route.itinerary_route_date
-        ? safeDateFromISO(route.itinerary_route_date)
-        : "",
-      source: String(route.location_name ?? ""),
-      next: String(route.next_visiting_location ?? ""),
-      via: String(route.via_route ?? ""),
-      via_routes: Array.isArray(route.via_routes)
-        ? route.via_routes.map((via: any) => ({
-            itinerary_via_location_ID: Number(
-              via.itinerary_via_location_ID
-            ),
-            itinerary_via_location_name: String(
-              via.itinerary_via_location_name ?? ""
-            ),
-          }))
-        : [],
-      no_of_km: Number(route.no_of_km ?? 0),
-      directVisit:
-        Number(route.direct_to_next_visiting_place) === 1
-          ? "Yes"
-          : "No",
-    }))
-  );
-
-  setInlineRouteStarts([0]);
-
-  return;
-}
+// Persisted legs are hydrated by useCreateItineraryEffects (same fields as a single edit).
+if (initialDraft.savedLeg?.plan) return;
 
 // Existing Add Route prefill behavior remains unchanged.
 setAgentId(initialDraft.agentId ?? null);
@@ -2267,6 +2167,7 @@ const { handleSaveWithType } = useCreateItineraryRouteSave({
   buildPayload,
   routeDetails,
   savedEditPlanIds,
+  requireLoadedEditChain: pageMode === "create-itinerary" && !embeddedDraft,
   getAdditionalLegPayloads: () =>
     inlineDrafts.map((draft) => {
       const api = inlineDraftApiRef.current.get(draft.id);
@@ -2488,7 +2389,16 @@ arrivalLocation,
 
   // ----------------- UI -----------------
 
-  if (loading) {
+  if (isPersistedEmbeddedLeg && savedLegHydration === "error" && !loading) {
+    return (
+      <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <p className="font-semibold">Unable to load this saved route.</p>
+        <p className="mt-1">Its existing details are protected. Retry loading before editing or saving.</p>
+        <Button type="button" variant="outline" className="mt-3" onClick={() => { setSavedLegHydration("pending"); setSavedLegRetry(value => value + 1); }}>Retry loading route</Button>
+      </div>
+    );
+  }
+  if (loading || (isPersistedEmbeddedLeg && savedLegHydration === "pending")) {
     return <div className="p-4">Loading...</div>;
   }
 
@@ -2502,7 +2412,6 @@ arrivalLocation,
       dviFreezeAllRoutesPending || isSaving || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open
     ))),
     dviOnSaveClickPendingChange: setDviFreezeAllRoutesPending,
-    onRemoveDraft,
   draftMinimumTripDate:
     embeddedDraft ? initialDraft?.minimumTripDate ?? "" : "",
   draftMinimumTripStartTime:
@@ -2572,9 +2481,26 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
           key={draft.id}
           className="mx-auto max-w-7xl space-y-3 px-4 pt-5"
         >
-          <h3 className="text-lg font-semibold text-violet-800">
-            Route {index + 2} — Create Itinerary
-          </h3>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-lg font-semibold text-violet-800">
+              Route {index + 2} — Create Itinerary
+            </h3>
+                          <button
+                type="button"
+                onClick={() => {
+                  if (draft.prefill?.savedLeg) { void removeSavedTail(draft); return; }
+                  setInlineDrafts((previous) =>
+                    previous.filter((item) => item.id !== draft.id)
+                  );
+                }}
+                disabled={(Boolean(draft.prefill?.savedLeg) && (!import.meta.env.DEV || Number(draft.prefill.savedLeg.plan?.itinerary_plan_ID) !== savedEditPlanIds[savedEditPlanIds.length - 1] || Number(draft.prefill.savedLeg.plan?.itinerary_plan_ID) !== itineraryPlanId || Number(draft.prefill.savedLeg.plan?.quotation_status) !== 0)) || isSaving || dviFreezeAllRoutesPending || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label={`Remove Route ${index + 2}`}
+                title={draft.prefill?.savedLeg ? "Remove last unconfirmed saved route" : `Remove Route ${index + 2}`}
+              >
+                <span aria-hidden="true" className="text-2xl leading-none">×</span>
+              </button>
+          </div>
 
 <CreateItinerary
   pageMode={pageMode}
@@ -2583,15 +2509,6 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
   draftId={draft.id}
   initialDraft={draft.prefill}
   registerDraft={registerInlineDraft}
-  onRemoveDraft={
-    draft.prefill?.savedLeg
-      ? undefined
-      : () => {
-          setInlineDrafts((previous) =>
-            previous.filter((item) => item.id !== draft.id)
-          );
-        }
-  }
 />
         </section>
       ))}

@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { resolveUploadUrl } from "@/lib/api";
 import { getHotelDisplayAmount, getMealPlanDisplayLabel } from "../../hotel-list/hotelList.utils";
-import { getHotelProviderDisplayName, replaceHotelProviderBrandForDisplay } from "@/utils/hotelProviderDisplay";
+import { getHotelProviderDisplayName, replaceHotelProviderBrandForDisplay, replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import type { ItineraryHotelRow } from "../../ItineraryDetails";
 
 type HotelRecord = Record<string, unknown>;
@@ -126,7 +126,7 @@ export const HotelDetailsDialog: React.FC<HotelDetailsDialogProps> = ({ target, 
   const matchedHotel = asRecord(hotel.matchedHotelRow);
   const selectedRate = asRecord(hotel.selectedRateOption || hotel.selected_rate_option || hotel.rateOption || hotel.rate_option);
   const records = [hotel, selectedRate, matchedHotel];
-  const hotelName = firstText(target?.hotelName, ...records.map((record) => record.hotelName), "Hotel");
+  const hotelName = replaceStaahBrandForDisplay(firstText(target?.hotelName, ...records.map((record) => record.hotelName), "Hotel"));
   const destination = firstText(target?.destination, ...records.map((record) => record.destination || record.city || record.cityName || record.hotelCity));
   const imageUrl = getImageUrl(hotel, target?.imageUrl);
   const category = formatCategoryLabel(firstText(target?.rating, getCategoryLabel(hotel), getCategoryLabel(matchedHotel)));

@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { isVsrHotel } from "@/pages/hotel-list/hotelList.utils";
 import { resolveHotelBoundTravelDestination } from "../utils/hotelTravelLabel.utils";
 import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 
 export interface ItinerarySegmentsProps { context: Record<string, any>; }
 
@@ -250,9 +251,9 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                 <Car className="h-4 w-4 text-[#4ba3c3] shrink-0" />
                                 <span className="text-[#4a4260] min-w-0 flex-1">
                                   <span className="font-medium">Travelling from </span>
-                                  <span className="text-[#d546ab] font-medium">{travelFromLabel}</span>
+                                  <span className="text-[#d546ab] font-medium">{replaceStaahBrandForDisplay(travelFromLabel)}</span>
                                   <span className="font-medium"> to </span>
-                                  <span className="text-[#d546ab] font-medium">{travelToLabel}</span>
+                                  <span className="text-[#d546ab] font-medium">{replaceStaahBrandForDisplay(travelToLabel)}</span>
                                 </span>
                                 <span className="flex items-center gap-1 text-xs text-[#6c6c6c] shrink-0 flex-wrap sm:justify-end gap-x-3">
                                   <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{segment.timeRange}</span>
@@ -710,7 +711,7 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                   }}
                                 >
                                   <p className="text-sm font-semibold text-[#4a4260] mb-1">
-                                    Check-in to {actualHotelName}
+                                    Check-in to {replaceStaahBrandForDisplay(actualHotelName)}
                                   </p>
                                   {hotelAddress && (
                                     <p className="text-xs text-[#6c6c6c] mb-2">

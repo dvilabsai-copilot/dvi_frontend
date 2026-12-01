@@ -133,7 +133,6 @@ type CreateItineraryProps = {
     draftId: number,
     api: InlineDraftApi | null,
   ) => void;
-  onRemoveDraft?: () => void;
 };
 
 export const CreateItinerary = ({
@@ -142,7 +141,6 @@ export const CreateItinerary = ({
   draftId,
   initialDraft,
   registerDraft,
-  onRemoveDraft,
 }: CreateItineraryProps) => {
  const [searchParams] = useSearchParams();
 const id = searchParams.get("id");
@@ -2330,7 +2328,6 @@ return (
   <CreateItineraryView
   context={{
     embeddedDraft,
-    onRemoveDraft,
     draftMinimumTripDate:
       embeddedDraft
         ? initialDraft?.minimumTripDate ?? ""
@@ -2406,9 +2403,27 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
         key={draft.id}
         className="mx-auto max-w-7xl space-y-3 px-4 pt-5"
       >
-        <h3 className="text-lg font-semibold text-violet-800">
-          Route {index + 2} — Create Itinerary
-        </h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-lg font-semibold text-violet-800">
+            Route {index + 2} — Create Itinerary
+          </h3>
+          {!draft.prefill?.savedLeg && (
+            <button
+              type="button"
+              onClick={() => {
+                setInlineDrafts((previous) =>
+                  previous.filter((item) => item.id !== draft.id)
+                );
+              }}
+              disabled={isSaving}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+              aria-label={`Remove Route ${index + 2}`}
+              title={`Remove Route ${index + 2}`}
+            >
+              <span aria-hidden="true" className="text-2xl leading-none">×</span>
+            </button>
+          )}
+        </div>
 
       <CreateItinerary
   pageMode={pageMode}
@@ -2416,11 +2431,6 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
   draftId={draft.id}
   initialDraft={draft.prefill}
   registerDraft={registerInlineDraft}
-  onRemoveDraft={() => {
-    setInlineDrafts((previous) =>
-      previous.filter((item) => item.id !== draft.id)
-    );
-  }}
 />
       </section>
     ))}

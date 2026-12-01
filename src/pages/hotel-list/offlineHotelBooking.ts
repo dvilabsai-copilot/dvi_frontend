@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import { getHotelRoomCategories } from "@/services/hotelRoomCategories";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import type { ItineraryHotelRow, ItineraryHotelSelectionRouteState } from "../itinerary-details/itinerary-details.types";
 import { getHotelCodeForBooking, inferHotelProvider, normalizeHotelProvider } from "../itinerary-details/utils/hotelBookingNormalization.utils";
 import { isSyntheticPreviousDayBillingRow } from "./earlyCheckInReconciliation";
@@ -295,8 +296,10 @@ export function getOfflineBookingStays(
       hotelDetailsId: displayRow?.itineraryPlanHotelDetailsId,
       hotelName: selected.hotelName,
       destination: destinations[route.routeId] || displayRow?.destination || "",
-      providerLabel: displayRow?.providerDisplayName || (selected.provider === "tbo" ? "VSR"
-        : selected.provider === "offline" ? "Offline" : selected.provider || ""),
+      providerLabel: replaceStaahBrandForDisplay(
+        displayRow?.providerDisplayName || (selected.provider === "tbo" ? "VSR"
+          : selected.provider === "offline" ? "Offline" : selected.provider),
+      ),
       defaults: {
         confirmedBy: "",
         emails: [],
@@ -321,8 +324,10 @@ export function getOfflineBookingStays(
 
     const start = toDate(row.hotelCheckInDate) || toDate(row.checkInDate);
     const checkIn = start && start <= routeDate ? start : routeDate;
+    const priceSnapshot = row.selectedPriceSnapshot;
     const storedNight = provider === "offline" && !row.earlyCheckIn &&
-      row.selectedPriceSnapshot?.pricingScope === "ROUTE_NIGHT";
+      priceSnapshot !== null && typeof priceSnapshot === "object" &&
+      "pricingScope" in priceSnapshot && priceSnapshot.pricingScope === "ROUTE_NIGHT";
     const end = storedNight ? nextDate(routeDate) : toDate(row.checkOutDate);
     const checkOut = end > routeDate ? end : nextDate(routeDate);
     if (!checkOut) return [];
@@ -337,8 +342,8 @@ export function getOfflineBookingStays(
       hotelDetailsId: row.itineraryPlanHotelDetailsId,
       hotelName,
       destination: row.destination,
-      providerLabel: provider === "offline" ? "Offline" :
-        row.providerDisplayName || (provider === "tbo" ? "VSR" : provider === "unknown" ? "" : provider),
+      providerLabel: replaceStaahBrandForDisplay(provider === "offline" ? "Offline" :
+        row.providerDisplayName || (provider === "tbo" ? "VSR" : provider === "unknown" ? "" : provider)),
       defaults: {
         confirmedBy: "",
         emails: [],
