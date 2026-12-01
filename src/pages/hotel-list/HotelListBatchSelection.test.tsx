@@ -349,6 +349,34 @@ describe("6+2 VSR selection in the normal hotel cards", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
+  it("shows a verified older TBO booking code under the current hotel and rejects unrelated rates", async () => {
+    const props = fixture();
+    props.roomCount = 1;
+    const makeBooking = (hotelCode: string, name: string, source: string, verified?: string): ItineraryHotelRow => ({
+      ...inventory[0], hotelCode, providerHotelCode: hotelCode, hotelName: name, category: 5,
+      noOfRooms: 1, tboRoomBatches: undefined, batchSupplierQuote: null, availabilityMessage: undefined,
+      availabilityStatus: "AVAILABLE", isSelectable: true, isBookable: true, isLiveBookable: true,
+      completeStayBookable: true, hotelStayCompleteStayBookable: true,
+      tboAvailabilityHotelCode: verified, searchReference: source + "!TB!test",
+      cardQuote: { basis: "ROUTE_NIGHT", routeId, date, roomCount: 1, currency: "INR", payableAmount: 19957.39, baseAmount: 19007.04 },
+    });
+    const verified = makeBooking("1000001", "Fallback Hotel", "2000001", "2000001");
+    const mismatch = makeBooking("1000002", "Unrelated Rate Hotel", "2000002");
+    props.hotels = [currentHotel, verified, mismatch];
+    const preview = vi.mocked(ItineraryService.previewHotelIntent).mockResolvedValue(liveFare(19957.39, verified));
+    render(<HotelList {...props} />);
+    const { table } = openSavedStay();
+    const hotelHeading = await table.findByRole("heading", { name: "Fallback Hotel" });
+    expect(table.queryByRole("heading", { name: "Unrelated Rate Hotel" })).toBeNull();
+    const card = within(hotelHeading.closest<HTMLElement>(".bg-white.rounded-lg")!);
+    expect(card.getByText("Category: 5*")).toBeVisible();
+    expect(card.getByText("CP")).toBeVisible();
+    fireEvent.click(card.getByRole("button", { name: "Choose" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith(expect.objectContaining({
+      hotelCode: "1000001", providerHotelCode: "1000001",
+    })));
+  });
+
   it("opens the normal cards for a stay with no saved hotel or recommendation tab", async () => {
     render(<HotelList {...fixture(null)} />);
     expect(screen.queryByRole("button", { name: "View hotel options" })).toBeNull();

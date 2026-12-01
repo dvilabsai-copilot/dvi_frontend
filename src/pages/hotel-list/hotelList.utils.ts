@@ -2221,6 +2221,7 @@ export const getHotelsForStay = (
           // price. That creates the recorded Suite/MAP versus Deluxe/CP mix.
           bookingCode: rateOption.bookingCode || rateOption.booking_code,
           searchReference: rateOption.searchReference || rateOption.search_reference,
+          tboAvailabilityHotelCode: rateOption.tboAvailabilityHotelCode,
           rateOptionId: rateOption.rateOptionId || rateOption.rate_option_id,
           optionKey: rateOption.optionKey || rateOption.option_key,
           roomId: rateOption.roomId || rateOption.room_id,
