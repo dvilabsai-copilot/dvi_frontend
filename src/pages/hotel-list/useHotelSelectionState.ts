@@ -161,7 +161,12 @@ export function useHotelSelectionState({
       Number(helpers.getHotelAmountWithRooms(hotel) || 0),
     ].join('|'))
     .join('||');
-  const authoritativeStateSignature = JSON.stringify(hotelSelectionState);
+  // A saved package subtotal can change without a fresh route snapshot.
+  // Rehydrate only when the selection inputs change, so a totals update
+  // cannot replace the room just saved with an older route snapshot.
+  const authoritativeStateSignature = JSON.stringify(
+    hotelSelectionState.map(({ groupType, routes }) => ({ groupType, routes })),
+  );
 
   const [selectedByGroup, setSelectedByGroup] = useState<Record<number, Record<string, ItineraryHotelRow>>>({});
   // Explicit selections belong to a recommendation package as well as a stay.
