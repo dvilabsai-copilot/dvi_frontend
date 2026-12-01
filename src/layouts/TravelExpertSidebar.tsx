@@ -333,7 +333,7 @@ function TravelExpertPreferenceNav({
   const options = [
     { value: "vehicle", label: "Cabs", Icon: Car },
     { value: "hotel", label: "Hotels", Icon: DviHotelIcon },
-    { value: "both", label: "Tours & Attractions", Icon: Compass },
+    { value: "both", label: "Tours & Bookings", Icon: Compass },
   ] as const;
 
   return (
@@ -372,7 +372,17 @@ function TravelExpertPreferenceNav({
 
 export const Sidebar = ({ mobileOpen, onMobileToggle, collapsed: collapsedProp, onCollapsedChange, horizontalDesktop = false }: SidebarProps) => {
   const navigate = useNavigate();
-  const currentPath = useLocation().pathname.toLowerCase();
+  const routeLocation = useLocation();
+  const currentPath = routeLocation.pathname.toLowerCase();
+  const itineraryDetailSource = new URLSearchParams(routeLocation.search).get("dviFrom")?.toLowerCase();
+  const isItineraryPageActive = (item: MenuItem) => {
+    if (item.id === "latest-itinerary") return currentPath === "/latest-itinerary" ||
+      (currentPath.startsWith("/itinerary-details/") && itineraryDetailSource !== "confirmed");
+    if (item.id === "confirmed-itinerary") return currentPath === "/confirmed-itinerary" ||
+      currentPath.startsWith("/confirmed-itinerary/") ||
+      (currentPath.startsWith("/itinerary-details/") && itineraryDetailSource === "confirmed");
+    return false;
+  };
 
   const [openParentId, setOpenParentId] = useState<string | null>(null);
   const [localCollapsed, setLocalCollapsed] = useState(false);
@@ -1494,7 +1504,8 @@ return (
                     key={item.id}
                     to={item.path}
                     end={item.path === "/" || item.id === "hotels" || item.id === "axisrooms-hotels"}
-                    className={({ isActive }) => cn(itemClass, isActive ? activeNavClass : idleNavClass)}
+                    aria-current={isTravelExpertNav && isItineraryPageActive(item) ? "page" : undefined}
+                    className={({ isActive }) => cn(itemClass, isActive || (isTravelExpertNav && isItineraryPageActive(item)) ? activeNavClass : idleNavClass)}
                   >
                     {content}
                   </NavLink>
