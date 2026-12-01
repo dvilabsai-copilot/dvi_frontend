@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { FloatingHoverTooltip, getFloatingTooltipPosition } from "@/components/FloatingHoverTooltip";
+import { getHotelProviderDisplayName, replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import type { CostBreakdown } from "../itinerary-details.types";
 
 type HotelCostTooltipProps = {
@@ -51,6 +52,7 @@ export const HotelCostTooltip: React.FC<HotelCostTooltipProps> = ({
   // response.
   const presentation = presentationMatchesHotelTotal ? rawPresentation : null;
   const displayRows = presentationMatchesHotelTotal ? rows : [];
+  const shRateRows = displayRows.filter((row) => String(row.provider || "").trim().toLowerCase() === "staah");
   const isCompleteFareProvider = displayRows.some((row) => {
     const provider = String(row.provider || '').trim().toLowerCase();
     return provider === 'tbo' || provider === 'vsr';
@@ -157,12 +159,12 @@ export const HotelCostTooltip: React.FC<HotelCostTooltipProps> = ({
             </div>
             {displayRows.length > 0 && (
               <div className="border-t border-gray-100 pt-2 text-[11px] leading-4 text-gray-500">
-                Backend-selected rates: {displayRows.map((row) => `${row.hotelName} (${row.date || `route ${row.routeId}`})`).join(", ")}.
-                {displayRows.some((row) => row.provider === "staah" && (Number(row.extraBedRate || 0) > 0 || Number(row.extraChildRate || 0) > 0 || Number(row.childWithBedRate || 0) > 0 || Number(row.childWithoutBedRate || 0) > 0)) && (
+                Backend-selected rates: {displayRows.map((row) => `${replaceStaahBrandForDisplay(row.hotelName)} (${row.date || `route ${row.routeId}`})`).join(", ")}.
+                {shRateRows.some((row) => Number(row.extraBedRate || 0) > 0 || Number(row.extraChildRate || 0) > 0 || Number(row.childWithBedRate || 0) > 0 || Number(row.childWithoutBedRate || 0) > 0) && (
                   <div className="mt-1 space-y-1">
-                    {displayRows.filter((row) => row.provider === "staah").map((row) => (
+                    {shRateRows.map((row) => (
                       <div key={`${row.routeId}-${row.date || "staah"}`}>
-                        STAAH rates: Extra Bed {formatMoney(row.extraBedRate || 0)}; Child With Bed {formatMoney(row.childWithBedRate || 0)}; Child Without Bed {formatMoney(row.childWithoutBedRate || 0)}; Extra Child {formatMoney(row.extraChildRate || 0)}.
+                        {getHotelProviderDisplayName(row.provider)} rates: Extra Bed {formatMoney(row.extraBedRate || 0)}; Child With Bed {formatMoney(row.childWithBedRate || 0)}; Child Without Bed {formatMoney(row.childWithoutBedRate || 0)}; Extra Child {formatMoney(row.extraChildRate || 0)}.
                       </div>
                     ))}
                   </div>

@@ -9,6 +9,7 @@ import {
   getHotelProviderDisplayName,
   isHoldableVsrRate,
   isDirectApiTboRate,
+  replaceStaahBrandForDisplay,
 } from '@/utils/hotelProviderDisplay';
 
 interface HotelSearchResultCardProps {
@@ -166,6 +167,7 @@ export const HotelSearchResultCard: React.FC<HotelSearchResultCardProps> = ({
     isPriorityVsr,
     isDirectApiRate,
   );
+  const displayHotelName = replaceStaahBrandForDisplay(hotel.hotelName);
   const isHoldableVsr = isHoldableVsrRate(
     hotel.provider,
     hotel as unknown as Record<string, unknown>,
@@ -225,7 +227,7 @@ export const HotelSearchResultCard: React.FC<HotelSearchResultCardProps> = ({
         {(hotel.primaryImageUrl || hotel.images?.[0]) ? (
           <img
             src={resolveUploadUrl(hotel.primaryImageUrl || hotel.images?.[0])}
-            alt={hotel.hotelName}
+            alt={displayHotelName}
             className="w-full h-full object-cover"
           />
         ) : (
@@ -259,7 +261,7 @@ export const HotelSearchResultCard: React.FC<HotelSearchResultCardProps> = ({
         <button
           type="button"
           data-testid="hotel-gallery-trigger"
-          aria-label={`View gallery for ${String(hotel.hotelName || 'hotel')}`}
+          aria-label={`View gallery for ${displayHotelName || 'hotel'}`}
           title="View hotel gallery"
           className="absolute right-2 top-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/95 text-slate-700 shadow-md transition hover:bg-white hover:text-[#7c3aed] focus:outline-none focus:ring-2 focus:ring-white"
           onClick={(event) => {
@@ -288,7 +290,7 @@ export const HotelSearchResultCard: React.FC<HotelSearchResultCardProps> = ({
       <HotelGalleryDialog
         open={galleryOpen}
         onOpenChange={setGalleryOpen}
-        hotelName={hotel.hotelName}
+        hotelName={displayHotelName}
         images={galleryImages}
       />
 
@@ -298,7 +300,7 @@ export const HotelSearchResultCard: React.FC<HotelSearchResultCardProps> = ({
         <div className="flex items-start justify-between gap-2 mb-2">
           <div className="flex-1">
             <h4 className="font-semibold text-base text-[#4a4260] mb-1">
-              {hotel.hotelName}
+              {displayHotelName}
             </h4>
             {hotel.rating && (
               <div className="flex items-center gap-1 mb-2">

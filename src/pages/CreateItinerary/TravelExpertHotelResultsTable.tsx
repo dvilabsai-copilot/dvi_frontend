@@ -1,7 +1,7 @@
 // DVI_TE_HOTEL_ROOMS_COLUMN_V1: hide Stay N labels, show selected room count per search box.
 import { Fragment, useEffect, useState } from "react";
 import { Building2, Check, ChevronUp, Loader2, Pencil, Search } from "lucide-react";
-import { getHotelProviderDisplayName } from "@/utils/hotelProviderDisplay";
+import { getHotelProviderDisplayName, replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import type { HotelSearchSectionSnapshot } from "./TravelExpertHotelSearch";
 
 // DVI_TE_HOTELS_INLINE_SELECTION_V1
@@ -292,7 +292,7 @@ export function TravelExpertHotelResultsTable({ searchRequestId, sectionIds, sna
                                     <span className="absolute right-2 top-2 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-semibold text-[#6c4788]">{getHotelProviderDisplayName(ratedHotel.provider, ratedHotel.providerDisplayName) || "Hotel"}</span>
                                   </div>
                                   <div className="space-y-2 p-3">
-                                    <h4 className="min-h-9 text-xs font-semibold text-[#332a44]">{stringValue(hotel.hotelName) || "Hotel"}</h4>
+                                    <h4 className="min-h-9 text-xs font-semibold text-[#332a44]">{replaceStaahBrandForDisplay(hotel.hotelName) || "Hotel"}</h4>
                                     <p className="text-xs font-semibold text-[#713ea4]">{rateLabel(ratedHotel)}</p>
                                     <div className="text-[11px] text-[#63566f]">Check-In: {formatDate(result?.checkIn || "")}</div>
                                     <div className="text-[11px] text-[#63566f]">Check-Out: {formatDate(result?.checkOut || "")}</div>

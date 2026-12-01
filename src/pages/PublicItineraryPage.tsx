@@ -7,6 +7,7 @@ import {
 import {
   useParams,
 } from "react-router-dom";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 
 import {
   BedDouble,
@@ -1923,7 +1924,7 @@ const getPdfOverallTripCost =
                 hotel.destination ||
                   "--",
 
-                hotel.hotelName ||
+                replaceStaahBrandForDisplay(hotel.hotelName) ||
                   "--",
 
                 hotel.roomType ||
@@ -3750,7 +3751,7 @@ return (
                             </td>
 
                           <td className="px-6 py-4">
-                            {hotel.hotelName || "--"}
+                            {replaceStaahBrandForDisplay(hotel.hotelName) || "--"}
                           </td>
 
                             <td className="px-6 py-4">

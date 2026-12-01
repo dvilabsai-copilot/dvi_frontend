@@ -1,5 +1,6 @@
 // FILE: src/pages/Hotels.tsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { getHotelProviderDisplayName, replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import {
   Eye,
   Pencil,
@@ -657,7 +658,7 @@ const HotelPage: React.FC = () => {
               {([
                 ["axisrooms", "AX"],
                 ["resavenue", "RS"],
-                ["staah", "ST"],
+                ["staah", getHotelProviderDisplayName("staah")],
               ] as const).map(([value, label]) => (
                 <button
                   key={value}
@@ -963,7 +964,7 @@ const HotelPage: React.FC = () => {
                         </button>
                       </div>
                     </td>
-                    <td>{row.name}</td>
+                    <td>{replaceStaahBrandForDisplay(row.name)}</td>
                     <td>{row.stateName}</td>
                     <td>{row.cityName}</td>
                     <td>{row.mobile}</td>

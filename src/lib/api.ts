@@ -1,5 +1,6 @@
 
 /// <reference types="vite/client" />
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 
 /**
  * Reads Vite environment variable correctly and safely.
@@ -101,7 +102,7 @@ export class ApiError extends Error {
   readonly payload: unknown;
 
   constructor(message: string, status: number, payload: unknown = null) {
-    super(message);
+    super(replaceStaahBrandForDisplay(message));
     this.name = "ApiError";
     this.status = status;
     this.payload = payload;

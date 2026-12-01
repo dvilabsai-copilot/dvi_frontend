@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { CheckCircle2, Clock3, Hotel, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ItineraryService } from "@/services/itinerary";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import { HotelHoldCutoffPicker } from "./itinerary-details/components/HotelHoldCutoffPicker";
 
 type HotelBlock = {
@@ -139,10 +140,10 @@ export default function HotelBlockResponsePage() {
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center gap-3 border-b border-slate-100 pb-4">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f3eeff] text-[#5c24e5]"><Hotel className="h-5 w-5" /></span>
-                <div><h2 className="font-bold">Booking Reference: {request.bookingReference || "—"}</h2><p className="text-xs text-slate-500">Provider: {request.provider || "—"}</p></div>
+                <div><h2 className="font-bold">Booking Reference: {request.bookingReference || "—"}</h2><p className="text-xs text-slate-500">Provider: {replaceStaahBrandForDisplay(request.provider) || "—"}</p></div>
               </div>
               <div className="grid gap-4 text-sm sm:grid-cols-2">
-                <div><span className="block text-xs text-slate-400">Hotel</span><strong>{request.hotelName || "—"}</strong></div>
+                <div><span className="block text-xs text-slate-400">Hotel</span><strong>{replaceStaahBrandForDisplay(request.hotelName) || "—"}</strong></div>
                 <div><span className="block text-xs text-slate-400">Rooms</span><strong>{request.roomCount || 0}</strong></div>
                 <div><span className="block text-xs text-slate-400">Check-in</span><strong>{formatDate(request.checkIn)}</strong></div>
                 <div><span className="block text-xs text-slate-400">Check-out</span><strong>{formatDate(request.checkOut)}</strong></div>

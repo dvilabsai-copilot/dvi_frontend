@@ -15,6 +15,7 @@ import {
   getHotelCardProviderDisplayName,
   isHoldableVsrRate,
   isDirectApiTboRate,
+  replaceStaahBrandForDisplay,
 } from "@/utils/hotelProviderDisplay";
 import { resolveUploadUrl } from "@/lib/api";
 import { HotelGalleryDialog } from "@/components/hotels/HotelGalleryDialog";
@@ -1740,7 +1741,7 @@ const orderedHotelEditorOptions = sortHotelOptionsByPrice(
                 const hotelChoices = Array.from(hotelChoicesByIdentity.values());
                 const hotelSelectOptions = hotelChoices.map((option) => ({
                   value: getHotelOptionKey(option),
-                  label: normalizeHotelDisplayName(option.hotelName),
+                  label: replaceStaahBrandForDisplay(normalizeHotelDisplayName(option.hotelName)),
                 }));
                 const selectedHotelOption = hotelChoices.find((option) =>
                   isSameHotelIdentity(option, selectedStayHotel),
@@ -2189,9 +2190,8 @@ const matchingRateOption = [...matchingRateOptions].sort(
                               {hotel.hotelName
                                 ? (() => {
                                     const categoryLabel = formatHotelCategoryLabel(hotel as any, normalizeHotelStarCategory);
-                                    return categoryLabel
-                                      ? `${normalizeHotelDisplayName(hotel.hotelName)} -${categoryLabel}`
-                                      : normalizeHotelDisplayName(hotel.hotelName);
+                                    const name = replaceStaahBrandForDisplay(normalizeHotelDisplayName(hotel.hotelName));
+                                    return categoryLabel ? `${name} -${categoryLabel}` : name;
                                   })()
                                 : '-'}
                             </span>
@@ -2303,9 +2303,8 @@ const matchingRateOption = [...matchingRateOptions].sort(
                              {hotel.hotelName
                                  ? (() => {
                                      const categoryLabel = formatHotelCategoryLabel(hotel as any, normalizeHotelStarCategory);
-                                     return categoryLabel
-                                       ? `${normalizeHotelDisplayName(hotel.hotelName)} -${categoryLabel}`
-                                       : normalizeHotelDisplayName(hotel.hotelName);
+                                     const name = replaceStaahBrandForDisplay(normalizeHotelDisplayName(hotel.hotelName));
+                                     return categoryLabel ? `${name} -${categoryLabel}` : name;
                                    })()
                                  : '-'}
                              {canEditHotelRow && (hotelChoices.length > 1 || isDisplayOnlyFallback) && (
@@ -2523,10 +2522,8 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                     <span>
                                       {(() => {
                                 const categoryLabel = formatHotelCategoryLabel(selectedStayHotel as any, normalizeHotelStarCategory);
-
-                                  return categoryLabel
-                                    ? `${normalizeHotelDisplayName(selectedStayHotel.hotelName)} -${categoryLabel}`
-                                    : normalizeHotelDisplayName(selectedStayHotel.hotelName);
+                                const name = replaceStaahBrandForDisplay(normalizeHotelDisplayName(selectedStayHotel.hotelName));
+                                return categoryLabel ? `${name} -${categoryLabel}` : name;
                                 })()}
                                     </span>
                                     {String((selectedStayHotel as any).provider || '').trim().toLowerCase() === 'offline' && (
@@ -4250,7 +4247,8 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                             selectedOption as Record<string, unknown> | null | undefined,
                                           );
                                           const providerBadgeText =
-                                            providerKey === 'tbo' ? getHotelCardProviderDisplayName(providerKey, undefined, isPriorityVsr, isDirectApiRate)
+                                            providerKey === 'tbo' || providerKey === 'staah'
+                                              ? getHotelCardProviderDisplayName(providerKey, undefined, isPriorityVsr, isDirectApiRate)
                                               : providerKey === 'resavenue' ? 'RS'
                                               : providerKey === 'axisrooms' ? 'AX'
                                               : providerKey === 'hobse' ? 'HB'
@@ -4298,7 +4296,7 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                     )}
                                     <div className="absolute inset-0 flex flex-col justify-end p-3 bg-black/30">
                                       <h3 className="text-white font-semibold text-sm">
-                                  {normalizeHotelDisplayName(hotel.hotelName)}
+                                  {replaceStaahBrandForDisplay(normalizeHotelDisplayName(hotel.hotelName))}
                                       </h3>
                                       <p className="text-white/90 text-xs">
                                         Category: {formatHotelCategoryLabel(hotel as any, normalizeHotelStarCategory) || "-"}
