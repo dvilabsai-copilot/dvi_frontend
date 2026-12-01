@@ -69,6 +69,7 @@ export type OfflineVoucherStay = OfflineStayIdentity & {
 
 export type OfflineBookingStay = OfflineVoucherStay & {
   coveredRouteIds?: number[];
+  mealPlanSegments?: Array<{ checkIn: string; checkOut: string; mealPlan: string }>;
   hotelId?: number;
   hotelDetailsId?: number;
   providerLabel: string;
@@ -244,6 +245,19 @@ function readRoomDefaults(
   }] : [];
 }
 
+// DVI SCRUM-466 meal plan and calculation equals: display metadata only; do not change saved room pricing or booking payloads.
+export function offlineRoomMealPlan(
+  stay: Pick<OfflineBookingStay, "checkIn" | "checkOut" | "mealPlanSegments">,
+  rooms: readonly Pick<OfflineBookingRoom, "nightDate">[],
+): string {
+  const dates = rooms.map(room => room.nightDate).filter((date): date is string => Boolean(date));
+  const segments = (stay.mealPlanSegments ?? []).filter(segment =>
+    segment.checkIn < stay.checkOut && segment.checkOut > stay.checkIn &&
+    (!dates.length || dates.some(date => segment.checkIn <= date && date < segment.checkOut)));
+  const plans = [...new Set(segments.map(segment => segment.mealPlan || "—"))];
+  return plans.join(" / ") || "—";
+}
+
 export function getOfflineBookingStays(
   rows: ItineraryHotelRow[],
   roomCount: number,
@@ -267,6 +281,7 @@ export function getOfflineBookingStays(
 
     let date = checkIn;
     const nights: BookingNight[] = [];
+    const mealPlanSegments: NonNullable<OfflineBookingStay["mealPlanSegments"]> = [];
     for (const routeId of routeIds) {
       const night = selectedRoutes.get(routeId);
       if (!night?.selected || toDate(night.routeDate) !== date ||
@@ -282,7 +297,9 @@ export function getOfflineBookingStays(
         noOfRooms: night.selected.noOfRooms ?? night.selected.roomCount ?? night.selected.totalRooms,
       } as ItineraryHotelRow, roomCount);
       nights.push({ date, rooms });
-      date = nextDate(date);
+      const nextNight = nextDate(date);
+      mealPlanSegments.push({ checkIn: date, checkOut: nextNight, mealPlan: String(night.selected.mealPlan || "").trim().toUpperCase() });
+      date = nextNight;
     }
     if (date !== checkOut) return [];
     routeIds.forEach(routeId => coveredRoutes.add(routeId));
@@ -292,6 +309,7 @@ export function getOfflineBookingStays(
     return [{
       routeId: route.routeId, checkIn, checkOut, hotelKey,
       coveredRouteIds: routeIds,
+      mealPlanSegments,
       hotelId: selected.canonicalHotelId ?? displayRow?.hotelId,
       hotelDetailsId: displayRow?.itineraryPlanHotelDetailsId,
       hotelName: selected.hotelName,
@@ -333,10 +351,12 @@ export function getOfflineBookingStays(
     if (!checkOut) return [];
     const rooms = readRoomDefaults(row, roomCount);
     const hotelId = row.canonicalHotelId || row.hotelId;
+    const mealPlan = String(row.mealPlanCode || row.mealPlan || "").trim().toUpperCase();
     const stay: OfflineBookingStay = {
       routeId,
       checkIn,
       checkOut,
+      mealPlanSegments: [{ checkIn, checkOut, mealPlan }],
       hotelKey: hotelKeyFor(row, provider),
       hotelId,
       hotelDetailsId: row.itineraryPlanHotelDetailsId,
@@ -357,7 +377,7 @@ export function getOfflineBookingStays(
       checkIn === routeDate && checkOut === nextDate(routeDate);
     return [{
       stay,
-      mealPlan: String(row.mealPlanCode || row.mealPlan || "").trim().toUpperCase(),
+      mealPlan,
       nights: isOfflineNight ? [{ date: routeDate, rooms }] : [],
     }];
   }).sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn) || a.stay.routeId - b.stay.routeId);
@@ -377,6 +397,7 @@ export function getOfflineBookingStays(
           last.mealPlan === current.mealPlan && previous.defaults.status === stay.defaults.status &&
           roomArrangement(previous.defaults.rooms) === roomArrangement(stay.defaults.rooms)) {
           previous.checkOut = stay.checkOut;
+          previous.mealPlanSegments = [...(previous.mealPlanSegments ?? []), ...(stay.mealPlanSegments ?? [])];
           previous.coveredRouteIds = [...(previous.coveredRouteIds ?? [previous.routeId]), stay.routeId];
           last.nights.push(...nights);
           continue;
@@ -384,6 +405,7 @@ export function getOfflineBookingStays(
       } else if (previous.defaults.status === stay.defaults.status &&
         JSON.stringify(previous.defaults.rooms) === JSON.stringify(stay.defaults.rooms)) {
         previous.checkOut = stay.checkOut;
+        previous.mealPlanSegments = [...(previous.mealPlanSegments ?? []), ...(stay.mealPlanSegments ?? [])];
         previous.coveredRouteIds = undefined;
         last.nights = [];
         continue;

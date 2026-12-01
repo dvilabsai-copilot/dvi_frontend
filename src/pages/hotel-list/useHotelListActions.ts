@@ -2,6 +2,7 @@
 import React from "react";
 import { quoteFromHotelPreview } from "./hotelCardPricing";
 import { useCheckedHotelRates } from "./useCheckedHotelRates";
+import { getTboSupplierCodeFromRate, getVerifiedTboRatePropertyCode } from "./tboAvailabilityHotelCode.util";
 import { ItineraryService } from "@/services/itinerary";
 import type { ItineraryHotelRow } from "../ItineraryDetails";
 import type {
@@ -452,45 +453,24 @@ const getVerifiedHotelIntentIdentity = (
     return identity;
   }
 
-  const supplierReference = [
-    (hotel as any).searchReference,
-    (hotel as any).bookingCode,
-    (hotel as any).rateOptionId,
-  ]
-    .map((value) => String(value || "").trim())
-    .find((value) => /^\d+!TB!/i.test(value));
-
-  if (!supplierReference) {
+  if (!getTboSupplierCodeFromRate(hotel)) {
     return identity;
   }
 
- const supplierHotelCode = supplierReference.split("!TB!")[0];
+  const propertyHotelCode = String(hotel.providerHotelCode || hotel.hotelCode || "").trim();
+  const verifiedCode = getVerifiedTboRatePropertyCode(hotel);
+  if (propertyHotelCode && verifiedCode !== propertyHotelCode) {
+    throw new Error(
+      "The selected room rate belongs to a different hotel. " +
+      "Refresh this hotel's room rates and select again."
+    );
+  }
 
-if (!supplierHotelCode) {
-  return identity;
-}
-
-const propertyHotelCode = String(
-  (hotel as any).providerHotelCode ||
-  (hotel as any).hotelCode ||
-  "",
-).trim();
-
-if (
-  propertyHotelCode &&
-  supplierHotelCode !== propertyHotelCode
-) {
-  throw new Error(
-    "The selected room rate belongs to a different hotel. " +
-    "Refresh this hotel's room rates and select again."
-  );
-}
-
-return {
-  ...identity,
-  hotelCode: supplierHotelCode,
-  providerHotelCode: supplierHotelCode,
-};
+  return {
+    ...identity,
+    hotelCode: verifiedCode,
+    providerHotelCode: verifiedCode,
+  };
 };
 
   const buildIntentPreviewPayload = (

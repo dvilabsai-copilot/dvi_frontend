@@ -2,6 +2,7 @@
 import React from "react";
 import { getHotelCardPricing } from "./hotelCardPricing";
 import { getVerifiedTboSupplierOffer } from "./tboSupplierBatchOffer.util";
+import { getTboSupplierCodeFromRate, getVerifiedTboRatePropertyCode } from "./tboAvailabilityHotelCode.util";
 import { getSavedTboAssignedRoomTypes, getSavedTboMultiBatchStay } from "../itinerary-details/utils/tboMultiBatchBookingSelection.utils";
 import type { TboStayBlock } from "./tboMultiDestinationStay.util";
 import { ItineraryService } from '@/services/itinerary';
@@ -3279,24 +3280,6 @@ const matchingRefreshedOptions = (refreshedOptionsByStay[rowKey] || [])
     )
   );
 
-const getTboCodeFromRate = (option: HotelRoomDetail): string => {
-  const references = [
-    (option as any).searchReference,
-    (option as any).bookingCode,
-    (option as any).rateOptionId,
-  ];
-
-  for (const reference of references) {
-    const match = String(reference || "")
-      .trim()
-      .match(/^(\d+)!TB!/i);
-
-    if (match) return match[1];
-  }
-
-  return "";
-};
-
 const cardProvider = String(
   (cardPropertyAnchor as any).provider || "",
 ).trim().toLowerCase();
@@ -3329,11 +3312,7 @@ const belongsToCardProperty = (option: HotelRoomDetail): boolean => {
     return false;
   }
 
-  const optionCode = getTboCodeFromRate(option) || String(
-    (option as any).providerHotelCode ||
-    (option as any).hotelCode ||
-    "",
-  ).trim();
+  const optionCode = getVerifiedTboRatePropertyCode(option);
 
   return Boolean(
     cardSupplierCode &&
@@ -3394,18 +3373,10 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
     if (String(value.provider || '').trim().toLowerCase() === 'axisrooms') {
       return getHotelSupplierPropertyCode(value);
     }
-    const references = [
-      (value as any).searchReference,
-      (value as any).bookingCode,
-      (value as any).rateOptionId,
-    ];
-
-    for (const reference of references) {
-      const match = String(reference || "").match(/^(\d+)!TB!/i);
-      if (match) return match[1];
+    if (cardProvider === 'tbo' || cardProvider === 'vsr') {
+      return getVerifiedTboRatePropertyCode(value);
     }
-
-    return String(
+    return getTboSupplierCodeFromRate(value) || String(
       (value as any).providerHotelCode ||
       (value as any).hotelCode ||
       "",

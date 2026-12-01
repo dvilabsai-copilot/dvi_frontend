@@ -211,6 +211,7 @@ export type RoomTypeOption = {
 };
 
 export type HotelRoomDetail = {
+  tboAvailabilityHotelCode?: string;
   itineraryPlanId?: number;
   itineraryRouteId?: number;
   itineraryPlanHotelRoomDetailsId?: number;

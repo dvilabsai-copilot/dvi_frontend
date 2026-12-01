@@ -900,7 +900,7 @@ const displayQuoteId =
                               : "B"}
                         </span>
                         {/* Quote ID */}
-    <Link to={`/itinerary-details/${itinerary.detailsQuoteId}`}>
+    <Link to={`/itinerary-details/${itinerary.detailsQuoteId}?dviFrom=latest`}>
   <span className="font-semibold text-[#3b2f55] hover:text-[#d546ab] cursor-pointer text-sm">
     {itinerary.displayQuoteId}
   </span>

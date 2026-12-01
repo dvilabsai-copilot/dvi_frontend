@@ -264,6 +264,7 @@ export type ItineraryHotelRow = {
   hotelId: number;
   canonicalHotelId?: number | null;
   providerHotelCode?: string | null;
+  tboAvailabilityHotelCode?: string;
   hotelName: string;
   hotelCode?: string;
   tboRoomBatches?: unknown;

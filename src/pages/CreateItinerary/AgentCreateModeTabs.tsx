@@ -5,7 +5,7 @@ type Preference = "vehicle" | "hotel" | "both";
 const modes = [
   {value: "vehicle", label: "Cabs", Icon: CarFront},
   {value: "hotel", label: "Hotels", Icon: Hotel},
-  {value: "both", label: "Tours & Attractions", Icon: Compass},
+  {value: "both", label: "Tours & Bookings", Icon: Compass},
 ] as const;
 
 export function AgentCreateModeTabs({ value, onChange }: {
