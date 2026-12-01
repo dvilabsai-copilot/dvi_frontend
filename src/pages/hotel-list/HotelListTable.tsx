@@ -745,6 +745,7 @@ const refreshCardHotelRates = async (
   routeId,
   provider,
   hotelCode,
+  groupType: Number(activeGroupType || targetHotel.groupType || 1),
 });
 
     if (!response || requestId !== stayRefreshSequenceRef.current) return;
@@ -4032,6 +4033,13 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                     }),
                                   ).values(),
                                 );
+                                const refreshedVsrRoomRates = isVsrCard
+                                  ? refreshedStayOptions.filter((option) =>
+                                      isSameHotelIdentity(option, hotel) &&
+                                      normalizeMealPlanLabel(String(option.mealPlan || '')) === activeMealPlanValue &&
+                                      isSelectableHotel(option),
+                                    )
+                                  : [];
                                 const hasMultipleRoomTypeCategories = shouldShowRoomTypeEditor(
                                   effectiveRooms,
                                   Array.isArray((selectedStayHotel as any).availableRoomTypeCategories) &&
@@ -4354,6 +4362,7 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                       </div>
                                       {effectiveRooms === 1 && roomTypeVariants.length > 0 ? (
   <select
+    aria-label={`Room type for ${hotel.hotelName}`}
     className="w-full max-w-full truncate rounded-md border border-[#e5d9f2] bg-white px-2 py-1 text-[11px] font-semibold text-[#4a4260] outline-none focus:border-[#7c3aed]"
     value={activeRoomTypeValue}
   disabled={
@@ -4363,7 +4372,7 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                         onClick={(e) => {
   e.stopPropagation();
 
-  if (refreshingStayKey !== rowKey) {
+  if (!isVsrCard && refreshingStayKey !== rowKey) {
     void refreshCardHotelRates(hotel, rowKey);
   }
 }}
@@ -4427,9 +4436,11 @@ onChange={(e) => {
                                           }}
                                         >
                                           {roomTypeVariants.map((roomTypeValue) => {
+                                            const rate = findExactOption(refreshedVsrRoomRates, roomTypeValue, activeMealPlanValue);
+                                            const stayTotal = Number(rate?.totalPrice || 0);
                                             return (
                                               <option key={roomTypeValue} value={roomTypeValue}>
-                                                {roomTypeValue}
+                                                {stayTotal > 0 ? `${roomTypeValue} · ${formatCurrency(stayTotal)} total` : roomTypeValue}
                                               </option>
                                             );
                                           })}
@@ -4454,6 +4465,21 @@ onChange={(e) => {
                                                 )}
                                         </p>
                                       )}
+                                      {isVsrCard && effectiveRooms === 1 && !batchOffer && !readOnly &&
+                                        !isExpiredItinerary && !hasAvailabilityRestriction && onRefreshSelectedHotel && (
+                                          <button
+                                            type="button"
+                                            className="mt-1 text-xs font-semibold text-[#7c3aed] underline underline-offset-2 disabled:opacity-50"
+                                            aria-label={`Load more room types for ${hotel.hotelName}`}
+                                            disabled={isUpdatingHotel || refreshingStayKey === rowKey}
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              void refreshCardHotelRates(hotel, rowKey);
+                                            }}
+                                          >
+                                            {refreshingStayKey === rowKey ? 'Checking rates…' : 'Load more room types'}
+                                          </button>
+                                        )}
                                       {unavailableRoomTypeSummaries.length > 0 && !hasAvailabilityRestriction && (
                                         <p className="mt-2 text-xs leading-5 text-amber-700">
                                           {unavailableRoomTypeSummaries.join(' ')}
