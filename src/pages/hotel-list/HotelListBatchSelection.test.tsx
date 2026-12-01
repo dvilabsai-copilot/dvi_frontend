@@ -116,6 +116,7 @@ describe("6+2 VSR selection in the normal hotel cards", () => {
 
   it("loads one VSR room batch when the cards appear and reuses it when opening the selector", async () => {
     const props = fixture();
+    props.quoteId = "DVI20261298";
     props.roomCount = 1;
     const chariot: ItineraryHotelRow = {
       ...inventory[0], hotelCode: "1234309", providerHotelCode: "1234309", hotelName: "Chariot Beach Resort",
