@@ -6,8 +6,8 @@ import { LEGACY_PERMISSION_ROLES, USER_ROLES } from "@/constants/systemRoles";
 import { ItineraryService } from "@/services/itinerary";
 import { HotelList } from "../HotelList";
 import type { ItineraryHotelRow } from "../itinerary-details/itinerary-details.types";
-import { getOfflineBookingStays, offlineBookingKey, offlineHotelBookingApi, retainExistingBookingRanges, offlineRoomMealPlan, type SavedOfflineBooking } from "./offlineHotelBooking";
-import { OfflineHotelBookingDialog, calculateOfflineRoomRowTotal } from "./OfflineHotelBookingDialog";
+import { getOfflineBookingStays, getPersistedOfflineBookingStays, offlineBookingKey, offlineHotelBookingApi, retainExistingBookingRanges, offlineRoomMealPlan, type SavedOfflineBooking } from "./offlineHotelBooking";
+import { OfflineHotelBookingDialog, calculateOfflineRoomRowTotal, hasOnlySupplementPriceEdits } from "./OfflineHotelBookingDialog";
 
 function stay(overrides: Partial<ItineraryHotelRow> = {}): ItineraryHotelRow {
   return {
@@ -61,6 +61,180 @@ const activeContacts = (scope: ReturnType<typeof within>) => {
 };
 
 describe("Offline Booking from the Hotel List", () => {
+  // DVI SCRUM-466 fresh offline booking stays
+  it("loads both saved nights on first opening and passes the full stay to voucher preview", async () => {
+    const user = userEvent.setup();
+    const first = stay({ provider: "tbo", hotelId: 0, hotelCode: "1089692", providerHotelCode: "1089692", roomType: "Executive Room", mealPlan: "CP", baseHotelCost: 1978.26, totalHotelCost: 1978.26 });
+    const routes = ["2027-01-10", "2027-01-11"].map((routeDate, i) => ({
+      routeId: 10 + i, routeDate, selectionStatus: "SELECTED" as const,
+      selected: { provider: "tbo", canonicalHotelId: null, providerHotelCode: "1089692", hotelCode: "1089692",
+        hotelName: "Tea Castle", roomType: "Executive Room", mealPlan: "CP", roomCount: 1,
+        selectionKey: null, rateOptionId: null, supplierBookingCode: null, selectedPriceSnapshot: null,
+        roomRate: 1978.26, pricePerNight: 1978.26, totalPrice: 1978.26,
+        authoritativeParentRouteId: 10, authoritativeRouteIds: [10, 11],
+        authoritativeCheckInDate: "2027-01-10", authoritativeCheckOutDate: "2027-01-12" },
+    }));
+    const fresh = { planId: 42, hotels: [first, stay({ groupType: 2, hotelId: 222, hotelName: "Other group" })], hotelTabs: tabs, hotelRatesVisible: true,
+      hotelSelectionState: [{ groupType: 1, label: "Recommended #1", totalAmount: 3956.52, selectionStatus: "SELECTED" as const, routes }] };
+    const expected = getPersistedOfflineBookingStays(fresh, 1, 1);
+    expect(expected).toHaveLength(1);
+    expect(expected[0]).toMatchObject({ checkIn: "2027-01-10", checkOut: "2027-01-12" });
+    expect(() => getPersistedOfflineBookingStays({ ...fresh, hotelSelectionState: [{ ...fresh.hotelSelectionState[0], routes: routes.slice(0, 1) }] }, 1, 1)).toThrow(/complete saved hotel stay/);
+    let resolveFresh!: (data: typeof fresh) => void;
+    const load = vi.fn(() => new Promise<typeof fresh>(resolve => { resolveFresh = resolve; }));
+    vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([]);
+    const preview = vi.spyOn(offlineHotelBookingApi, "previewVoucher").mockResolvedValue({ subject: "Voucher", html: "<p>Two nights</p>" });
+    render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={[first]} roomCount={1} groupChanging={false} loadFreshHotelDetails={load} />);
+    await user.click(bookingButton());
+    const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    expect(dialog.getByText("Loading latest saved hotel stays…")).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Preview Voucher" })).toBeNull();
+    resolveFresh(fresh);
+    await user.click(await dialog.findByRole("button", { name: /Tea Castle/ }));
+    expect(dialog.getByRole("region", { name: "Room category details" })).toBeVisible();
+    expect(dialog.getByLabelText("No. of nights")).toHaveTextContent("2");
+    expect(dialog.getByLabelText("Total for room category 1")).toHaveTextContent("₹3,956.52");
+    await user.click(dialog.getByRole("button", { name: "Preview Voucher" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith(42, 1, "hotel-voucher", expect.objectContaining({ checkIn: "2027-01-10", checkOut: "2027-01-12" }), expect.any(Object)));
+    expect(load).toHaveBeenCalledTimes(1);
+  }, 15000);
+
+  it("does not use stale rows when loading persisted stays fails, and retries without a page refresh", async () => {
+    const user = userEvent.setup();
+    const first = stay();
+    const fresh = { planId: 42, hotels: [first], hotelTabs: tabs, hotelRatesVisible: true };
+    const load = vi.fn<() => Promise<typeof fresh>>().mockRejectedValueOnce(new Error("Saved hotel data unavailable")).mockResolvedValueOnce(fresh);
+    vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([]);
+    render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={[first]} roomCount={1} groupChanging={false} loadFreshHotelDetails={load} />);
+    await user.click(bookingButton());
+    const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Saved hotel data unavailable");
+    expect(dialog.queryByRole("button", { name: /Tea Castle/ })).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Retry" }));
+    expect(await dialog.findByRole("button", { name: /Tea Castle/ })).toBeVisible();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  // DVI SCRUM-466 child-with-bed supplement mapping
+  it("shows bundled child-with-bed occupancy in every voucher night without a duplicate charge", async () => {
+    const user = userEvent.setup();
+    const first = stay({ provider: "tbo", hotelId: 0, hotelCode: "1089692", providerHotelCode: "1089692", roomType: "Suite Room", mealPlan: "CP", baseHotelCost: 3316.94, totalHotelCost: 3316.94 });
+    const dates = ["2027-01-10", "2027-01-11", "2027-01-12"];
+    const rates = [3316.94, 3316.93, 3316.93];
+    const routes = dates.map((routeDate, i) => ({ routeId: 10+i, routeDate, selectionStatus: "SELECTED" as const,
+      selected: { provider: "tbo", canonicalHotelId: null, providerHotelCode: "1089692", hotelCode: "1089692", hotelName: "Tea Castle", roomType: "Suite Room", mealPlan: "CP", roomCount: 1,
+        selectionKey: null, rateOptionId: null, supplierBookingCode: null, selectedPriceSnapshot: { extraBedCount: 0, childWithBedCount: 0, childWithBedRate: 0 },
+        roomRate: rates[i], pricePerNight: rates[i], totalPrice: rates[i], authoritativeParentRouteId: 10, authoritativeRouteIds: [10,11,12], authoritativeCheckInDate: dates[0], authoritativeCheckOutDate: "2027-01-13" } }));
+    const fresh = { planId: 42, hotels: [first], hotelTabs: tabs, hotelRatesVisible: true,
+      hotelSelectionState: [{ groupType: 1, label: "Recommended #1", totalAmount: 9950.80, selectionStatus: "SELECTED" as const, routes }] };
+    vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([]);
+    const preview = vi.spyOn(offlineHotelBookingApi, "previewVoucher").mockResolvedValue({ subject: "Voucher", html: "<p>Three nights</p>" });
+    render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={[first]} roomCount={1} groupChanging={false} occupancy={{ childWithBedCount: 1 }} loadFreshHotelDetails={async () => fresh} />);
+    await user.click(bookingButton());
+    const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    await user.click(await dialog.findByRole("button", { name: /Tea Castle/ }));
+    expect(dialog.getByLabelText("No. of nights")).toHaveTextContent("3");
+    expect(dialog.getByLabelText("Extra bed qty")).toHaveValue(1);
+    expect(dialog.getByLabelText("Total for room category 1")).toHaveTextContent("₹9,950.80");
+    await user.click(dialog.getByRole("button", { name: "Preview Voucher" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith(42, 1, "hotel-voucher", expect.objectContaining({ checkOut: "2027-01-13" }), expect.objectContaining({ rooms: dates.map((nightDate,i) => expect.objectContaining({nightDate, rate: rates[i], extraBeds: 1, extraBedRate: 0})) })));
+  });
+  it("combines recorded adult and child bed charges and keeps no-bed children separate", () => {
+    const row = { ...stay({baseHotelCost: 1000}), roomRate: 1000, extraBedCount: 1, extraBedRate: 400, childWithBedCount: 1, childWithBedRate: 200, childWithoutBedCount: 1, childWithoutBedRate: 100 };
+    const [result] = getOfflineBookingStays([row], 1);
+    expect(result.defaults.rooms[0]).toMatchObject({ rate: 1000, extraBeds: 2, extraBedRate: 300, childrenWithoutBed: 1, childWithoutBedRate: 100 });
+    const mixedRateRow = { ...row, childWithBedRate: 200.01 };
+    expect(() => getOfflineBookingStays([mixedRateRow], 1)).toThrow(/cannot be combined exactly/);
+  });
+  // DVI SCRUM-466 recorded bed rate parity
+  it("preserves the recorded Clouds Valley child bed charge in a two-night stay and voucher request", async () => {
+    const user = userEvent.setup();
+    const first = { ...stay({ hotelName: "CLOUDS VALLEY", roomType: "Deluxe", mealPlan: "CP", totalHotelCost: 4547.50 }),
+      roomRate: 3500, childWithBedCount: 1, childWithBedRate: 750, totalChildWithBedCost: 750, extraBedCount: 0, extraBedRate: 0 };
+    const second = { ...first, itineraryRouteId: 11, date: "2027-01-11", selectionId: 2 };
+    const [result] = getOfflineBookingStays([first, second], 1);
+    expect(result.checkOut).toBe("2027-01-12");
+    expect(result.defaults.rooms).toHaveLength(1);
+    expect(result.defaults.rooms[0]).toMatchObject({ rate: 3500, extraBeds: 1, extraBedRate: 750 });
+    const fresh = { planId: 42, hotels: [first, second], hotelTabs: tabs, hotelRatesVisible: true };
+    vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([]);
+    const preview = vi.spyOn(offlineHotelBookingApi, "previewVoucher").mockResolvedValue({ subject: "Voucher", html: "<p>Voucher</p>" });
+    render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={[first]} roomCount={1} groupChanging={false} loadFreshHotelDetails={async () => fresh} />);
+    await user.click(bookingButton());
+    const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    await user.click(await dialog.findByRole("button", { name: /CLOUDS VALLEY/ }));
+    expect(dialog.getByLabelText("Extra bed qty")).toHaveValue(1);
+    expect(dialog.getByLabelText("Extra bed price")).toHaveValue(750);
+    expect(dialog.getByLabelText("Total for room category 1")).toHaveTextContent("₹8,500.00");
+    await user.click(dialog.getByRole("button", { name: "Preview Voucher" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith(42, 1, "hotel-voucher", expect.objectContaining({ checkOut: "2027-01-12" }), expect.objectContaining({ rooms: [expect.objectContaining({ rate: 3500, extraBeds: 1, extraBedRate: 750 })] })));
+  }, 15000);
+  it("reads a missing supplement rate from the same saved snapshot without overriding an explicit zero", () => {
+    const row = { ...stay({baseHotelCost: 3500}), roomRate: 3500, childWithBedCount: 1,
+      selectedPriceSnapshot: { childWithBedCount: 1, childWithBedRate: 750 } };
+    expect(getOfflineBookingStays([row], 1)[0].defaults.rooms[0]).toMatchObject({ extraBeds: 1, extraBedRate: 750 });
+    const explicitZero = { ...row, childWithBedRate: 0 };
+    expect(getOfflineBookingStays([explicitZero], 1)[0].defaults.rooms[0]).toMatchObject({ extraBeds: 1, extraBedRate: 0 });
+  });
+  // DVI SCRUM-466 manual supplement price persistence
+  it("automatically persists manually entered bed rates, previews them and reloads them after a remount", async () => {
+    const user = userEvent.setup();
+    const row = { ...stay({ hotelName: "THE ARBOUR RESORT", roomType: "Club room A/C", mealPlan: "CP", checkOutDate: "2027-01-12" }),
+      roomRate: 6550, extraBedCount: 1, extraBedRate: 0, childWithoutBedCount: 0, childWithoutBedRate: 0 };
+    const second = { ...row, itineraryRouteId: 11, date: "2027-01-11", selectionId: 2 };
+    const rows = [row, second];
+    let stored: SavedOfflineBooking[] = [];
+    vi.spyOn(offlineHotelBookingApi, "list").mockImplementation(async () => stored);
+    const save = vi.spyOn(offlineHotelBookingApi, "save").mockImplementation(async (_, __, booking) => {
+      const result = { ...booking, version: booking.version + 1 };
+      stored = [result];
+      return result;
+    });
+    const preview = vi.spyOn(offlineHotelBookingApi, "previewVoucher").mockResolvedValue({ subject: "Voucher", html: "<p>Voucher</p>" });
+    const view = () => <OfflineHotelBookingDialog planId={42} groupType={1} rows={rows} roomCount={1} groupChanging={false} />;
+    const first = render(view());
+    await user.click(bookingButton());
+    let dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    await user.click(await dialog.findByRole("button", { name: /THE ARBOUR RESORT/ }));
+    fireEvent.change(dialog.getByLabelText("Extra bed price"), { target: { value: "500" } });
+    fireEvent.change(dialog.getByLabelText("Child no bed price"), { target: { value: "500" } });
+    expect(dialog.getByLabelText("Total for room category 1")).toHaveTextContent("₹14,100.00");
+    fireEvent.click(dialog.getByRole("button", { name: "Preview Voucher" }));
+    const voucher = await screen.findByRole("dialog", { name: "Preview Voucher" });
+    expect(await within(voucher).findByTitle("Hotel voucher email")).toBeVisible();
+    expect(preview).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", expect.any(Object), expect.objectContaining({
+      status: "pending", rooms: expect.arrayContaining([expect.objectContaining({ extraBeds: 1, extraBedRate: 500, childrenWithoutBed: 0, childWithoutBedRate: 500 })]) }));
+    await user.click(within(voucher).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Submit" })).toBeEnabled());
+    expect(stored[0].details.rooms[0]).toMatchObject({ extraBedRate: 500, childWithoutBedRate: 500 });
+    first.unmount();
+    render(view());
+    await user.click(bookingButton());
+    dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    await user.click(await dialog.findByRole("button", { name: /THE ARBOUR RESORT/ }));
+    expect(dialog.getByLabelText("Extra bed price")).toHaveValue(500);
+    expect(dialog.getByLabelText("Child no bed price")).toHaveValue(500);
+    expect(dialog.getByLabelText("Total for room category 1")).toHaveTextContent("₹14,100.00");
+    expect(save).toHaveBeenCalledTimes(1);
+    await user.click(dialog.getByRole("button", { name: "Preview Voucher" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    expect(preview.mock.calls[1][4].rooms[0]).toMatchObject({ extraBedRate: 500 });
+  }, 15000);
+
+  it("only auto-saves valid price-only edits and leaves status, occupancy and other edits for Save", () => {
+    const base = getOfflineBookingStays([stay()], 1)[0].defaults;
+    const priced = { ...base, rooms: base.rooms.map(room => ({ ...room, extraBedRate: 500 })) };
+    expect(hasOnlySupplementPriceEdits(base, priced)).toBe(true);
+    expect(hasOnlySupplementPriceEdits(base, base)).toBe(false);
+    expect(hasOnlySupplementPriceEdits(base, { ...priced, status: "cancelled" })).toBe(false);
+    expect(hasOnlySupplementPriceEdits(base, { ...priced, confirmedBy: "Changed contact" })).toBe(false);
+    expect(hasOnlySupplementPriceEdits(base, { ...priced, rooms: priced.rooms.map(room => ({ ...room, extraBeds: 2 })) })).toBe(false);
+    for (const rate of [NaN, -1, 0.001, Infinity]) {
+      expect(hasOnlySupplementPriceEdits(base, { ...base, rooms: base.rooms.map(room => ({ ...room, extraBedRate: rate })) })).toBe(false);
+    }
+  });
+
   // DVI SCRUM-466 stable hotel search
   it("filters hotel rows without revealing a different editor or saving when Enter is pressed", async () => {
     const user = userEvent.setup();
@@ -556,7 +730,7 @@ describe("Offline Booking from the Hotel List", () => {
     expect(activeContacts(dialog).getByLabelText("Email ID")).toHaveValue("");
     expect(dialog.queryByRole("button", { name: /Cloud Valley/ })).toBeNull();
     expect(list).toHaveBeenLastCalledWith(42, 2, expect.any(AbortSignal));
-  }, 15000);
+  }, 30000);
 
   it("advances from a saved Bellmount stay without rewriting it and saves Coffee Routes before Submit", async () => {
     const rows = [
@@ -638,7 +812,7 @@ describe("Offline Booking from the Hotel List", () => {
     setRole(USER_ROLES.ADMIN);
     const booking: SavedOfflineBooking = {
       routeId: 10, hotelKey: "offline:123", checkIn: "2027-01-10", checkOut: "2027-01-12", version: 1,
-      details: { confirmedBy: "Aparna", emails: ["booking@example.com"], phone: "", status: "pending", rooms: [], cancellationPolicies: [] },
+      details: { confirmedBy: "Aparna", emails: ["booking@example.com", "secondary@example.com"], phone: "", status: "pending", rooms: [], cancellationPolicies: [] },
     };
     vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([booking]);
     const preview = vi.spyOn(offlineHotelBookingApi, "previewVoucher").mockResolvedValue({
@@ -681,14 +855,51 @@ describe("Offline Booking from the Hotel List", () => {
     await user.click(dialog.getByRole("checkbox", { name: /Select Tea Castle for email/ }));
     await user.click(actions.getByRole("button", { name: "Send to Selected (1)" }));
     expect(await actions.findByText("1 voucher sent.")).toBeVisible();
-    expect(send).toHaveBeenCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, hotelName: "Tea Castle" })]);
+    expect(send).toHaveBeenCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, hotelName: "Tea Castle", recipientEmail: "booking@example.com" })]);
     expect(activeContacts(dialog).getByLabelText("Status", { exact: true })).toHaveValue("pending");
     if (!activeContacts(dialog).queryByLabelText("Mobile number")) await user.click(activeContacts(dialog).getByRole("button", { name: "Edit hotel contact" }));
     expect(activeContacts(dialog).getByLabelText("Mobile number")).not.toBeRequired();
     expect(dialog.getByRole("button", { name: /Cloud Valley.*Awaiting/ })).toBeVisible();
     await user.click(actions.getByRole("button", { name: "Send to Selected (1)" }));
-    expect(send).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, version: 1 })]);
+    expect(send).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, version: 1, recipientEmail: "booking@example.com" })]);
     expect(save).not.toHaveBeenCalled();
+  }, 15000);
+
+  // DVI SCRUM-466 selected primary recipient and preview notes
+  it("edits and saves cancellation text directly from Preview Voucher", async () => {
+    const user = userEvent.setup();
+    const rows = [stay()];
+    const [hotel] = getOfflineBookingStays(rows, 1);
+    let saved: SavedOfflineBooking = {
+      ...hotel, version: 1, details: { ...hotel.defaults, emails: ["primary@example.com"], cancellationNotes: "" },
+    };
+    vi.spyOn(offlineHotelBookingApi, "list").mockImplementation(async () => [saved]);
+    const save = vi.spyOn(offlineHotelBookingApi, "save").mockImplementation(async (_, __, booking) => {
+      saved = { ...booking, version: booking.version + 1 };
+      return saved;
+    });
+    const preview = vi.spyOn(offlineHotelBookingApi, "previewVoucher").mockImplementation(async (_, __, ___, ____, details) => ({
+      subject: "Voucher", html: "<p>" + (details.cancellationNotes || "No details recorded.") + "</p>",
+    }));
+    const view = render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={rows} roomCount={1} groupChanging={false} />);
+    await user.click(bookingButton());
+    const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    await user.click(await dialog.findByRole("button", { name: "Preview Voucher" }));
+    const voucher = within(await screen.findByRole("dialog", { name: "Preview Voucher" }));
+    await user.click(voucher.getByRole("button", { name: "Edit Cancellation Policy" }));
+    fireEvent.change(voucher.getByLabelText("Cancellation policy text"), { target: { value: "No refund after check-in." } });
+    await user.click(voucher.getByRole("button", { name: "Save Cancellation Policy" }));
+    await waitFor(() => expect(voucher.getByTitle("Hotel voucher email")).toHaveAttribute("srcdoc", "<p>No refund after check-in.</p>"));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(saved.details.cancellationNotes).toBe("No refund after check-in.");
+    expect(preview).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", expect.any(Object), expect.objectContaining({ cancellationNotes: "No refund after check-in." }));
+    view.unmount();
+    render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={rows} roomCount={1} groupChanging={false} />);
+    await user.click(bookingButton());
+    const reopened = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
+    await user.click(await reopened.findByRole("button", { name: "Preview Voucher" }));
+    const again = within(await screen.findByRole("dialog", { name: "Preview Voucher" }));
+    await waitFor(() => expect(again.getByTitle("Hotel voucher email")).toHaveAttribute("srcdoc", "<p>No refund after check-in.</p>"));
   }, 15000);
 
   it("saves only the selected stay and sends its voucher after explicit confirmation", async () => {

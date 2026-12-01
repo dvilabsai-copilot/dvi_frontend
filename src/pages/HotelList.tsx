@@ -442,6 +442,7 @@ const dviOpenHotelPaneByItinerary = new Map<string, string>();
 
 export const HotelList: React.FC<HotelListProps> = ({
   bottomOfflineBookingTriggerContainer,
+  loadOfflineBookingHotelDetails,
   hotels,
   restrictedHotels = [],
   hotelTabs,
@@ -2615,9 +2616,11 @@ mountedGroupTypes.forEach((groupType) => {
                 groupType={activeGroupType}
                 groupLabel={hotelTabs.find((tab) => Number(tab.groupType) === activeGroupType)?.label}
                 rows={currentHotelRows}
+                loadFreshHotelDetails={loadOfflineBookingHotelDetails}
                 savedRoutes={committedHotelSelectionState.find((group) => group.groupType === activeGroupType)?.routes}
                 destinations={routeDestinationFallback}
                 roomCount={roomCount}
+                occupancy={{ extraBedCount, childWithBedCount, childWithoutBedCount }}
                 groupChanging={isChangingHotelGroup}
                 bottomTriggerContainer={
                   isTravelExpertUIAccount() && !isExpiredItinerary
