@@ -700,6 +700,14 @@ async getPublicItinerary(token: string) {
     }) as Promise<Pick<ItineraryHotelDetailsResponse, "hotels">>;
   },
 
+  async getVsrRoomOptions(quoteId: string, routeId: number, groupType: number, hotelCodes: string[]) {
+    const query = new URLSearchParams({ groupType: String(groupType), hotelCodes: hotelCodes.join(',') });
+    return api(`itineraries/hotel_details/${encodeURIComponent(quoteId)}/vsr-room-options/${routeId}?${query}`, {
+      method: 'GET',
+      cache: 'no-store',
+    }) as Promise<Pick<ItineraryHotelDetailsResponse, 'hotels'>>;
+  },
+
   async bulkSaveHotels(planId: number, hotels: Array<Record<string, unknown>>) {
     return api('itineraries/hotels/bulk-save', {
       method: 'POST',
