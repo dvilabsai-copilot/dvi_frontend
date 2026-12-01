@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,7 +49,7 @@ const unchangedResponse = {
   changeSummary: { hasChanges: false, totalChanges: 0, changes: [] },
 };
 
-function HotelAvailabilityFixture() {
+function useHotelAvailabilityFixture() {
   const routeState = useItineraryRouteState(quoteId);
   const hotelSelectionState = useHotelSelectionState();
   const hotelWorkflowState = useHotelWorkflowState();
@@ -68,6 +68,11 @@ function HotelAvailabilityFixture() {
     loadHotelDetailsForItinerary: async () => savedDetails,
   });
 
+  return { routeState, hotelDetails, hotelWorkflowState, workflow };
+}
+
+function HotelAvailabilityFixture() {
+  const { hotelDetails, hotelWorkflowState, workflow } = useHotelAvailabilityFixture();
   return (
     <HotelList
       {...hotelDetails}
@@ -90,6 +95,42 @@ describe("itinerary hotel availability feedback", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("updates only the saved recommendation subtotal without reloading the selection routes", () => {
+    const { result } = renderHook(useHotelAvailabilityFixture);
+    const tabs = [
+      savedDetails.hotelTabs[0],
+      { groupType: 2, label: "Recommended #2", totalAmount: 20888.74 },
+    ];
+    const groups = tabs.map((tab) => ({
+      ...tab, selectionStatus: "SELECTED" as const, routes: [],
+    }));
+    act(() => result.current.routeState.setHotelDetails({
+      ...savedDetails, quoteId, hotelTabs: tabs, hotelSelectionState: groups,
+    }));
+
+    const selection = {
+      provider: "tbo", hotelCode: "1234309", bookingCode: "room-option",
+      hotelName: "Chariot Beach Resort", roomType: "Poolside Cottage",
+      netAmount: 13516.26, groupType: 2, checkInDate: "2027-01-10", checkOutDate: "2027-01-12",
+    };
+    const costBreakdown = {
+      totalVehicleCost: null, totalVehicleAmount: null, additionalMargin: null,
+      totalAmount: null, couponDiscount: null, agentMargin: null,
+      totalRoundOff: null, netPayable: null, companyName: null,
+    };
+    act(() => result.current.workflow.handleHotelSelectionsChange({ 1: selection }, {
+      costBreakdown: { ...costBreakdown, selectedHotelRateTotal: 27032.51, totalHotelAmount: 27532.51 },
+    }));
+    expect(result.current.hotelDetails.hotelTabs.map((tab) => tab.totalAmount)).toEqual([27085.88, 27032.51]);
+    expect(result.current.hotelDetails.hotelSelectionState?.map((group) => group.totalAmount)).toEqual([27085.88, 27032.51]);
+    expect(result.current.hotelDetails.hotelSelectionState?.[1].routes).toBe(groups[1].routes);
+
+    act(() => result.current.workflow.handleHotelSelectionsChange({ 1: selection }, {
+      costBreakdown: { ...costBreakdown, totalHotelAmount: 25000 },
+    }));
+    expect(result.current.hotelDetails.hotelTabs[1].totalAmount).toBe(27032.51);
+  });
 
   it("confirms unchanged rates after each explicit check and leaves the saved offers intact", async () => {
     const check = vi.spyOn(ItineraryService, "checkHotelAvailability").mockResolvedValue(unchangedResponse);

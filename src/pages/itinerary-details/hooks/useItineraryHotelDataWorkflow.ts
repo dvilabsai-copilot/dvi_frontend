@@ -307,8 +307,23 @@ useEffect(() => {
         overallCost: financialSummary.overallCost ?? previous.overallCost,
         costBreakdown: financialSummary.costBreakdown ?? previous.costBreakdown,
       } : previous);
+      // Use the saved recommendation subtotal. The overall hotel amount can
+      // also include meal charges that are priced separately from the package.
+      const savedGroupTotal = financialSummary.costBreakdown?.selectedHotelRateTotal;
+      if (typeof savedGroupTotal === "number" && Number.isFinite(savedGroupTotal) && savedGroupTotal > 0) {
+        setHotelDetails((previous) => {
+          if (!previous || (previous.quoteId && previous.quoteId !== quoteId)) return previous;
+          const withSavedTotal = <T extends { groupType: number; totalAmount: number | null }>(group: T): T =>
+            Number(group.groupType) === targetGroupType ? { ...group, totalAmount: savedGroupTotal } : group;
+          return {
+            ...previous,
+            hotelTabs: previous.hotelTabs.map(withSavedTotal),
+            hotelSelectionState: previous.hotelSelectionState?.map(withSavedTotal),
+          };
+        });
+      }
     }
-  }, [activeHotelGroupType, invalidateHotelReads, setItinerary, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
+  }, [activeHotelGroupType, invalidateHotelReads, quoteId, setHotelDetails, setItinerary, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
 
   const handleHotelGroupTypeChange = useCallback(async (groupType: number, tabTotal: number) => {
     if (!itineraryPlanId || !quoteId || itineraryQuoteId !== quoteId) return null;
