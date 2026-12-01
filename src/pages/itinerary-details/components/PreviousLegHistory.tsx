@@ -1,3 +1,4 @@
+import { isTravelExpertUIAccount } from "@/services/accessControl";
 /* Shared, chronological leg history. All leg content uses the normal itinerary controller. */
 import React, { useEffect, useRef, useState } from "react";
 import { ItineraryService } from "@/services/itinerary";
@@ -35,13 +36,13 @@ export function ItineraryLegNavigation({ count, visible, onChange }: {
 }) {
   if (count < 2) return null;
   return (
-    <nav aria-label="Itinerary legs" className="flex flex-wrap items-center gap-2 px-4 py-2 sm:px-6">
+    <nav aria-label={isTravelExpertUIAccount() ? "Itinerary routes" : "Itinerary legs"} className="flex flex-wrap items-center gap-2 px-4 py-2 sm:px-6">
       {Array.from({ length: count }, (_, index) => {
         const selected = visible === null || visible.includes(index);
         return <button key={index} type="button" aria-pressed={selected}
           onClick={() => onChange(toggleItineraryLeg(visible, index))}
           className={"inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-semibold transition-colors " + (selected ? "border-[#c12987] bg-[#c12987] text-white" : "border-[#efb7df] bg-white text-[#c12987] hover:bg-[#fff5fb]")}>
-          ↻ Leg {index + 1}
+          ↻ {isTravelExpertUIAccount() ? "Route" : "Leg"} {index + 1}
         </button>;
       })}
       <button type="button" aria-pressed={visible === null} onClick={() => onChange(null)}
@@ -104,8 +105,8 @@ export function PreviousLegHistory({ startPlanId, journeyBackToListHref, expande
     if (!expandedLegIndices.includes(index)) return null;
     const offset = getPreviousLegDayOffset(legs, index);
     const legReadOnly = Boolean(readOnly || leg.details.isConfirmed === true || Number(leg.details.confirmed_itinerary_plan_ID || 0)>0 || isItineraryDateExpired(leg.details));
-    return <section key={leg.details.planId} aria-label={"Leg "+(index+1)} className="min-w-0">
-      <React.Suspense fallback={<div role="status" className="p-4 text-sm text-slate-500">Loading Leg {index+1}...</div>}>
+    return <section key={leg.details.planId} aria-label={(isTravelExpertUIAccount() ? "Route " : "Leg ") + (index + 1)} className="min-w-0">
+      <React.Suspense fallback={<div role="status" className="p-4 text-sm text-slate-500">Loading {isTravelExpertUIAccount() ? "Route" : "Leg"} {index+1}...</div>}>
         <EmbeddedItineraryDetails quoteIdOverride={leg.actualQuoteId} embeddedLeg dayDisplayOffset={offset}
           legNumber={index+1} journeyBackToListHref={journeyBackToListHref} readOnly={legReadOnly} presentationMode={legReadOnly ? "confirmed" : "standard"} />
       </React.Suspense>

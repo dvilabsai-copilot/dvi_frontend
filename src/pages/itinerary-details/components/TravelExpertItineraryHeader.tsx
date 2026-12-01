@@ -237,10 +237,10 @@ return (
 
   {(props.legNumber || (hasPreviousLeg && previousLegCount > 0)) && (
     <div className="mb-1 flex items-center">
-      <span className="rounded-md bg-[#fce7f3] px-2 py-0.5 text-xs font-semibold text-[#c12987]">Leg {props.legNumber || previousLegCount + 1}</span>
+      <span className="rounded-md bg-[#fce7f3] px-2 py-0.5 text-xs font-semibold text-[#c12987]">Route {props.legNumber || previousLegCount + 1}</span>
     </div>
   )}
-  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
+  <div data-dvi-te-confirmed-head-row="true" className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
               <h1 className="text-xl font-semibold text-[#4a4260] flex flex-wrap items-center gap-1">
                 <span>Tour Itinerary Plan</span>
                 <span className="text-[#6c6c6c]">(</span>
@@ -293,7 +293,7 @@ return (
                 )}
                 <span className="text-[#6c6c6c]">)</span>
               </h1>
-              <div className="flex flex-wrap gap-2">
+              <div data-dvi-te-confirmed-actions="true" className="flex flex-wrap gap-2">
                 <a href={backToListHref}>
                   <Button
                     variant="outline"

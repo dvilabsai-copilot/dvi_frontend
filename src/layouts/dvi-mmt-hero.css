@@ -1760,3 +1760,144 @@ table[data-testid="hotel-list-table"] > tbody > tr > td:nth-child(2) {
   content: none !important;
   display: none !important;
 }
+
+/* DVI_TE_LATEST_DETAIL_LEG_CLEARANCE_V1
+ * Travel Expert /itinerary-details/:id?dviFrom=latest ONLY.
+ * Fix floating nav overlapping the leg controls; collapse the redundant
+ * vertical padding so the first leg follows with no empty strip.
+ * No menu structure, other routes, API state, or action handlers changed.
+ */
+@media (min-width: 768px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"][data-dvi-scroll-mini="false"]:has([data-dvi-te-legs-right-v4="true"]) .dvi-mmt-main {
+    margin-top: 0 !important;
+  }
+
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    min-height: 36px !important;
+    box-sizing: border-box;
+    align-items: center !important;
+    justify-content: flex-end !important;
+  }
+
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary routes"] {
+    justify-content: flex-end !important;
+    padding: 0 !important;
+    max-width: 100%;
+  }
+
+  /* The first embedded leg's summary had another 16px padding above the badge. */
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] + section[aria-label^="Route "] .sticky > .border-none > .pt-4 {
+    padding-top: 4px !important;
+  }
+}
+/* DVI_TE_LATEST_DETAIL_LEG_CLEARANCE_V1_END */
+/* DVI_TE_ROUTE_CONTROLS_MOBILE_V2: compact spacing on the same Travel Expert Latest detail page. */
+@media (max-width: 767px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] {
+    padding-block: 0 !important;
+    margin-block: 0 !important;
+    min-height: 36px !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary routes"] {
+    justify-content: flex-end !important;
+    padding: 0 !important;
+  }
+}
+/* DVI_TE_ROUTE_CONTROLS_MOBILE_V2_END */
+
+/* DVI_TE_CONFIRMED_ACTIONS_RESPONSIVE_V3: Travel Expert confirmed-detail page ONLY.
+ * Prefer fit-to-content over viewport-only breakpoints: .dvi-mmt-main has a
+ * max width, so 1550px viewport does NOT guarantee space for title + actions.
+ * The title is always readable in its own row; actions fill one row when the
+ * actual available content width permits, else wrap evenly without stretching.
+ */
+@media (min-width: 768px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"][data-dvi-scroll-mini="false"] .dvi-mmt-main {
+    margin-top: 0 !important;
+  }
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-head-row="true"] {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  min-width: 0;
+  gap: 8px !important;
+  margin-bottom: 10px !important;
+  container: dvi-confirmed-actions / inline-size;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-head-row="true"] > h1 {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: stretch !important;
+  justify-content: center !important;
+  width: 100% !important;
+  min-width: 0;
+  gap: 8px !important;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] > :is(a,button) {
+  flex: 0 1 auto !important;
+  min-width: 0;
+  max-width: 100%;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] > a {
+  display: flex;
+  text-decoration: none;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] > button,
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] > a > button {
+  min-height: 36px !important;
+  height: auto !important;
+  padding: 6px 9px !important;
+  justify-content: center !important;
+  white-space: nowrap;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] > button {
+  width: auto !important;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] > a > button {
+  width: 100% !important;
+}
+/* Query the REAL available header width, not the browser viewport.
+ * Only an exact 5-action toolbar gets five equal columns; invoice variants
+ * with more or fewer actions keep the centered wrapping fallback. */
+@container dvi-confirmed-actions (min-width: 1140px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"]:has(> :nth-child(5):last-child) {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    justify-content: stretch !important;
+    gap: 8px !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"]:has(> :nth-child(5):last-child) > :is(a,button) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"]:has(> :nth-child(5):last-child) :is(button) {
+    font-size: 12px !important;
+    padding-inline: 7px !important;
+  }
+}
+@media (max-width: 480px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] > :is(a,button) {
+    max-width: 100%;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-confirmed-detail="true"] [data-dvi-te-confirmed-actions="true"] :is(button) {
+    white-space: normal !important;
+    text-wrap: pretty;
+  }
+}
+/* DVI_TE_CONFIRMED_ACTIONS_RESPONSIVE_V3_END */
