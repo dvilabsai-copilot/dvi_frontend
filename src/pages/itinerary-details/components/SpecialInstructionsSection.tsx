@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle } from "lucide-react";
+import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 
 export const SpecialInstructionsSection: React.FC<{ text: string }> = ({ text }) => {
   if (!text?.trim()) return null;
@@ -11,7 +12,7 @@ export const SpecialInstructionsSection: React.FC<{ text: string }> = ({ text })
         Special Instructions
       </div>
       <p className="whitespace-pre-line text-sm leading-6 text-[#4a4260]">
-        {text}
+        {replaceStaahBrandForDisplay(text)}
       </p>
     </div>
   );
