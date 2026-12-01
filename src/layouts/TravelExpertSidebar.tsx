@@ -377,7 +377,7 @@ export const Sidebar = ({ mobileOpen, onMobileToggle, collapsed: collapsedProp, 
   const itineraryDetailSource = new URLSearchParams(routeLocation.search).get("dviFrom")?.toLowerCase();
   const isItineraryPageActive = (item: MenuItem) => {
     if (item.id === "latest-itinerary") return currentPath === "/latest-itinerary" ||
-      (currentPath.startsWith("/itinerary-details/") && itineraryDetailSource !== "confirmed");
+      (currentPath.startsWith("/itinerary-details/") && itineraryDetailSource === "latest");
     if (item.id === "confirmed-itinerary") return currentPath === "/confirmed-itinerary" ||
       currentPath.startsWith("/confirmed-itinerary/") ||
       (currentPath.startsWith("/itinerary-details/") && itineraryDetailSource === "confirmed");
