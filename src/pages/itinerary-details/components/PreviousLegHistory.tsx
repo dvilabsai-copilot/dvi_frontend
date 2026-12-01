@@ -1,3 +1,4 @@
+import { isTravelExpertUIAccount } from "@/services/accessControl";
 /* Shared, chronological leg history. All leg content uses the normal itinerary controller. */
 import React, { useEffect, useRef, useState } from "react";
 import { ItineraryService } from "@/services/itinerary";
@@ -41,7 +42,7 @@ export function ItineraryLegNavigation({ count, visible, onChange }: {
         return <button key={index} type="button" aria-pressed={selected}
           onClick={() => onChange(toggleItineraryLeg(visible, index))}
           className={"inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-semibold transition-colors " + (selected ? "border-[#c12987] bg-[#c12987] text-white" : "border-[#efb7df] bg-white text-[#c12987] hover:bg-[#fff5fb]")}>
-          ↻ Leg {index + 1}
+          ↻ {isTravelExpertUIAccount() ? "Route" : "Leg"} {index + 1}
         </button>;
       })}
       <button type="button" aria-pressed={visible === null} onClick={() => onChange(null)}

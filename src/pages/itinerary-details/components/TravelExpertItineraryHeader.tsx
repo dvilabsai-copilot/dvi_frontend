@@ -237,7 +237,7 @@ return (
 
   {(props.legNumber || (hasPreviousLeg && previousLegCount > 0)) && (
     <div className="mb-1 flex items-center">
-      <span className="rounded-md bg-[#fce7f3] px-2 py-0.5 text-xs font-semibold text-[#c12987]">Leg {props.legNumber || previousLegCount + 1}</span>
+      <span className="rounded-md bg-[#fce7f3] px-2 py-0.5 text-xs font-semibold text-[#c12987]">Route {props.legNumber || previousLegCount + 1}</span>
     </div>
   )}
   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">

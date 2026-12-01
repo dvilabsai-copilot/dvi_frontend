@@ -49,6 +49,11 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   }, []);
   // DVI_ROLE8_ONLY_GUARD_20261027: UI redesign belongs ONLY to Travel Expert login (role 8).
   const isTravelExpertLayout = isTravelExpertUIAccount();
+  /* DVI_TE_LATEST_DETAIL_LEG_CLEARANCE_V1 */
+  const isLatestItineraryDetail =
+    isTravelExpertLayout &&
+    location.pathname.toLowerCase().startsWith("/itinerary-details/") &&
+    new URLSearchParams(location.search).get("dviFrom") === "latest";
   const horizontalNavOnCreateItinerary = isTravelExpertLayout;
   // Agent accounts retain their original Topbar banner layout.
   const compactNavInHeader = isTravelExpertLayout;
@@ -68,7 +73,7 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   return (
     <>
       <ImpersonationBanner />
-      <div className={isTravelExpertLayout ? "dvi-mmt-root flex min-h-screen w-full bg-background" : "flex min-h-screen w-full bg-background"} data-dvi-mmt={compactNavInHeader ? "true" : "false"} data-dvi-scroll-mini={isDviMenuCompact ? "true" : "false"} style={{ overflowX: "clip" }}>
+      <div className={isTravelExpertLayout ? "dvi-mmt-root flex min-h-screen w-full bg-background" : "flex min-h-screen w-full bg-background"} data-dvi-mmt={compactNavInHeader ? "true" : "false"} data-dvi-scroll-mini={isDviMenuCompact ? "true" : "false"} data-dvi-latest-detail={isLatestItineraryDetail ? "true" : undefined} style={{ overflowX: "clip" }}>
       {/* Reserve sidebar space only on desktop; mobile uses overlay sheet. */}
       <div
         className={horizontalNavOnCreateItinerary ? "hidden" : "hidden md:block transition-all duration-300 shrink-0"}

@@ -1760,3 +1760,34 @@ table[data-testid="hotel-list-table"] > tbody > tr > td:nth-child(2) {
   content: none !important;
   display: none !important;
 }
+
+/* DVI_TE_LATEST_DETAIL_LEG_CLEARANCE_V1
+ * Travel Expert /itinerary-details/:id?dviFrom=latest ONLY.
+ * Fix floating nav overlapping the leg controls; collapse the redundant
+ * vertical padding so the first leg follows with no empty strip.
+ * No menu structure, other routes, API state, or action handlers changed.
+ */
+@media (min-width: 768px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"][data-dvi-scroll-mini="false"]:has([data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary legs"]) .dvi-mmt-main {
+    margin-top: 0 !important;
+  }
+
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary legs"] {
+    justify-content: flex-end !important;
+    padding: 0 !important;
+    max-width: 100%;
+  }
+
+  /* The first embedded leg's summary had another 16px padding above the badge. */
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] + section[aria-label^="Leg "] .sticky > .border-none > .pt-4 {
+    padding-top: 4px !important;
+  }
+}
+/* DVI_TE_LATEST_DETAIL_LEG_CLEARANCE_V1_END */
