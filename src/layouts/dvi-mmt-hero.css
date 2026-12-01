@@ -1768,7 +1768,7 @@ table[data-testid="hotel-list-table"] > tbody > tr > td:nth-child(2) {
  * No menu structure, other routes, API state, or action handlers changed.
  */
 @media (min-width: 768px) {
-  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"][data-dvi-scroll-mini="false"]:has([data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary legs"]) .dvi-mmt-main {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"][data-dvi-scroll-mini="false"]:has([data-dvi-te-legs-right-v4="true"]) .dvi-mmt-main {
     margin-top: 0 !important;
   }
 
@@ -1777,17 +1777,37 @@ table[data-testid="hotel-list-table"] > tbody > tr > td:nth-child(2) {
     padding-bottom: 0 !important;
     margin-top: 0 !important;
     margin-bottom: 0 !important;
+    min-height: 36px !important;
+    box-sizing: border-box;
+    align-items: center !important;
+    justify-content: flex-end !important;
   }
 
-  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary legs"] {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary routes"] {
     justify-content: flex-end !important;
     padding: 0 !important;
     max-width: 100%;
   }
 
   /* The first embedded leg's summary had another 16px padding above the badge. */
-  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] + section[aria-label^="Leg "] .sticky > .border-none > .pt-4 {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] + section[aria-label^="Route "] .sticky > .border-none > .pt-4 {
     padding-top: 4px !important;
   }
 }
 /* DVI_TE_LATEST_DETAIL_LEG_CLEARANCE_V1_END */
+/* DVI_TE_ROUTE_CONTROLS_MOBILE_V2: compact spacing on the same Travel Expert Latest detail page. */
+@media (max-width: 767px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] {
+    padding-block: 0 !important;
+    margin-block: 0 !important;
+    min-height: 36px !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-latest-detail="true"] [data-dvi-te-legs-right-v4="true"] nav[aria-label="Itinerary routes"] {
+    justify-content: flex-end !important;
+    padding: 0 !important;
+  }
+}
+/* DVI_TE_ROUTE_CONTROLS_MOBILE_V2_END */
+
