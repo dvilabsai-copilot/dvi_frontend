@@ -114,6 +114,46 @@ describe("6+2 VSR selection in the normal hotel cards", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it("loads one VSR room batch when the cards appear and reuses it when opening the selector", async () => {
+    const props = fixture();
+    props.roomCount = 1;
+    const chariot: ItineraryHotelRow = {
+      ...inventory[0], hotelCode: "1234309", providerHotelCode: "1234309", hotelName: "Chariot Beach Resort",
+      roomType: "Executive Deluxe Room", noOfRooms: 1, tboRoomBatches: undefined, batchSupplierQuote: null,
+      availabilityStatus: "AVAILABLE", isSelectable: true, isBookable: true, isLiveBookable: true,
+      completeStayBookable: true, hotelStayCompleteStayBookable: true,
+      searchReference: "1234309!TB!executive",
+    };
+    const nirvana: ItineraryHotelRow = {
+      ...chariot, hotelCode: "1698796", providerHotelCode: "1698796", hotelName: "Nirvana Boutique Hotel",
+      roomType: "Boutique Room", searchReference: "1698796!TB!boutique",
+    };
+    props.hotels = [currentHotel, chariot, nirvana];
+    vi.mocked(ItineraryService.getPersistedHotelDetails).mockResolvedValue({
+      hotelRatesVisible: true,
+      hotels: props.hotels, hotelTabs: props.hotelTabs, hotelAvailability: props.hotelAvailability,
+      hotelSelectionState: props.hotelSelectionState,
+    });
+    const batch = vi.spyOn(ItineraryService, "getVsrRoomOptions").mockResolvedValue({
+      hotels: [chariot, { ...chariot, roomType: "Poolside Cottage", searchReference: "1234309!TB!cottage" }],
+    });
+    const manualRefresh = vi.fn();
+    render(<HotelList {...props} onRefreshSelectedHotel={manualRefresh} />);
+    expect(batch).not.toHaveBeenCalled();
+    const { table, row } = openSavedStay();
+    const roomType = await table.findByRole("combobox", { name: "Room type for Chariot Beach Resort" });
+    const options = within(roomType);
+    expect(await options.findByRole("option", { name: /Poolside Cottage/ })).toBeInTheDocument();
+    expect(options.getByRole("option", { name: /Executive Deluxe Room/ })).toBeInTheDocument();
+    expect(batch).toHaveBeenCalledExactlyOnceWith(props.quoteId, routeId, 1, ["1234309", "1698796"]);
+    fireEvent.click(roomType);
+    fireEvent.change(roomType, { target: { value: "Poolside Cottage" } });
+    expect(roomType).toHaveValue("Poolside Cottage");
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(manualRefresh).not.toHaveBeenCalled();
+    expect(row).toHaveTextContent(currentHotel.hotelName!);
+  });
+
   it("chooses Metro directly from its card with the supplier CP rate and the correct group", async () => {
     const select = vi.spyOn(ItineraryService, "selectHotelIntent").mockRejectedValue(new Error("Supplier rate expired"));
     render(<HotelList {...fixture()} />);
