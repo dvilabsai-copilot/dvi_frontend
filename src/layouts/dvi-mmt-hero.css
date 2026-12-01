@@ -1742,3 +1742,21 @@ table[data-testid="hotel-list-table"] > tbody > tr > td:nth-child(2) {
   }
 }
 /* DVI_TE_COMPACT_SIDE_LABEL_DIRECTION_20261107_END */
+
+/* DVI_TE_ACTIVE_ITINERARY_NAV_CSS_V1: Travel Expert only. Match the NavLink's existing active class
+ * when viewing /itinerary-details/:id; aria-current alone does not follow
+ * the Latest/Confirmed parent tab on nested detail URLs. */
+.dvi-mmt-root[data-dvi-mmt="true"] .dvi-mmt-hero nav[data-dvi-mmt-dark-topbar="true"] a[class*="from-fuchsia"] {
+  color: #0877db !important;
+  background: #edf6ff !important;
+  background-image: none !important;
+  border-bottom: 3px solid #1685ff !important;
+}
+
+/* DVI_TE_SINGLE_ACTIVE_UNDERLINE_LOCAL_V1: Travel Expert nav only. Retain the existing blue bottom border.
+ * The short blue ::after decoration overlaps the full-width selected border. */
+.dvi-mmt-root[data-dvi-mmt="true"] .dvi-mmt-hero nav[data-dvi-mmt-dark-topbar="true"] a[aria-current="page"]::after,
+.dvi-mmt-root[data-dvi-mmt="true"] .dvi-mmt-hero nav[data-dvi-mmt-dark-topbar="true"] a[class*="from-fuchsia"]::after {
+  content: none !important;
+  display: none !important;
+}

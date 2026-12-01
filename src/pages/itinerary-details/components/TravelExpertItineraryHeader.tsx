@@ -175,7 +175,15 @@ const expandedPreviousLegIndices =
 
 return (
   <>
-    {hasPreviousLeg && <ItineraryLegNavigation count={previousLegCount + 1} visible={visibleLegIndices} onChange={onVisibleLegIndicesChange} />}
+    {hasPreviousLeg && (
+      <div data-dvi-te-legs-right-v4="true" className="flex w-full justify-end px-4 pb-2 pt-1 sm:px-6">
+        <ItineraryLegNavigation
+          count={previousLegCount + 1}
+          visible={visibleLegIndices}
+          onChange={onVisibleLegIndicesChange}
+        />
+      </div>
+    )}
     {hasPreviousLeg && (
   <PreviousLegHistory
     key={`${itinerary.quoteId}-${itinerary.continuedFromPlanId}`}

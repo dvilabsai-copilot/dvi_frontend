@@ -385,7 +385,7 @@ const [tableExporting, setTableExporting] =
       latestTicketId
     )}`;
 
-    window.open(latestTicketUrl, '_blank', 'noopener,noreferrer');
+    window.open(`${latestTicketUrl}${latestTicketUrl.includes("?") ? "&" : "?"}dviFrom=confirmed`, '_blank', 'noopener,noreferrer');
   };
 
   const canDownloadTransportVoucher = (
