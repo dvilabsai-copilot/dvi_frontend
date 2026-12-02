@@ -1,6 +1,7 @@
+// DVI Hotel Stays policy-free V1
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BedDouble, CalendarDays, ChevronDown, Info, Layers, Loader2, MapPin, Pencil, Phone, Plus, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { BedDouble, CalendarDays, ChevronDown, Info, Layers, Loader2, MapPin, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -31,18 +32,6 @@ type BookingDialogProps = {
   occupancy?: OfflineBookingOccupancy;
   groupChanging: boolean;
 };
-
-// DVI SCRUM-466 mandatory cancellation policy
-function validCancellationPolicy(details: Pick<OfflineBookingDetails, 'status' | 'cancellationPolicies'>): boolean {
-  if (details.status !== 'cancelled') return true;
-  return Array.isArray(details.cancellationPolicies) && details.cancellationPolicies.length > 0 && details.cancellationPolicies.every(policy => {
-    if (!policy || typeof policy.beforeDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(policy.beforeDate)) return false;
-    const day = new Date(policy.beforeDate + 'T00:00:00Z');
-    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === policy.beforeDate &&
-      Number.isFinite(policy.percentage) && policy.percentage >= 0 && policy.percentage <= 100 &&
-      Math.abs(policy.percentage * 100 - Math.round(policy.percentage * 100)) < 1e-7;
-  });
-}
 
 // DVI SCRUM-466 manual supplement price persistence: auto-save only valid bed-price edits, never implicitly save status/contact/room-layout changes.
 export function hasOnlySupplementPriceEdits(saved: OfflineBookingDetails, edited: OfflineBookingDetails): boolean {
@@ -275,65 +264,6 @@ function StayContactEditor({ details, savedDetails, active, onChange, render }: 
           });
 }
 
-// DVI Hotel Stays approved expandable table V3
-function StayCancellationEditor({ details, active, onChange }: {
-  details: OfflineBookingDetails;
-  active: boolean;
-  onChange: (next: OfflineBookingDetails) => void;
-}) {
-  const inactiveFormId = useId();
-  const formOwner = active ? undefined : inactiveFormId + "-inactive-policy";
-  const change = (patch: Partial<OfflineBookingDetails>) => onChange({ ...details, ...patch });
-  return (
-          <section aria-label="Cancellation policy" className={styles.expandedPolicy}>
-            <h4><ShieldCheck aria-hidden="true" /> Cancellation Policy {details.status === "cancelled" && <span className="text-red-600 text-xs">(Required)</span>}</h4>
-            {details.cancellationPolicies.length > 0 ? (
-              <div className={styles.gridTable}>
-                <div className={`${styles.policyRow} ${styles.tableHeading}`} aria-hidden="true">
-                  <span>Before date</span><span>Cancellation %</span>
-                </div>
-                {details.cancellationPolicies.map((policy, index) => (
-                  <div className={styles.policyRow} key={index} role="group" aria-label={`Cancellation policy ${index + 1}`}>
-                    <Field label="Before date">
-                      <Input form={formOwner} type="date" value={policy.beforeDate} required onChange={(event) => change({
-                        cancellationPolicies: details.cancellationPolicies.map((item, i) =>
-                          i === index ? { ...item, beforeDate: event.target.value } : item),
-                      })} />
-                    </Field>
-                    <Field label="Cancellation %">
-                      <Input form={formOwner} type="number" min={0} max={100} step={0.01} required
-                        value={Number.isNaN(policy.percentage) ? "" : policy.percentage}
-                        onChange={(event) => change({
-                          cancellationPolicies: details.cancellationPolicies.map((item, i) =>
-                            i === index ? { ...item, percentage: event.target.valueAsNumber } : item),
-                        })} />
-                    </Field>
-                    <RemoveButton label={`Remove cancellation policy ${index + 1}`}
-                      onClick={() => change({ cancellationPolicies: details.cancellationPolicies.filter((_, i) => i !== index) })} />
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {/* DVI SCRUM-466 cancellation notes and voucher PDF */}
-            <Field label="Cancellation policy notes">
-              <textarea form={formOwner} aria-label="Cancellation policy notes" maxLength={2000} rows={3}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y"
-                placeholder="Enter the hotel's cancellation terms or additional conditions"
-                value={details.cancellationNotes ?? ""}
-                onChange={event => change({ cancellationNotes: event.target.value })} />
-            </Field>
-            <div className={styles.policyActionRow}>
-              {details.cancellationPolicies.length === 0 && <p><Info aria-hidden="true" /> {details.status === "cancelled" ? "Cancellation policy is required for a Cancelled hotel." : "No cancellation policy entered."}</p>}
-            <Button type="button" variant="secondary" size="sm" className={styles.add}
-              disabled={details.cancellationPolicies.length >= 100}
-              onClick={() => change({ cancellationPolicies: [...details.cancellationPolicies, { beforeDate: "", percentage: 0 }] })}>
-              <Pencil aria-hidden="true" /> Add Cancellation Policy
-            </Button>
-            </div>
-          </section>
-  );
-}
-
 function BookingEditor({
   planId, groupType, stay, details, onChange, onSave, saving, sending, saveDisabled, saveError, needsSave, readyToSubmit, renderStayTable,
 }: {
@@ -548,8 +478,8 @@ function GroupBookingDialog({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [mobileDetail, setMobileDetail] = useState(false);
-  const [expandedPanels, setExpandedPanels] = useState<Record<string, { contact?: boolean; policy?: boolean; rooms?: boolean }>>({});
-  const setPanel = (key: string, panel: "contact" | "policy" | "rooms", open: boolean) =>
+  const [expandedPanels, setExpandedPanels] = useState<Record<string, { contact?: boolean; rooms?: boolean }>>({});
+  const setPanel = (key: string, panel: "contact" | "rooms", open: boolean) =>
     setExpandedPanels(previous => ({ ...previous, [key]: { ...previous[key], [panel]: open } }));
   const [sendTarget, setSendTarget] = useState<HTMLDivElement | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -757,7 +687,6 @@ function GroupBookingDialog({
 
   const editBooking = (stay: OfflineBookingStay, details: OfflineBookingDetails) => {
     const key = offlineBookingKey(stay);
-    if (details.status === "cancelled" && (!validCancellationPolicy(details) || (drafts[key]?.details.status ?? savedDetailsFor(stay, key).status) !== "cancelled")) setPanel(key, "policy", true);
     setDrafts((previous) => ({
       ...previous,
       [key]: { details, version: previous[key]?.version ?? bookings?.[key]?.version ?? 0 },
@@ -766,10 +695,6 @@ function GroupBookingDialog({
   };
 
   const persistBooking = async (group: number, stay: OfflineBookingStay, details: OfflineBookingDetails, version: number) => {
-    if (!validCancellationPolicy(details)) {
-      setPanel(offlineBookingKey(stay), "policy", true);
-      throw new Error("Add at least one valid cancellation policy before saving a Cancelled hotel.");
-    }
     if (bookingWriteInFlight.current) throw new Error("A booking save is already in progress.");
     bookingWriteInFlight.current = true;
     try {
@@ -799,7 +724,7 @@ function GroupBookingDialog({
     const draft = drafts[activeKey];
     if (!groupType || groupChanging || !bookings || !activeStay || !activeSavedDetails || !draft ||
         saving || sending || savingLeadGuest || loadingLeadGuest || leadGuestDirty || saveError ||
-        bookingWriteInFlight.current || !validCancellationPolicy(draft.details) ||
+        bookingWriteInFlight.current ||
         !hasOnlySupplementPriceEdits(activeSavedDetails, draft.details)) return;
     const timeout = window.setTimeout(() => {
       if (bookingWriteInFlight.current) return;
@@ -850,11 +775,6 @@ function GroupBookingDialog({
       openNextUnsavedStay();
       return;
     }
-    if (!validCancellationPolicy(activeDetails)) {
-      setPanel(activeKey, "policy", true);
-      setSaveError("Add at least one valid cancellation policy before saving a Cancelled hotel.");
-      return;
-    }
     setSaving(true);
     setSaveError("");
     try {
@@ -886,25 +806,11 @@ function GroupBookingDialog({
 
   // Every visible stay has independent controlled contact fields.
   // DVI SCRUM-466 selected primary recipient and preview notes
-  const savePreviewNotes = async (stay: OfflineBookingStay, notes: string) => {
-    const key = offlineBookingKey(stay);
-    if (!groupType || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || bookingWriteInFlight.current)
-      throw new Error("Another operation is in progress.");
-    if (drafts[key]) throw new Error("Save the pending booking changes before saving cancellation notes.");
-    const current = bookings[key];
-    if (!current) throw new Error("Save this hotel booking first, then reopen Preview Voucher.");
-    setSaving(true);
-    try {
-      const saved = await persistBooking(groupType, stay, { ...current.details, cancellationNotes: notes }, current.version);
-      return saved.details;
-    } finally { setSaving(false); }
-  };
-
   const renderStayTable = (roomEditor: ReactNode) => (
     <section className={styles.staySection} aria-label="Hotel stays in this recommendation">
       <div className={styles.stayTableScroll}>
         <table className={styles.stayTable} aria-label="Hotel stays">
-          <colgroup><col className={styles.expandCol}/><col className={styles.dateCol}/><col className={styles.dateCol}/><col className={styles.locationCol}/><col className={styles.nameCol}/><col className={styles.contactCol}/><col className={styles.cancellationCol}/><col className={styles.statusCol}/><col className={styles.checkCol}/><col className={styles.voucherCol}/></colgroup>
+          <colgroup><col className={styles.expandCol}/><col className={styles.dateCol}/><col className={styles.dateCol}/><col className={styles.locationCol}/><col className={styles.nameCol}/><col className={styles.contactCol}/><col className={styles.statusCol}/><col className={styles.checkCol}/><col className={styles.voucherCol}/></colgroup>
           <thead><tr>
             <th scope="col"><span className="sr-only">Expand hotel details</span></th>
             <th scope="col"><span><CalendarDays aria-hidden="true" /> Check In</span></th>
@@ -912,7 +818,6 @@ function GroupBookingDialog({
             <th scope="col"><span><MapPin aria-hidden="true" /> Location</span></th>
             <th scope="col"><span><BedDouble aria-hidden="true" /> Hotel Name</span></th>
             <th scope="col"><span><UserRound aria-hidden="true" /> Hotel Contact</span></th>
-            <th scope="col"><span><ShieldCheck aria-hidden="true" /> Cancellation</span></th>
             <th scope="col"><span><Layers aria-hidden="true" /> Status</span></th>
             <th scope="col" className={styles.checkCell}>
               {/* DVI SCRUM-466 secure voucher PDF rendering recovery: the row checkbox is sufficient for a single stay. */}
@@ -929,7 +834,6 @@ function GroupBookingDialog({
             const selected = key === activeKey;
             const rowDetails = drafts[key]?.details ?? savedDetailsFor(stay, key);
             const contactOpen = expandedPanels[key]?.contact ?? false;
-            const policyOpen = expandedPanels[key]?.policy ?? false;
             const roomsOpen = selected && (expandedPanels[key]?.rooms ?? false);
             const toggleRow = () => {
               if (saving || sending) return;
@@ -937,7 +841,7 @@ function GroupBookingDialog({
               else openStay(stay, !selected);
             };
             // Reveal invalid hidden controls before focusing them; keep native validation intact.
-            const revealInvalid = (panel: "contact" | "policy" | "rooms", open: boolean, event: FormEvent<HTMLDivElement>) => {
+            const revealInvalid = (panel: "contact" | "rooms", open: boolean, event: FormEvent<HTMLDivElement>) => {
               if (open || !selected) return;
               event.preventDefault();
               const target = event.target;
@@ -971,10 +875,6 @@ function GroupBookingDialog({
                 aria-expanded={contactOpen} onClick={() => setPanel(key, "contact", !contactOpen)}>
                 Hotel Contact <ChevronDown aria-hidden="true" />
               </Button></td>
-              <td><Button type="button" variant="outline" size="sm" className={styles.rowDisclosure}
-                aria-expanded={policyOpen} onClick={() => setPanel(key, "policy", !policyOpen)}>
-                Cancellation <ChevronDown aria-hidden="true" />
-              </Button></td>
               <td>{contacts.status}</td>
               <td className={styles.checkCell}>
 <input type="checkbox" className={styles.stayCheckbox}
@@ -994,24 +894,21 @@ function GroupBookingDialog({
               </td>
               <td className={styles.checkCell}>
                 <OfflineHotelVoucherPreview planId={planId} groupType={groupType!} stay={stay}
-                  details={{ ...savedDetailsFor(stay, key), rooms: rowDetails.rooms }} onSaveNotes={(notes) => savePreviewNotes(stay, notes)} notesDisabled={!bookings?.[key] || Boolean(drafts[key])} disabled={saving || sending || savingLeadGuest || leadGuestDirty} />
+                  details={{ ...savedDetailsFor(stay, key), rooms: rowDetails.rooms }} disabled={saving || sending || savingLeadGuest || leadGuestDirty} />
               </td>
               </tr>
-              <tr className={styles.expandedStayRow} hidden={!contactOpen && !policyOpen}>
-                <td colSpan={10}>
+              <tr className={styles.expandedStayRow} hidden={!contactOpen}>
+                <td colSpan={9}>
                   <div className={styles.expandedStayPanels}>
                     <div className={styles.expandedContact} hidden={!contactOpen} onInvalidCapture={event => revealInvalid("contact", contactOpen, event)}>
                       <h4><UserRound aria-hidden="true" /> Hotel Contact</h4>
                       <div className={styles.expandedContactFields}>{contacts.confirmed}{contacts.email}</div>
                     </div>
-                    <div className={styles.expandedCancellation} hidden={!policyOpen} onInvalidCapture={event => revealInvalid("policy", policyOpen, event)}>
-                      <StayCancellationEditor details={rowDetails} active={selected} onChange={details => editBooking(stay, details)} />
-                    </div>
                   </div>
                 </td>
               </tr>
               <tr className={styles.expandedStayRow} hidden={!roomsOpen}>
-                <td colSpan={10} className={styles.compactRoomCell}>
+                <td colSpan={9} className={styles.compactRoomCell}>
                   {selected && <div className={styles.expandedRoomEditor} tabIndex={-1} ref={editorHeading} hidden={!roomsOpen}
                     onInvalidCapture={event => revealInvalid("rooms", roomsOpen, event)}>
                     {roomEditor}
@@ -1029,7 +926,6 @@ function GroupBookingDialog({
           active onChange={details => editBooking(activeStay, details)} render={contacts => (
             <div className={styles.tableContactExtra} data-active-contact-fallback="true">
               <div className={styles.contacts}>{contacts.confirmed}{contacts.email}{contacts.status}</div>
-              <StayCancellationEditor details={activeDetails} active onChange={details => editBooking(activeStay, details)} />
               <div tabIndex={-1} ref={editorHeading} className={styles.expandedRoomEditor}>
                 {roomEditor}
               </div>

@@ -1,3 +1,4 @@
+// DVI Hotel Stays policy-free V1
 import { useId, useRef, useState, type FormEvent } from "react";
 import { FileText, Loader2, Mail, Send } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -45,9 +46,8 @@ type EmailActionsProps = {
 };
 
 // DVI Hotel Stays approved expandable table V3: use the same saved-details preview API for the clicked stay.
-export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, disabled, onSaveNotes, notesDisabled }: {
+export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, disabled }: {
   planId: number; groupType: number; stay: OfflineBookingStay; details: OfflineBookingDetails; disabled: boolean;
-  onSaveNotes: (notes: string) => Promise<OfflineBookingDetails>; notesDisabled: boolean;
 }) {
   const template: OfflineVoucherTemplate = "hotel-voucher";
   const descriptionId = useId();
@@ -55,42 +55,8 @@ export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, d
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [previewError, setPreviewError] = useState("");
   const previewRequest = useRef(0);
-  const [notes, setNotes] = useState("");
-  const [savedNotes, setSavedNotes] = useState("");
-  const [editingNotes, setEditingNotes] = useState(false);
-  const [savingNotes, setSavingNotes] = useState(false);
-  const [noteError, setNoteError] = useState("");
-  const [noteMessage, setNoteMessage] = useState("");
-  const notesWrite = useRef(false);
-  const saveNotes = async () => {
-    if (notesWrite.current || notesDisabled || disabled || notes === savedNotes) return;
-    notesWrite.current = true;
-    setSavingNotes(true);
-    setNoteError("");
-    setNoteMessage("");
-    try {
-      const saved = await onSaveNotes(notes);
-      const value = saved.cancellationNotes ?? "";
-      setSavedNotes(value);
-      setNotes(value);
-      setNoteMessage("Cancellation policy saved.");
-      const request = ++previewRequest.current;
-      try {
-        const voucher = await offlineHotelBookingApi.previewVoucher(
-          planId, groupType, template, offlineVoucherStay(stay), { ...saved, emails: [] },
-        );
-        if (request === previewRequest.current) { setPreview(voucher); setPreviewError(""); }
-      } catch {
-        setNoteError("Policy saved, but preview could not refresh. Close and reopen Preview Voucher.");
-      }
-    } catch (error) {
-      setNoteError(error instanceof Error ? error.message : "Unable to save cancellation policy.");
-    } finally { notesWrite.current = false; setSavingNotes(false); }
-  };
   const changePreviewOpen = async (open: boolean) => {
     if (!open) {
-      if (notesWrite.current) return;
-      if (notes !== savedNotes && !window.confirm("Discard unsaved cancellation policy text?")) return;
       previewRequest.current++;
       setPreviewOpen(false);
       return;
@@ -100,8 +66,6 @@ export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, d
     setPreview(null);
     setPreviewError("");
     setPreviewOpen(true);
-    const value = details.cancellationNotes ?? "";
-    setNotes(value); setSavedNotes(value); setEditingNotes(false); setNoteError(""); setNoteMessage("");
     try {
       const voucher = await offlineHotelBookingApi.previewVoucher(
         planId, groupType, template, offlineVoucherStay(stay), { ...details, emails: [] },
@@ -126,26 +90,8 @@ export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, d
           <DialogContent className={styles.voucherPreview}>
             <DialogTitle>Preview Voucher</DialogTitle>
             <DialogDescription>{preview?.subject ?? stay.hotelName}</DialogDescription>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditingNotes(open => !open)}
-                disabled={savingNotes} aria-expanded={editingNotes}>Edit Cancellation Policy</Button>
-              {noteMessage && <span role="status" className="text-sm text-green-700">{noteMessage}</span>}
-            </div>
-            {editingNotes && <div className="rounded-md border border-violet-200 bg-violet-50/40 p-2">
-              <label className="block text-sm font-semibold" htmlFor={descriptionId + "-notes"}>Cancellation policy text</label>
-              <textarea id={descriptionId + "-notes"} maxLength={2000} rows={3} value={notes}
-                disabled={notesDisabled || savingNotes || disabled} onChange={event => setNotes(event.target.value)}
-                className="mt-1 w-full rounded-md border bg-white p-2 text-sm resize-y"
-                placeholder="Enter hotel cancellation terms" />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">{notesDisabled ? "Save pending hotel booking details first." : notes.length + "/2000"}</span>
-                <Button type="button" size="sm" disabled={notesDisabled || savingNotes || disabled || notes === savedNotes}
-                  onClick={() => void saveNotes()}>{savingNotes ? "Saving policy…" : "Save Cancellation Policy"}</Button>
-              </div>
-            </div>}
-            {noteError && <p role="alert" className={styles.error}>{noteError}</p>}
             {previewError ? <p role="alert" className={styles.error}>{previewError}</p>
-              : preview ? <iframe title="Hotel voucher email" srcDoc={preview.html} sandbox="" style={editingNotes ? { height: "min(42dvh, 480px)" } : undefined} />
+              : preview ? <iframe title="Hotel voucher email" srcDoc={preview.html} sandbox="" />
                 : <p role="status">Loading voucher…</p>}
           </DialogContent>
         </Dialog>
