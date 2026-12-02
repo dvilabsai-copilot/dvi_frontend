@@ -17,8 +17,9 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   // kept for future use, currently driven by Sidebar internally via callback
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const dviHotspotRole = getAuthenticatedRoleId();
   const dviHotspotAddHeader = /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase()) &&
-    [USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS].includes(getAuthenticatedRoleId());
+    (dviHotspotRole === USER_ROLES.ADMIN || dviHotspotRole === USER_ROLES.ACCOUNTS);
 
   const isDownloadPackagesPage =
     location.pathname.toLowerCase().includes("/download-packages");
