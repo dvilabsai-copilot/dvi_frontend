@@ -565,7 +565,7 @@ async getPublicItinerary(token: string) {
   },
 
   async removeHotelSelection(quoteId: string, hotelDetailsId: number) {
-    return api(`itineraries/hotel_details/${encodeURIComponent(quoteId)}/remove`, {
+    return api<{ removed: boolean; hotelDetailsId: number; routeIds: number[]; groupType: number }>(`itineraries/hotel_details/${encodeURIComponent(quoteId)}/remove`, {
       method: "POST",
       body: { hotelDetailsId },
       cache: "no-store",
