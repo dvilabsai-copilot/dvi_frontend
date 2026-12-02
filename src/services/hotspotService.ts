@@ -1,4 +1,5 @@
-import { horizontalParkingCsv, verticalParkingCsv } from "./parkingCsvMatrix";
+import { parkingSampleDownload, parkingSampleExcelRows, parkingLocatedExcelRows, verticalParkingCsv } from "./parkingCsvMatrix";
+import { makeParkingStyledXlsx } from "./parkingStyledExcel";
 // FILE: src/services/hotspotService.ts
 
 import { api, API_BASE_URL, getToken } from "@/lib/api";
@@ -421,51 +422,64 @@ export const hotspotService = {
 
 /* ---------- NEW: Parking Charges Bulk Import (CSV) ---------- */
 async downloadParkingSampleCsv(): Promise<void> {
+  // DVI PARKING DIRECT DOWNLOAD V6: genuine CSV, no ZIP.
+  // CSV has no column-width formatting; use the Excel button to view a readable table.
   const token = getToken();
-  const baseUrl = API_BASE_URL.replace(/\/+$/, "");
-
-  const response = await fetch(
-    `${baseUrl}/hotspots/parking-charge/sample.csv`,
-    {
-      method: "GET",
-      headers: token
-        ? {
-            Authorization: `Bearer ${token}`,
-          }
-        : {},
-    }
-  );
-
+  const baseUrl = API_BASE_URL.replace(/\/+$/, '');
+  const response = await fetch(baseUrl + '/hotspots/parking-charge/sample.csv', {
+    method: 'GET',
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+  });
   if (!response.ok) {
-    let message = `Sample CSV download failed (${response.status})`;
-
+    let message = 'Parking CSV download failed (' + response.status + ')';
     try {
-      const errorBody = await response.json();
-
-      if (errorBody?.message) {
-        message = Array.isArray(errorBody.message)
-          ? errorBody.message.join(", ")
-          : String(errorBody.message);
-      }
-    } catch {
-      // Keep the HTTP status message when the response is not JSON.
-    }
-
+      const body = await response.json();
+      if (body?.message) message = Array.isArray(body.message)
+        ? body.message.join(', ') : String(body.message);
+    } catch { /* preserve HTTP status when response is not JSON */ }
     throw new Error(message);
   }
-
-  const csv = horizontalParkingCsv(await response.text());
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  // Preserves all backend rows, including duplicate hotspot/vehicle names.
+  const { csv, filename } = parkingSampleDownload(await response.text());
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-
+  const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = "parking_charges_horizontal.csv";
-
+  anchor.download = filename;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+},
 
+
+/** Download real Excel with readable column widths. CSV cannot save widths. */
+async downloadParkingSampleExcel(): Promise<void> {
+  const token = getToken();
+  const baseUrl = API_BASE_URL.replace(/\/+$/, '');
+  const response = await fetch(baseUrl + '/hotspots/parking-charge/sample.csv?format=excel', {
+    method: 'GET',
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+  });
+  if (!response.ok) {
+    let message = 'Sample Excel download failed (' + response.status + ')';
+    try {
+      const body = await response.json();
+      if (body?.message) message = Array.isArray(body.message) ? body.message.join(', ') : String(body.message);
+    } catch { /* preserve status on non-JSON response */ }
+    throw new Error(message);
+  }
+  const rows = parkingLocatedExcelRows(await response.text());
+  const bytes = makeParkingStyledXlsx(rows, 'horizontal-location');
+  const binary = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const blob = new Blob([binary], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'DVI_PARKING_CHARGES_BY_VEHICLE.xlsx';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 },
 
