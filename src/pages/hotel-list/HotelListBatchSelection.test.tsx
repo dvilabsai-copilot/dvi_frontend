@@ -393,7 +393,7 @@ describe("6+2 VSR selection in the normal hotel cards", () => {
   it("shows a verified older TBO booking code under the current hotel and rejects unrelated rates", async () => {
     const props = fixture();
     props.roomCount = 1;
-    const makeBooking = (hotelCode: string, name: string, source: string, verified?: string): ItineraryHotelRow => ({
+    const makeBooking = (hotelCode: string, name: string, source: string, verified?: string): ItineraryHotelRow & { cardQuote: HotelCardQuote } => ({
       ...inventory[0], hotelCode, providerHotelCode: hotelCode, hotelName: name, category: 5,
       noOfRooms: 1, tboRoomBatches: undefined, batchSupplierQuote: null, availabilityMessage: undefined,
       availabilityStatus: "AVAILABLE", isSelectable: true, isBookable: true, isLiveBookable: true,

@@ -6,15 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import * as RoomTotalTooltip from "@radix-ui/react-tooltip";
-import type { ItineraryHotelRow, ItineraryHotelSelectionRouteState } from "../itinerary-details/itinerary-details.types";
+import type { ItineraryHotelDetailsResponse, ItineraryHotelRow, ItineraryHotelSelectionRouteState } from "../itinerary-details/itinerary-details.types";
 import { LEAD_GUEST_SALUTATIONS } from "../itinerary-details/hooks/useQuotationState";
 import { formatDisplayDate } from "./hotelList.utils";
 import { OfflineHotelEmailActions, OfflineHotelVoucherPreview } from "./OfflineHotelEmailActions";
 import {
-  getOfflineBookingStays, offlineBookingContactRequirements, offlineBookingKey, offlineBookingStatusLabels, offlineHotelBookingApi, offlineRoomMealPlan,
+  getOfflineBookingStays, getPersistedOfflineBookingStays, offlineBookingContactRequirements, offlineBookingKey, offlineBookingStatusLabels, offlineHotelBookingApi, offlineRoomMealPlan,
   retainExistingBookingRanges,
   type ItineraryLeadGuest, type OfflineBookingDetails, type OfflineBookingRoom, type OfflineBookingStatus,
-  type OfflineBookingStay, type OfflineHotelBookingDefaults, type SavedOfflineBooking,
+  type OfflineBookingStay, type OfflineBookingOccupancy, type OfflineHotelBookingDefaults, type SavedOfflineBooking,
 } from "./offlineHotelBooking";
 import styles from "./OfflineHotelBookingDialog.module.css";
 
@@ -24,9 +24,11 @@ type BookingDialogProps = {
   groupType: number | null;
   groupLabel?: string;
   rows: ItineraryHotelRow[];
+  loadFreshHotelDetails?: () => Promise<ItineraryHotelDetailsResponse>;
   savedRoutes?: ItineraryHotelSelectionRouteState[];
   destinations?: Record<number, string>;
   roomCount: number;
+  occupancy?: OfflineBookingOccupancy;
   groupChanging: boolean;
 };
 
@@ -40,6 +42,21 @@ function validCancellationPolicy(details: Pick<OfflineBookingDetails, 'status' |
       Number.isFinite(policy.percentage) && policy.percentage >= 0 && policy.percentage <= 100 &&
       Math.abs(policy.percentage * 100 - Math.round(policy.percentage * 100)) < 1e-7;
   });
+}
+
+// DVI SCRUM-466 manual supplement price persistence: auto-save only valid bed-price edits, never implicitly save status/contact/room-layout changes.
+export function hasOnlySupplementPriceEdits(saved: OfflineBookingDetails, edited: OfflineBookingDetails): boolean {
+  if (saved.rooms.length !== edited.rooms.length || !edited.rooms.length) return false;
+  const validRate = (value: number) => Number.isFinite(value) && value >= 0 &&
+    Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-7;
+  if (!edited.rooms.every(room => validRate(room.extraBedRate) && validRate(room.childWithoutBedRate))) return false;
+  const withoutRates = (details: OfflineBookingDetails) => ({ ...details, rooms: details.rooms.map(room => {
+    const { extraBedRate, childWithoutBedRate, ...rest } = room;
+    return rest;
+  }) });
+  if (JSON.stringify(withoutRates(saved)) !== JSON.stringify(withoutRates(edited))) return false;
+  return edited.rooms.some((room, i) => room.extraBedRate !== saved.rooms[i].extraBedRate ||
+    room.childWithoutBedRate !== saved.rooms[i].childWithoutBedRate);
 }
 
 type BookingDrafts = Record<string, { details: OfflineBookingDetails; version: number }>;
@@ -297,6 +314,14 @@ function StayCancellationEditor({ details, active, onChange }: {
                 ))}
               </div>
             ) : null}
+            {/* DVI SCRUM-466 cancellation notes and voucher PDF */}
+            <Field label="Cancellation policy notes">
+              <textarea form={formOwner} aria-label="Cancellation policy notes" maxLength={2000} rows={3}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y"
+                placeholder="Enter the hotel's cancellation terms or additional conditions"
+                value={details.cancellationNotes ?? ""}
+                onChange={event => change({ cancellationNotes: event.target.value })} />
+            </Field>
             <div className={styles.policyActionRow}>
               {details.cancellationPolicies.length === 0 && <p><Info aria-hidden="true" /> {details.status === "cancelled" ? "Cancellation policy is required for a Cancelled hotel." : "No cancellation policy entered."}</p>}
             <Button type="button" variant="secondary" size="sm" className={styles.add}
@@ -310,7 +335,7 @@ function StayCancellationEditor({ details, active, onChange }: {
 }
 
 function BookingEditor({
-  planId, groupType, stay, details, onChange, onSave, saving, saveDisabled, saveError, needsSave, readyToSubmit, renderStayTable,
+  planId, groupType, stay, details, onChange, onSave, saving, sending, saveDisabled, saveError, needsSave, readyToSubmit, renderStayTable,
 }: {
   planId: number;
   groupType: number;
@@ -319,6 +344,7 @@ function BookingEditor({
   onChange: (next: OfflineBookingDetails) => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
   saving: boolean;
+  sending: boolean;
   saveDisabled: boolean;
   saveError: string;
   needsSave: boolean;
@@ -476,7 +502,7 @@ function BookingEditor({
           <p>{details.hotelResponse.email} · {details.hotelResponse.phone}</p>
           {details.hotelResponse.remarks && <p className="whitespace-pre-wrap break-words">{details.hotelResponse.remarks}</p>}
         </section>}
-        <fieldset disabled={saving} className={styles.fields}>
+        <fieldset disabled={saving || sending} className={styles.fields}>
           {renderStayTable(roomEditor)}
 
 
@@ -506,10 +532,16 @@ export function OfflineHotelBookingDialog(props: BookingDialogProps) {
 }
 
 function GroupBookingDialog({
-  planId, groupType, groupLabel, rows, savedRoutes, destinations, roomCount, groupChanging, drafts, setDrafts,
+  planId, groupType, groupLabel, rows, loadFreshHotelDetails, savedRoutes, destinations, roomCount, occupancy, groupChanging, drafts, setDrafts,
   bottomTriggerContainer,
 }: BookingDialogProps & { drafts: BookingDrafts; setDrafts: (update: (previous: BookingDrafts) => BookingDrafts) => void }) {
   const [openedStays, setOpenedStays] = useState<OfflineBookingStay[] | null>(null);
+  const bookingWriteInFlight = useRef(false);
+  // DVI SCRUM-466 fresh offline booking stays: never enable booking controls with an incomplete create-page snapshot.
+  const openingRequest = useRef<AbortController | null>(null);
+  const [freshLoading, setFreshLoading] = useState(false);
+  const [freshError, setFreshError] = useState('');
+  useEffect(() => () => openingRequest.current?.abort(), [planId, groupType]);
   const [bookings, setBookings] = useState<Record<string, SavedOfflineBooking> | null>(null);
   const [defaults, setDefaults] = useState<OfflineHotelBookingDefaults>({ contacts: {}, confirmedBy: "" });
   const [requestedKey, setActiveKey] = useState("");
@@ -644,17 +676,29 @@ function GroupBookingDialog({
   const emailSelected = emailTargets.filter(({ stay }) => checkedStayKeys.has(offlineBookingKey(stay)));
 
   const changeOpen = (open: boolean) => {
-    if (saving || sending || savingLeadGuest) return;
+    if (saving || sending || savingLeadGuest || bookingWriteInFlight.current) return;
     if (!open) {
       if (Object.keys(drafts).length || leadGuestDirty) {
         if (!window.confirm(leadGuestDirty ? "Discard unsaved Hotel Stays changes?" : "Discard unsaved booking changes?")) return;
         setDrafts(() => emptyDrafts);
       }
+      openingRequest.current?.abort();
+      openingRequest.current = null;
+      setFreshLoading(false);
+      setFreshError('');
       setOpenedStays(null);
       return;
     }
 
-    const next = getOfflineBookingStays(rows, roomCount, savedRoutes, destinations);
+    if (openingRequest.current && !openingRequest.current.signal.aborted) return;
+    let next: OfflineBookingStay[] = [];
+    let initialError = "";
+    if (!loadFreshHotelDetails) {
+      try { next = getOfflineBookingStays(rows, roomCount, savedRoutes, destinations, occupancy); }
+      catch (error) { initialError = error instanceof Error ? error.message : "Unable to load hotel room supplements."; }
+    }
+    setFreshError(initialError);
+    setFreshLoading(Boolean(loadFreshHotelDetails));
     setOpenedStays(next);
     setSavedLeadGuest(emptyLeadGuest);
     setLeadGuest(emptyLeadGuest);
@@ -671,6 +715,29 @@ function GroupBookingDialog({
     setMobileDetail(false);
     setLoadError("");
     setSaveError("");
+    if (loadFreshHotelDetails) {
+      const request = new AbortController();
+      openingRequest.current = request;
+      void (async () => {
+        try {
+          const fresh = await loadFreshHotelDetails();
+          if (request.signal.aborted) return;
+          if (fresh.planId != null && Number(fresh.planId) !== planId) throw new Error('Hotel details belong to another itinerary.');
+          if (!groupType) throw new Error('No recommendation selected.');
+          const latest = getPersistedOfflineBookingStays(fresh, groupType, roomCount, destinations, occupancy);
+          setOpenedStays(latest);
+          setActiveKey(latest.length ? offlineBookingKey(latest[0]) : '');
+          setLoadingLeadGuest(latest.length > 0);
+        } catch (error) {
+          if (!request.signal.aborted) setFreshError(error instanceof Error ? error.message : 'Unable to load the latest saved hotel stays.');
+        } finally {
+          if (!request.signal.aborted) {
+            openingRequest.current = null;
+            setFreshLoading(false);
+          }
+        }
+      })();
+    }
   };
 
   // DVI: explicit hotel selection opens its room editor directly; save advancement stays collapsed.
@@ -703,14 +770,64 @@ function GroupBookingDialog({
       setPanel(offlineBookingKey(stay), "policy", true);
       throw new Error("Add at least one valid cancellation policy before saving a Cancelled hotel.");
     }
-    const { routeId, hotelKey, checkIn, checkOut } = stay;
-    const saved = await offlineHotelBookingApi.save(planId, group, {
-      routeId, hotelKey, checkIn, checkOut, version,
-      details: { ...details, emails: details.emails.map((email) => email.trim()).filter(Boolean) },
-    });
-    setBookings((previous) => ({ ...previous, [offlineBookingKey(saved)]: saved }));
-    return saved;
+    if (bookingWriteInFlight.current) throw new Error("A booking save is already in progress.");
+    bookingWriteInFlight.current = true;
+    try {
+      const { routeId, hotelKey, checkIn, checkOut } = stay;
+      const saved = await offlineHotelBookingApi.save(planId, group, {
+        routeId, hotelKey, checkIn, checkOut, version,
+        details: { ...details, emails: details.emails.map((email) => email.trim()).filter(Boolean) },
+      });
+      setBookings((previous) => ({ ...previous, [offlineBookingKey(saved)]: saved }));
+      return saved;
+    } finally {
+      bookingWriteInFlight.current = false;
+    }
   };
+
+  // A refresh must not silently discard a pending price edit or a failed save.
+  useEffect(() => {
+    if (!Object.keys(drafts).length) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [drafts]);
+
+  // Debounce completed price-only changes and persist through the existing versioned booking API.
+  // Re-schedule on renders so the callback never uses an outdated active draft or stay.
+  useEffect(() => {
+    const draft = drafts[activeKey];
+    if (!groupType || groupChanging || !bookings || !activeStay || !activeSavedDetails || !draft ||
+        saving || sending || savingLeadGuest || loadingLeadGuest || leadGuestDirty || saveError ||
+        bookingWriteInFlight.current || !validCancellationPolicy(draft.details) ||
+        !hasOnlySupplementPriceEdits(activeSavedDetails, draft.details)) return;
+    const timeout = window.setTimeout(() => {
+      if (bookingWriteInFlight.current) return;
+      setSaving(true);
+      setSaveError("");
+      void (async () => {
+        try {
+          const saved = await persistBooking(groupType, activeStay, draft.details, draft.version);
+          setDrafts(previous => {
+            if (previous[activeKey] !== draft) {
+              // Preserve any newer draft and advance only the version of this exact booking.
+              const newer = previous[activeKey];
+              return newer ? { ...previous, [activeKey]: { ...newer, version: saved.version } } : previous;
+            }
+            const next = { ...previous };
+            delete next[activeKey];
+            return next;
+          });
+          toast.success("Bed prices saved automatically.");
+        } catch (error) {
+          setSaveError(error instanceof Error ? error.message : "Unable to save bed prices. Use Save to retry.");
+        } finally {
+          setSaving(false);
+        }
+      })();
+    }, 900);
+    return () => window.clearTimeout(timeout);
+  });
 
   const openNextUnsavedStay = () => {
     const nextStay = stays?.slice(activeIndex + 1).find(needsSave) ?? stays?.slice(0, activeIndex).find(needsSave);
@@ -724,7 +841,7 @@ function GroupBookingDialog({
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || activeHiddenBySearch) return;
+    if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || activeHiddenBySearch || bookingWriteInFlight.current) return;
     if (readyToSubmit) {
       changeOpen(false);
       return;
@@ -768,6 +885,21 @@ function GroupBookingDialog({
     !visibleStays.some(stay => offlineBookingKey(stay) === activeKey));
 
   // Every visible stay has independent controlled contact fields.
+  // DVI SCRUM-466 selected primary recipient and preview notes
+  const savePreviewNotes = async (stay: OfflineBookingStay, notes: string) => {
+    const key = offlineBookingKey(stay);
+    if (!groupType || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || bookingWriteInFlight.current)
+      throw new Error("Another operation is in progress.");
+    if (drafts[key]) throw new Error("Save the pending booking changes before saving cancellation notes.");
+    const current = bookings[key];
+    if (!current) throw new Error("Save this hotel booking first, then reopen Preview Voucher.");
+    setSaving(true);
+    try {
+      const saved = await persistBooking(groupType, stay, { ...current.details, cancellationNotes: notes }, current.version);
+      return saved.details;
+    } finally { setSaving(false); }
+  };
+
   const renderStayTable = (roomEditor: ReactNode) => (
     <section className={styles.staySection} aria-label="Hotel stays in this recommendation">
       <div className={styles.stayTableScroll}>
@@ -782,11 +914,14 @@ function GroupBookingDialog({
             <th scope="col"><span><UserRound aria-hidden="true" /> Hotel Contact</span></th>
             <th scope="col"><span><ShieldCheck aria-hidden="true" /> Cancellation</span></th>
             <th scope="col"><span><Layers aria-hidden="true" /> Status</span></th>
-            <th scope="col" className={styles.checkCell}><input type="checkbox" className={styles.stayCheckbox}
+            <th scope="col" className={styles.checkCell}>
+              {/* DVI SCRUM-466 secure voucher PDF rendering recovery: the row checkbox is sufficient for a single stay. */}
+              {(stays?.length ?? 0) > 1 ? <input type="checkbox" className={styles.stayCheckbox}
               aria-label="Select all hotels for email" checked={Boolean(stays?.length && emailSelected.length === stays.length)}
               ref={node => { if (node) node.indeterminate = emailSelected.length > 0 && emailSelected.length < (stays?.length ?? 0); }}
               disabled={sending || !stays?.length}
-              onChange={() => setCheckedStayKeys(emailSelected.length === stays?.length ? new Set() : new Set((stays ?? []).map(offlineBookingKey)))} /></th>
+              onChange={() => setCheckedStayKeys(emailSelected.length === stays?.length ? new Set() : new Set((stays ?? []).map(offlineBookingKey)))} /> : <span className="sr-only">Select hotel for email</span>}
+            </th>
             <th scope="col" className={styles.checkCell}>Voucher</th>
           </tr></thead>
           {visibleStays.map(stay => {
@@ -859,7 +994,7 @@ function GroupBookingDialog({
               </td>
               <td className={styles.checkCell}>
                 <OfflineHotelVoucherPreview planId={planId} groupType={groupType!} stay={stay}
-                  details={savedDetailsFor(stay, key)} disabled={saving || sending || savingLeadGuest || leadGuestDirty} />
+                  details={{ ...savedDetailsFor(stay, key), rooms: rowDetails.rooms }} onSaveNotes={(notes) => savePreviewNotes(stay, notes)} notesDisabled={!bookings?.[key] || Boolean(drafts[key])} disabled={saving || sending || savingLeadGuest || leadGuestDirty} />
               </td>
               </tr>
               <tr className={styles.expandedStayRow} hidden={!contactOpen && !policyOpen}>
@@ -1047,7 +1182,14 @@ function GroupBookingDialog({
             />
           )}
 
-          {stays.length === 0 ? (
+          {freshLoading ? (
+            <p className={styles.notice} role="status"><Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> Loading latest saved hotel stays…</p>
+          ) : freshError ? (
+            <div className={styles.notice}>
+              <p role="alert" className={styles.error}>{freshError}</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => changeOpen(true)}>Retry</Button>
+            </div>
+          ) : stays.length === 0 ? (
             <p className={styles.notice}>There are no hotel stays in this recommendation.</p>
           ) : loadError ? (
             <div className={styles.notice}>
@@ -1066,7 +1208,7 @@ function GroupBookingDialog({
                   key={activeKey} planId={planId} groupType={groupType} stay={activeStay}
                   details={activeDetails}
                   onChange={(details) => editBooking(activeStay, details)}
-                  onSave={save} saving={saving || sending} saveDisabled={savingLeadGuest || leadGuestDirty || activeHiddenBySearch} saveError={saveError}
+                  onSave={save} saving={saving} sending={sending} saveDisabled={sending || savingLeadGuest || leadGuestDirty || activeHiddenBySearch} saveError={saveError}
                   needsSave={activeNeedsSave} readyToSubmit={readyToSubmit}
                   renderStayTable={renderStayTable}
                 />
