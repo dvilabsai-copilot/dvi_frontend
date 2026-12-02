@@ -218,3 +218,27 @@ export function parkingSampleExcelRows(text: string): Array<Array<string | numbe
   return output;
 }
 
+/** Extra address and stable ID are supplied only by /sample.csv?format=excel.
+ * The ordinary five-column CSV remains unchanged for imports.
+ */
+export function parkingLocatedExcelRows(text: string): Array<Array<string | number>> {
+  const [head, ...sourceRows] = readCsv(text);
+  if (!head || head.map(clean).join('|') !==
+      'sno|hotspotname|hotspotlocation|vehicletype|parkingcharge|hotspotaddress|hotspotid') {
+    throw new Error('Updated DVI backend is required for actual hotspot locations in Excel.');
+  }
+  if (sourceRows.length === 0) throw new Error('No parking charge records available.');
+  const out: Array<Array<string | number>> = [
+    ['S.No', 'Hotspot Name', 'Hotspot Location', 'Vehicle Type', 'Parking Charge', 'Hotspot Address', 'Hotspot ID'],
+  ];
+  for (let i = 0; i < sourceRows.length; i++) {
+    const row = sourceRows[i];
+    if (row.length !== 7) throw new Error('Invalid parking export row ' + (i + 2));
+    const id = Number(row[6]);
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid hotspot ID at row ' + (i + 2));
+    const name = row[1].trim(), routeLocations = row[2].trim(), vehicle = row[3].trim();
+    if (!name || !vehicle) throw new Error('Missing hotspot name or vehicle on row ' + (i + 2));
+    out.push([i + 1, name, routeLocations, vehicle, Number(charge(row[4])), row[5].trim(), id]);
+  }
+  return out;
+}

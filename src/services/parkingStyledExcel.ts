@@ -255,13 +255,114 @@ function parkingHorizontalSheetXml(records: ParkingExcelRecord[]): string {
   return out.join('');
 }
 
-export function makeParkingStyledXlsx(records: ParkingExcelRecord[], layout: 'vertical' | 'horizontal' = 'vertical'): Uint8Array {
+
+
+/** Actual hotspot addresses + database IDs, retained without modifying upload CSV.
+ * Excel columns: S.No | Hotspot Name | Location | vehicle types... .
+ */
+/**
+ * Display-only locality + city derived conservatively from the saved hotspot_address.
+ * Do not mistake the route's hotspot_location list for a physical address.
+ * The full saved address and unique hotspot ID are retained in the source data.
+ * Addresses without enough structure are shown without invented place names.
+ */
+const DVI_LOCATION_STATES = new Set([
+  'andhra pradesh','arunachal pradesh','assam','bihar','chhattisgarh','goa',
+  'gujarat','haryana','himachal pradesh','jharkhand','karnataka','kerala',
+  'madhya pradesh','maharashtra','manipur','meghalaya','mizoram','nagaland',
+  'odisha','orissa','punjab','rajasthan','sikkim','tamil nadu','telangana',
+  'telengana','tripura','uttar pradesh','uttarakhand','west bengal',
+  'andaman and nicobar islands','chandigarh','dadra and nagar haveli',
+  'daman and diu','delhi','nct of delhi','jammu and kashmir','ladakh',
+  'lakshadweep','puducherry','pondicherry',
+]);
+function dviCleanAddressSegment(segment: string): string {
+  return segment
+    .replace(/&#(?:0*39|x0*27);|&apos;/gi,"'")
+    .replace(/\b\d{6}\b/g,' ')
+    .replace(/\s*\((?:madras|bombay|calcutta|bangalore|india|bharat)\)/gi, ' ')
+    .replace(/\b(?:india|bharat)\s*$/i,' ')
+    .replace(/\s+/g,' ')
+    .replace(/^[\s.,-]+|[\s.,-]+$/g,'')
+    .trim();
+}
+export function parkingShortLocation(fullAddress: string): string {
+  const parts = String(fullAddress || '').split(/[,|\n;]+/)
+    .map(dviCleanAddressSegment).filter(Boolean);
+  while(parts.length>1 && DVI_LOCATION_STATES.has(parts[parts.length-1].toLocaleLowerCase())) parts.pop();
+  if (!parts.length) return 'Not recorded';
+  const city=parts[parts.length-1];
+  const area=parts.length>1?parts[parts.length-2]:'';
+  // A street/building is not a locality. Show just the city in that case.
+  const streetOrBuilding=/(?:\b(?:road|rd|street|st|lane|ln|highway|hwy|avenue|ave|salai|marg|bypass|expressway|flyover|hospital|hotel|school|airport|station)\b\.?|\b(?:main road|cross road))$/i;
+  const notLocality=streetOrBuilding.test(area) || /^\d+(?:[\w+/-]*)?$/.test(area) || area.toLocaleLowerCase()===city.toLocaleLowerCase();
+  return area && !notLocality ? area+', '+city : city;
+}
+
+function parkingHorizontalActualLocationSheetXml(records: ParkingExcelRecord[]): string {
+  const expected = 's.no|hotspot name|hotspot location|vehicle type|parking charge|hotspot address|hotspot id';
+  const header = records[0];
+  if (!header || header.length !== 7 ||
+      header.map(v => String(v).trim().toLowerCase()).join('|') !== expected) {
+    throw new Error('Invalid location-aware parking Excel headings.');
+  }
+  const vehicles: string[] = [], vehicleIndex = new Map<string,number>();
+  type Group = { name: string; address: string; charges: Map<number,number> };
+  const groups = new Map<number,Group>();
+  for (let i = 1; i < records.length; i++) {
+    const r = records[i];
+    if (!r || r.length !== 7 || typeof r[1] !== 'string' || typeof r[3] !== 'string' ||
+        typeof r[4] !== 'number' || !Number.isFinite(r[4]) || r[4] < 0 ||
+        typeof r[5] !== 'string' || typeof r[6] !== 'number' ||
+        !Number.isSafeInteger(r[6]) || r[6] <= 0) throw new Error('Invalid location export row ' + (i+1));
+    const name = r[1].trim(), vehicle = r[3].trim(), address = r[5].trim(), id = r[6];
+    if (!name || !vehicle) throw new Error('Missing hotspot or vehicle on row ' + (i+1));
+    const vehicleKey = vehicle.toLocaleLowerCase();
+    if (!vehicleIndex.has(vehicleKey)) { vehicleIndex.set(vehicleKey,vehicles.length); vehicles.push(vehicle); }
+    const index = vehicleIndex.get(vehicleKey)!;
+    let group = groups.get(id);
+    if (!group) { group = {name,address,charges:new Map()}; groups.set(id,group); }
+    if (group.name !== name || group.address !== address) throw new Error('Conflicting details for hotspot ID '+id);
+    if (group.charges.has(index)) throw new Error('Duplicate charge for hotspot ID '+id+' / '+vehicle);
+    group.charges.set(index,r[4]);
+  }
+  if (!groups.size || !vehicles.length) throw new Error('No parking charges available to export.');
+  if (vehicles.length + 3 > 16384) throw new Error('Excel column limit exceeded.');
+  if (groups.size + 1 > EXCEL_MAX_ROW) throw new Error('Excel row limit exceeded.');
+  const col = (n: number): string => {
+    let s=''; while(n>0) { n--; s=String.fromCharCode(65+n%26)+s; n=Math.floor(n/26); }
+    return s;
+  };
+  const last=col(vehicles.length+3), finalRow=groups.size+1;
+  const output: string[] = [];
+  output.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+  output.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
+  output.push('<dimension ref="A1:'+last+finalRow+'"/>');
+  output.push('<sheetViews><sheetView workbookViewId="0"><pane xSplit="3" ySplit="1" topLeftCell="D2" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="D2" sqref="D2"/></sheetView></sheetViews>');
+  output.push('<sheetFormatPr defaultRowHeight="25"/>');
+  output.push('<cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="42" customWidth="1"/><col min="3" max="3" width="52" customWidth="1"/>');
+  vehicles.forEach((v,i)=>output.push('<col min="'+(i+4)+'" max="'+(i+4)+'" width="'+Math.max(20,Math.min(43,v.length+6))+'" customWidth="1"/>'));
+  output.push('</cols><sheetData>');
+  output.push('<row r="1" ht="34" customHeight="1">'+
+    ['S.No','Hotspot Name','Location',...vehicles].map((v,i)=>textCell(col(i+1)+'1',v,1)).join('')+'</row>');
+  let i=0;
+  for(const group of groups.values()) {
+    const row=++i+1;
+    const cells=[numberCell('A'+row,i),textCell('B'+row,group.name,2),textCell('C'+row,parkingShortLocation(group.address),2)];
+    for(const [idx,cost] of group.charges) cells.push(numberCell(col(idx+4)+row,cost));
+    output.push('<row r="'+row+'" ht="27" customHeight="1">'+cells.join('')+'</row>');
+  }
+  output.push('</sheetData><autoFilter ref="A1:'+last+finalRow+'"/></worksheet>');
+  return output.join('');
+}
+
+export function makeParkingStyledXlsx(records: ParkingExcelRecord[], layout: 'vertical' | 'horizontal' | 'horizontal-location' = 'vertical'): Uint8Array {
   return zipStore([
     { path: '[Content_Types].xml', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>' },
     { path: '_rels/.rels', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
     { path: 'xl/workbook.xml', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="Parking Charges" sheetId="1" r:id="rId1"/></sheets></workbook>' },
     { path: 'xl/_rels/workbook.xml.rels', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
     { path: 'xl/styles.xml', xml: STYLE_XML },
-    { path: 'xl/worksheets/sheet1.xml', xml: layout === 'horizontal' ? parkingHorizontalSheetXml(records) : sheetXml(records) },
+    { path: 'xl/worksheets/sheet1.xml', xml: layout === 'horizontal-location' ? parkingHorizontalActualLocationSheetXml(records) : layout === 'horizontal' ? parkingHorizontalSheetXml(records) : sheetXml(records) },
   ]);
 }

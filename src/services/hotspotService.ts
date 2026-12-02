@@ -1,4 +1,4 @@
-import { parkingSampleDownload, parkingSampleExcelRows, verticalParkingCsv } from "./parkingCsvMatrix";
+import { parkingSampleDownload, parkingSampleExcelRows, parkingLocatedExcelRows, verticalParkingCsv } from "./parkingCsvMatrix";
 import { makeParkingStyledXlsx } from "./parkingStyledExcel";
 // FILE: src/services/hotspotService.ts
 
@@ -457,7 +457,7 @@ async downloadParkingSampleCsv(): Promise<void> {
 async downloadParkingSampleExcel(): Promise<void> {
   const token = getToken();
   const baseUrl = API_BASE_URL.replace(/\/+$/, '');
-  const response = await fetch(baseUrl + '/hotspots/parking-charge/sample.csv', {
+  const response = await fetch(baseUrl + '/hotspots/parking-charge/sample.csv?format=excel', {
     method: 'GET',
     headers: token ? { Authorization: 'Bearer ' + token } : {},
   });
@@ -469,8 +469,8 @@ async downloadParkingSampleExcel(): Promise<void> {
     } catch { /* preserve status on non-JSON response */ }
     throw new Error(message);
   }
-  const rows = parkingSampleExcelRows(await response.text());
-  const bytes = makeParkingStyledXlsx(rows, 'horizontal');
+  const rows = parkingLocatedExcelRows(await response.text());
+  const bytes = makeParkingStyledXlsx(rows, 'horizontal-location');
   const binary = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const blob = new Blob([binary], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);

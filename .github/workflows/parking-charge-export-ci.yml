@@ -10,6 +10,7 @@ on:
       - 'src/services/parkingStyledExcel.ts'
       - 'src/services/parkingStyledExcel.test.ts'
       - 'src/services/parkingHorizontalExcel.test.ts'
+      - 'src/services/parkingLocatedExcel.test.ts'
       - 'src/services/hotspotService.ts'
       - '.github/workflows/parking-charge-export-ci.yml'
   workflow_dispatch:
@@ -37,4 +38,5 @@ jobs:
           src/services/parkingCsvMatrix.test.ts
           src/services/parkingStyledExcel.test.ts
           src/services/parkingHorizontalExcel.test.ts
+          src/services/parkingLocatedExcel.test.ts
           --maxWorkers=1 --no-file-parallelism
