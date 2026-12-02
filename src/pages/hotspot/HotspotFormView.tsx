@@ -1,4 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// DVI HOTSPOT ADD HEADER V10: portal only on the Add Hotspot route
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "react-router-dom";
 import { Input } from "@/components/ui/input";
@@ -6,12 +9,21 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "sonner";
 type OpeningSlot = { start: string; end: string };
 type OpeningDay = { is24Hours?: boolean; closed24Hours?: boolean; timeSlots: OpeningSlot[] };
 export const HotspotFormView = ({ context }: { context: Record<string, any> }) => {
   const { navigate, isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput, locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput, setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef, onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered, addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm, DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay, handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm, setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit } = context;
   const { timingSaving, saveOpeningHoursOnly, hideAdminAccountsHotspotFields } = context; // DVI HOTSPOT SA ACCOUNTS HIDE V2
   const location = useLocation();
+  const isDviHotspotAddHeader = hideAdminAccountsHotspotFields && !isEdit &&
+    /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase());
+  const [dviHotspotAddSlot, setDviHotspotAddSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setDviHotspotAddSlot(isDviHotspotAddHeader
+      ? document.getElementById("dvi-hotspot-add-header-slot")
+      : null);
+  }, [isDviHotspotAddHeader]);
 
   const handleBack = () => {
     navigate("/hotspots", {
@@ -26,6 +38,39 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
   // DVI HOTSPOT SA ACCOUNTS ROW ALIGN V5
   // DVI HOTSPOT SA ACCOUNTS CHIPS SCROLL V7
   // DVI HOTSPOT SA ACCOUNTS COMPACT SELECTORS V8
+    // DVI HOTSPOT ADD ALL DAYS FORM COPY V13: new-hotspot form-state copy, without requiring a saved ID.
+  const applyMondayToAllDaysOnAdd = () => {
+    const monday = form.openingHours?.monday;
+    const opens24Hours = !!monday?.is24Hours;
+    const closes24Hours = !!monday?.closed24Hours;
+    const slots = monday?.timeSlots ?? [];
+
+    if (opens24Hours && closes24Hours) {
+      toast.error("Choose only one Monday 24-hour option.");
+      return;
+    }
+    if (!opens24Hours && !closes24Hours &&
+        (!slots.length || slots.some(slot =>
+          !String(slot.start ?? "").trim() || !String(slot.end ?? "").trim()))) {
+      toast.error("Complete Monday's opening and closing times before selecting All Days.");
+      return;
+    }
+
+    const sameMondayHours = Object.fromEntries(DAYS.map(day => [day, {
+      is24Hours: opens24Hours,
+      closed24Hours: closes24Hours,
+      timeSlots: (opens24Hours || closes24Hours) ? [] :
+        slots.map(slot => ({ start: slot.start, end: slot.end })),
+    }]));
+    // The regular Hotspot Save action persists form.openingHours for new records.
+    // Every day receives its own copy of the slot objects (no shared references).
+    setForm(prev => ({
+      ...prev,
+      openingHours: { ...(prev.openingHours ?? {}), ...sameMondayHours },
+    }));
+    toast.success("Monday timings copied to all days. Save the hotspot to keep them.");
+  };
+
   const hotspotFromLocationFieldsV4 = (
 <div className="space-y-2">
             <Label htmlFor="hotspotLocation">{hideAdminAccountsHotspotFields ? "Hotspot From Location *" : "Hotspot Location *"}</Label>
@@ -184,13 +229,83 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
 
   return (
     <div className="px-6 py-3">
-      <form onSubmit={handleSubmit} className="space-y-6">
+      {isDviHotspotAddHeader && dviHotspotAddSlot && createPortal(
+        <div data-dvi-hotspot-add-quickfields="true" className="grid min-w-0 w-full grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(200px,1.45fr)_minmax(92px,.62fr)_minmax(138px,1fr)_minmax(138px,1fr)_minmax(115px,.73fr)]">
+          <div>
+                  <Label htmlFor="name">Hotspot Name *</Label>
+                  <Input form="dvi-hotspot-add-form"
+                    id="name"
+                    value={form.name || ""}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    required
+                    placeholder="Hotspot Name"
+                  />
+                </div>
+          
+            <div>
+              <Label htmlFor="priority">Hotspot Priority *</Label>
+              <Input form="dvi-hotspot-add-form"
+                id="priority"
+                type="number"
+                value={form.priority ?? 0}
+                onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}
+                placeholder="Hotspot Priority"
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="latitude">Latitude *</Label>
+              <Input form="dvi-hotspot-add-form"
+                id="latitude"
+                value={form.latitude || ""}
+                onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+                placeholder="Latitude"
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="longitude">Longitude *</Label>
+              <Input form="dvi-hotspot-add-form"
+                id="longitude"
+                value={form.longitude || ""}
+                onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+                placeholder="Longitude"
+                required
+              />
+            </div>
+            <div>
+              <Label htmlFor="duration">Duration *</Label>
+              <Input form="dvi-hotspot-add-form"
+                id="duration"
+                type="text"
+                value={form.duration || "01:00"}
+                onChange={(e) =>
+                  setForm({ ...form, duration: (e.target as HTMLInputElement).value })
+                }
+                onBlur={(e) => {
+                  const normalized = normalizeDurationHHmm((e.target as HTMLInputElement).value);
+                  if (normalized !== form.duration) {
+                    setForm((f) => ({ ...f, duration: normalized }));
+                  }
+                }}
+                placeholder="HH:mm"
+                pattern="^([01]?\d|2[0-3]):[0-5]\d$"
+                required
+              />
+            </div>
+          
+        </div>,
+        dviHotspotAddSlot
+      )}
+      <form id="dvi-hotspot-add-form" onSubmit={handleSubmit} className="space-y-6">
         {/* ----------------------------- Basic Info ---------------------------- */}
-        <div className="bg-white rounded-lg border p-6 space-y-4" data-section="basic-info">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-primary">
-              Basic Info
-            </h2>
+        {/* DVI HOTSPOT ADD SECTION ORDER V11: description, locations and media before entry costs (Add only) */}
+        {/* DVI HOTSPOT ADD COMPACT AND MONDAY ALL DAYS V12: Add-only compact card, gallery and Monday action */}
+        <div className={isDviHotspotAddHeader ? "relative bg-white rounded-lg border p-4 flex flex-col gap-3" : "bg-white rounded-lg border p-6 space-y-4"} data-section="basic-info">
+          <div className={isDviHotspotAddHeader ? "absolute right-4 top-2 z-10" : "flex items-center justify-between gap-3"}>
+            {!isDviHotspotAddHeader && (
+              <h2 className="text-lg font-semibold text-primary">Basic Info</h2>
+            )}
 
             <Button
               type="button"
@@ -206,8 +321,9 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           {hideAdminAccountsHotspotFields ? (
             <>
               {/* Row 1: Name + Adult + Child + Infant */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div>
+              <div className={isDviHotspotAddHeader ? "order-10 grid grid-cols-1 md:grid-cols-3 gap-4" : "grid grid-cols-1 md:grid-cols-4 gap-4"}>
+                {!isDviHotspotAddHeader && (
+<div>
                   <Label htmlFor="name">Hotspot Name *</Label>
                   <Input
                     id="name"
@@ -217,6 +333,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     placeholder="Hotspot Name"
                   />
                 </div>
+                )}
                 <div>
                   <Label htmlFor="adultCost">Adult Entry Cost (₹)*</Label>
                   <Input
@@ -252,7 +369,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                 </div>
               </div>
               {/* Row 2: Foreign Adult + Foreign Child + Foreign Infant + Rating */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className={isDviHotspotAddHeader ? "order-10 grid grid-cols-1 md:grid-cols-4 gap-4" : "grid grid-cols-1 md:grid-cols-4 gap-4"}>
                 <div>
                   <Label htmlFor="foreignAdultCost">Foreign Adult Entry Cost (₹)*</Label>
                   <Input
@@ -438,6 +555,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
             </>
           )}
           {/* Row 4 */}
+          {!isDviHotspotAddHeader && (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
               <Label htmlFor="priority">Hotspot Priority *</Label>
@@ -491,6 +609,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               />
             </div>
           </div>
+          )}
 
           {/* Row 5 — DVI HOTSPOT SA ACCOUNTS HIDE LANDMARK ADDRESS V3 */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -570,9 +689,9 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           </div>
 
           {/* Thumbnails preview */}
-          <div className="mt-2">
-            <p className="text-sm font-medium mb-2">Uploaded hotspot Gallery</p>
-            <div className="flex gap-3 flex-wrap">
+          <div className={isDviHotspotAddHeader ? ((form.galleryImages || []).length ? "flex flex-wrap items-center gap-2" : "hidden") : "mt-2"}>
+            <p className={isDviHotspotAddHeader ? "shrink-0 text-xs font-medium" : "text-sm font-medium mb-2"}>Uploaded hotspot Gallery</p>
+            <div className={isDviHotspotAddHeader ? "flex flex-wrap items-center gap-2" : "flex gap-3 flex-wrap"}>
               {(form.galleryImages || []).map((img, i) => (
                 <button
                   key={i}
@@ -584,7 +703,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                   <img
                     src={img}
                     alt={`Hotspot Gallery ${i + 1}`}
-                    className="h-24 w-36 object-cover"
+                    className={isDviHotspotAddHeader ? "h-12 w-16 object-cover" : "h-24 w-36 object-cover"}
                   />
                 </button>
               ))}
@@ -626,6 +745,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
         <div className="bg-white rounded-lg border p-6 space-y-4">
           <h2 className="text-lg font-semibold text-primary">Opening Hours</h2>
 
+          {!isDviHotspotAddHeader && (
           <Button
             type="button"
             disabled={loading || timingSaving || !form.id}
@@ -633,7 +753,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           >
             {timingSaving ? "Saving..." : "Save Monday for All Days"}
           </Button>
-          <p className="text-sm text-muted-foreground">
+          )}
+          <p className={isDviHotspotAddHeader ? "hidden" : "text-sm text-muted-foreground"}>
             Copy Monday to all days, or use each day's Save Changes button.
             Opening-hours saves keep you on this page.
             {!form.id && " Save the new hotspot first to enable these buttons."}
@@ -753,6 +874,20 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                                 disabled={disabled}
                               />
                               <span className="text-muted-foreground">TO</span>
+                              {isDviHotspotAddHeader && day === "monday" && idx === 0 && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="default"
+                                  className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-violet-700 bg-violet-600 px-3 text-xs font-bold text-white shadow-md hover:bg-violet-700 hover:text-white focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50"
+                                  title="Copy Monday timings to all days (saved with this hotspot)"
+                                  aria-label="All Days — copy Monday timings to all days"
+                                  disabled={loading || timingSaving}
+                                  onClick={applyMondayToAllDaysOnAdd}
+                                >
+                                  All Days
+                                </Button>
+                              )}
                               <TimePickerField
                                 value={slot.end || ""}
                                 onChange={(v) => updateSlot(idx, "end", v)}
@@ -772,6 +907,20 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                           )
                         )}
                       </div>
+                    )}
+                    {isDviHotspotAddHeader && day === "monday" && (current.is24Hours || current.closed24Hours) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="default"
+                        className="mt-2 h-9 shrink-0 whitespace-nowrap rounded-lg border border-violet-700 bg-violet-600 px-3 text-xs font-bold text-white shadow-md hover:bg-violet-700 hover:text-white focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50"
+                        title="Copy Monday timings to all days (saved with this hotspot)"
+                        aria-label="All Days — copy Monday timings to all days"
+                        disabled={loading || timingSaving}
+                        onClick={applyMondayToAllDaysOnAdd}
+                      >
+                        All Days
+                      </Button>
                     )}
                   </div>
 

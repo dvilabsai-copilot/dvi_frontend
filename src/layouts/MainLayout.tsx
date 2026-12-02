@@ -3,7 +3,9 @@ import { useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { ImpersonationBanner } from "@/components/auth/ImpersonationBanner";
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { isTravelExpertUIAccount, getAuthenticatedRoleId } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
+// DVI HOTSPOT ADD HEADER V10: MainLayout creates a portal slot only for Admin/Accounts on /hotspots/new
 import { MainLayout as TravelExpertMainLayout } from "./TravelExpertMainLayout";
 
 interface MainLayoutProps {
@@ -15,6 +17,8 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   // kept for future use, currently driven by Sidebar internally via callback
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const dviHotspotAddHeader = /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase()) &&
+    [USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS].includes(getAuthenticatedRoleId());
 
   const isDownloadPackagesPage =
     location.pathname.toLowerCase().includes("/download-packages");
@@ -45,9 +49,14 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
 
       <div className="flex min-w-0 flex-1 flex-col min-h-screen">
         <div className={shell}>
-          <Topbar
-            onMobileMenuToggle={() => setMobileMenuOpen(!mobileMenuOpen)}
-          />
+          {dviHotspotAddHeader ? (
+            <div className="flex min-w-0 items-center gap-3 border-b border-border py-3">
+              <button type="button" className="rounded-md border px-3 py-2 text-sm md:hidden" onClick={() => setMobileMenuOpen(true)}>Menu</button>
+              <div id="dvi-hotspot-add-header-slot" className="min-w-0 flex-1" />
+            </div>
+          ) : (
+            <Topbar onMobileMenuToggle={() => setMobileMenuOpen(!mobileMenuOpen)} />
+          )}
         </div>
 
         <main className="relative flex-1 min-h-0 w-full">
