@@ -1,3 +1,4 @@
+import { hasItineraryQuotePrefix } from "../../../utils/itineraryQuoteId";
 import { useRef, useState } from "react";
 import type {
   ItineraryDetailsResponse,
@@ -33,7 +34,7 @@ export function useItineraryRouteState(quoteId?: string) {
       return parsed.map((option, index: number) => ({
         quoteId: String(option?.quoteId || option?.routeQuoteId || option?.quotationNo || option?.quotation_no || option?.itinerary_quote_ID || option?.itinerary_quote_id || option?.quote_id || "").trim(),
         label: option?.label || option?.routeName || `Route ${index + 1}`,
-      })).filter((option) => option.quoteId && option.quoteId.startsWith("DVI"));
+      })).filter((option) => hasItineraryQuotePrefix(option.quoteId));
     } catch {
       return [];
     }

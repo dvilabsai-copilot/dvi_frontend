@@ -6,8 +6,12 @@ import { normalizeAvailableHotspots } from '../pages/itinerary-details/utils/hot
 import type { AvailableHotspot } from '../pages/itinerary-details/itinerary-details.types';
 import { getHotelOptionKey } from '../pages/hotel-list/hotelList.utils';
 import { mergeHotelSelections } from '../pages/itinerary-details/hooks/useHotelSelectionsChangeMutation';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { useRouteHotelPrefetch } from '../pages/itinerary-details/hooks/useRouteHotelPrefetch';
+import { useRouteOptionSwitchController } from '../pages/itinerary-details/hooks/useRouteOptionSwitchController';
+import { normalizeRouteOptionList } from '../pages/itinerary-details/utils/routeOptions.utils';
 import { useHotelListRows } from '../pages/hotel-list/useHotelListRows';
 
 const hotspot = (id: number, name = `Hotspot ${id}`): AvailableHotspot => ({
@@ -20,6 +24,18 @@ const hotspot = (id: number, name = `Hotspot ${id}`): AvailableHotspot => ({
 });
 
 describe('itinerary details pure utilities', () => {
+  it.each(['DVI20261185', 'VSR2026120060'])('keeps and orders route options for %s', (quoteId) => {
+    expect(normalizeRouteOptionList([
+      { quoteId: `${quoteId}-R2` },
+      { quote_id: `${quoteId}-R1` },
+      `${quoteId}-R1`,
+      { quoteId: '12427' },
+    ])).toEqual([
+      { quoteId: `${quoteId}-R1`, label: 'Route 1' },
+      { quoteId: `${quoteId}-R2`, label: 'Route 2' },
+    ]);
+  });
+
   it('resolves manual preview state before group and selected-hotspot fallbacks', () => {
     const selected = { source: 'selected' };
     const group = { source: 'group' };
@@ -301,16 +317,18 @@ describe('itinerary details pure utilities', () => {
     ]);
   });
 
-  it('does not prefetch the initial quote twice, but does read a switched route once', async () => {
+  it.each(['DVI', 'VSR'])('reads a switched %s route once and skips the initial quote', async (prefix) => {
+    const baseQuoteId = `${prefix}2026120060`;
+    const switchedQuoteId = `${baseQuoteId}-R1`;
     const loadAndCacheRouteHotelDetails = vi.fn().mockResolvedValue(null);
     const routeHotelPrefetchedRef = { current: new Set<string>() };
     const { rerender } = renderHook((props) => useRouteHotelPrefetch(props), {
       initialProps: {
-        itinerary: { quoteId: 'DVI-BASE' },
+        itinerary: { quoteId: baseQuoteId },
         shouldShowHotels: true,
         isConfirmedItinerary: false,
         activeRouteQuoteId: null,
-        quoteId: 'DVI-BASE',
+        quoteId: baseQuoteId,
         itineraryRouteOptions: [],
         routeHotelPrefetchedRef,
         loadAndCacheRouteHotelDetails,
@@ -319,17 +337,50 @@ describe('itinerary details pure utilities', () => {
 
     expect(loadAndCacheRouteHotelDetails).not.toHaveBeenCalled();
     rerender({
-      itinerary: { quoteId: 'DVI-BASE' },
+      itinerary: { quoteId: baseQuoteId },
       shouldShowHotels: true,
       isConfirmedItinerary: false,
-      activeRouteQuoteId: 'DVI-SWITCHED',
-      quoteId: 'DVI-BASE',
+      activeRouteQuoteId: switchedQuoteId,
+      quoteId: baseQuoteId,
       itineraryRouteOptions: [],
       routeHotelPrefetchedRef,
       loadAndCacheRouteHotelDetails,
     });
     await Promise.resolve();
     expect(loadAndCacheRouteHotelDetails).toHaveBeenCalledTimes(1);
-    expect(loadAndCacheRouteHotelDetails).toHaveBeenCalledWith('DVI-SWITCHED');
+    expect(loadAndCacheRouteHotelDetails).toHaveBeenCalledWith(switchedQuoteId);
+  });
+
+  it('opens a VSR route option and loads its own hotel data', async () => {
+    const quoteId = 'VSR2026120060';
+    const selected = `${quoteId}-R1`;
+    const getDetailsDeduped = vi.fn().mockResolvedValue({ itineraryPreference: 3 });
+    const loadAndCacheRouteHotelDetails = vi.fn().mockResolvedValue(null);
+    const { result } = renderHook(() => useRouteOptionSwitchController({
+      activeRouteQuoteId: null,
+      quoteId,
+      isMountedRef: { current: true },
+      latestRouteRequestRef: { current: 0 },
+      switchedRouteRef: { current: null },
+      currentFetchRef: { current: null },
+      setIsSwitchingRouteOption: vi.fn(),
+      setActiveRouteQuoteId: vi.fn(),
+      setError: vi.fn(),
+      setPageReady: vi.fn(),
+      setLoading: vi.fn(),
+      setLoadingHotels: vi.fn(),
+      setItinerary: vi.fn(),
+      setHotelDetails: vi.fn(),
+      setActiveHotelListTotal: vi.fn(),
+      pushPageLoaderStage: vi.fn(),
+      getDetailsDeduped,
+      loadAndCacheRouteHotelDetails,
+    }), {
+      wrapper: ({ children }: { children: ReactNode }) => createElement(MemoryRouter, null, children),
+    });
+
+    await act(() => result.current(selected));
+    expect(getDetailsDeduped).toHaveBeenCalledWith(selected);
+    expect(loadAndCacheRouteHotelDetails).toHaveBeenCalledWith(selected);
   });
 });

@@ -1,3 +1,4 @@
+import { hasItineraryQuotePrefix } from '../../../utils/itineraryQuoteId';
 type UnknownRecord = Record<string, unknown>;
 
 const asRecord = (value: unknown): UnknownRecord =>
@@ -21,7 +22,7 @@ export const normalizeRouteOptionList = (rawOptions: unknown[]): NormalizedRoute
       quoteId: String(rawQuoteId || '').trim(),
       label: String(option.label || option.routeName || `Route ${index + 1}`),
     };
-  }).filter((option) => option.quoteId && option.quoteId.startsWith('DVI'));
+  }).filter((option) => hasItineraryQuotePrefix(option.quoteId));
   return Array.from(new Map(options.map((option) => [option.quoteId, option])).values())
     .sort((a, b) => getQuoteNumberFromValue(a.quoteId) - getQuoteNumberFromValue(b.quoteId))
     .map((option, index) => ({ ...option, label: `Route ${index + 1}` }));

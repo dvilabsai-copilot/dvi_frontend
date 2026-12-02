@@ -1,3 +1,4 @@
+import { hasItineraryQuotePrefix } from "../../../utils/itineraryQuoteId";
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -53,7 +54,7 @@ export const useRouteOptionSwitchController = ({
     const normalizedRouteQuoteId = String(routeQuoteId || "").trim();
     const selectedRouteQuoteId = activeRouteQuoteId || quoteId || itineraryQuoteId;
     if (!normalizedRouteQuoteId || normalizedRouteQuoteId === selectedRouteQuoteId) return;
-    if (!normalizedRouteQuoteId.startsWith("DVI")) {
+    if (!hasItineraryQuotePrefix(normalizedRouteQuoteId)) {
       toast.error("Invalid route option. Route quote ID is missing.");
       return;
     }
