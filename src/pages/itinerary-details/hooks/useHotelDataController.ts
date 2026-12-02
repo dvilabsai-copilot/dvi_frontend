@@ -174,6 +174,7 @@ export const useHotelDataController = ({
 }: HotelDataControllerOptions) => {
   const readSequence = useRef(0);
   const scopeSequence = useRef(0);
+  const currentQuoteId = useRef(quoteId);
   const loadingOwner = useRef<symbol | null>(null);
   const rebuildOwner = useRef<symbol | null>(null);
 
@@ -185,6 +186,10 @@ export const useHotelDataController = ({
   useLayoutEffect(() => () => {
     loadingOwner.current = null;
     rebuildOwner.current = null;
+  }, [quoteId]);
+  useLayoutEffect(() => {
+    currentQuoteId.current = quoteId;
+    return () => { currentQuoteId.current = null; };
   }, [quoteId]);
 
   const captureHotelScope = useCallback(() => {
@@ -222,7 +227,7 @@ export const useHotelDataController = ({
   }, [setIsRebuildingHotels]);
 
   const refreshHotelData = useCallback(async () => {
-    if (!quoteId) return null;
+    if (!quoteId || quoteId !== currentQuoteId.current) return null;
     const isCurrent = beginHotelRead();
     const finishLoading = startHotelLoading();
 

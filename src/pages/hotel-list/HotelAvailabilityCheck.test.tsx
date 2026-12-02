@@ -221,6 +221,34 @@ describe("itinerary hotel availability feedback", () => {
     expect(ItineraryService.getDetails).toHaveBeenCalledExactlyOnceWith(quoteId);
   });
 
+  it("uses the saved hotel and trip prices after a room or split stay is committed", async () => {
+    const freshDetails = {
+      ...savedDetails,
+      hotelTabs: [{ groupType: 1, label: "Recommended #1", totalAmount: 8025 }],
+    };
+    const unavailable = new Error("Could not read the saved itinerary");
+    vi.mocked(ItineraryService.getDetails)
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce({
+        ...editedItinerary, overallCost: 8025,
+        costBreakdown: { ...baseCostBreakdown, totalHotelAmount: 8025, totalAmount: 8025, netPayable: 8025 },
+      });
+    const availability = vi.spyOn(ItineraryService, "checkHotelAvailability");
+    const { result } = renderHook(() => useHotelPricingFixture(freshDetails));
+    act(() => {
+      result.current.routeState.setItinerary(editedItinerary);
+      result.current.hotelSelectionState.setActiveHotelListTotal(27032.51);
+    });
+
+    await act(async () => { expect(await result.current.workflow.refreshCommittedHotelSelection()).toBeNull(); });
+    expect(result.current.financialTotals).toMatchObject({ hotelAmount: 27032.51, netPayable: 27033 });
+
+    await act(async () => { expect(await result.current.workflow.refreshCommittedHotelSelection()).toBe(freshDetails); });
+    expect(result.current.financialTotals).toMatchObject({ hotelAmount: 8025, totalAmount: 8025, netPayable: 8025 });
+    expect(result.current.hotelDetails.hotelTabs).toBe(freshDetails.hotelTabs);
+    expect(availability).not.toHaveBeenCalled();
+  });
+
   it("shows the accepted rate as soon as a changed price is applied", async () => {
     const accept = vi.spyOn(ItineraryService, "acknowledgeHotelAvailabilityChanges")
       .mockResolvedValueOnce({ appliedCount: 0, selectionIds: [] })

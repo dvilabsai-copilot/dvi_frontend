@@ -119,7 +119,15 @@ export function useItineraryHotelDataWorkflow({
     captureHotelRead,
     captureHotelScope,
     invalidateHotelReads,
+    refreshHotelData,
   } = hotelData;
+  const refreshCommittedHotelSelection = useCallback(async () => {
+    const isCurrent = captureHotelScope();
+    const refreshed = await refreshHotelData();
+    if (!refreshed || !isCurrent()) return null;
+    setActiveHotelListTotal(0);
+    return refreshed;
+  }, [captureHotelScope, refreshHotelData, setActiveHotelListTotal]);
   const handleRemoveHotelSelection = useCallback(async (payload: {
     hotelDetailsId: number;
   }) => {
@@ -517,6 +525,7 @@ useEffect(() => {
 
   return {
     ...hotelData,
+    refreshCommittedHotelSelection,
     handleRemoveHotelSelection,
     handleHotelGroupTypeChange,
     handleRebuildHotels,
