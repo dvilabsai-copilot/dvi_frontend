@@ -457,6 +457,7 @@ export const HotelList: React.FC<HotelListProps> = ({
   quoteId, // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Receive quoteId from parent
   planId, // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Receive planId from parent
   onRefreshSelectedHotel,
+  onRefreshCommittedHotelSelection,
   allowSelectedRateRefresh = false,
   onRemoveHotelSelection,
   onRefreshHotelAvailability,
@@ -2409,6 +2410,21 @@ mountedGroupTypes.forEach((groupType) => {
     resolve?.(approved);
   };
 
+  const refreshCommittedHotelSelection = async (groupType: number) => {
+    if (!onRefreshCommittedHotelSelection) return;
+    const refreshed = await onRefreshCommittedHotelSelection();
+    if (!refreshed) {
+      toast.warning("The hotel change was saved, but the itinerary totals could not be refreshed.");
+      return;
+    }
+    setObservedGroupTotals((previous) => {
+      if (!(groupType in previous)) return previous;
+      const next = { ...previous };
+      delete next[groupType];
+      return next;
+    });
+  };
+
   async function chooseTboRecommendation({
     routeId, hotelCode, hotelName, roomType, mealPlan, checkInDate, stayRouteIds, targetGroupType, expectedBatchFare,
   }: {
@@ -2518,30 +2534,15 @@ mountedGroupTypes.forEach((groupType) => {
         status?: string;
         selections?: Array<Record<string, unknown>>;
         affectedRouteIds?: number[];
-        financialSummary?: { overallCost?: number | string | null; costBreakdown?: any };
       };
       if (resolved.status !== "AVAILABLE" || !Array.isArray(resolved.selections) ||
           resolved.selections.length === 0 ||
           resolved.selections.length !== resolved.affectedRouteIds?.length) {
         throw new Error("The server did not save every night of the same-hotel selection.");
       }
-      if (onHotelSelectionsChange) {
-        const updated = Object.fromEntries(resolved.selections.map((selection) => [
-          Number(selection.routeId), {
-            ...selection, provider: "tbo", hotelCode,
-            bookingCode: "", hotelName,
-            netAmount: Number(selection.baseTotalPrice || 0),
-            roomType: String(selection.roomType || roomType),
-            checkInDate, checkOutDate: String((selection.tboMultiBatchStay as any)?.checkOutDate || ""),
-            groupType: chosenGroupType,
-          },
-        ])) as Record<number, HotelSelectionUpdate>;
-        onHotelSelectionsChange(updated, resolved.financialSummary);
-      }
+      await refreshCommittedHotelSelection(chosenGroupType);
+      setDraftRecommendationGroup(null);
       toast.success(hotelName + " selected for all rooms and nights.");
-      // Read the saved selection and financial summary afresh; no stale
-      // preview or unsaved client-only room totals survive the reload.
-      window.location.reload();
       return true;
     } finally {
       batchSelectionInFlight.current = false;
@@ -2709,8 +2710,7 @@ mountedGroupTypes.forEach((groupType) => {
           handleCancelHotelAction,
           setRoomSelectionModal,
           roomSelectionModal,
-           toast,
-           onRefreshSelectedHotel,
+           refreshCommittedHotelSelection,
            pendingHotelRemoval,
            setPendingHotelRemoval,
            isRemovingHotel,
