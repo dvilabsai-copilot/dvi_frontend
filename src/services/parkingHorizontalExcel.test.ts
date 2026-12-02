@@ -81,3 +81,41 @@ describe('horizontal vehicle parking workbook', () => {
     expect(old.length).toBeGreaterThan(1000);
   });
 });
+
+describe('PR 1185 duplicate hotspot identity safeguards', () => {
+  it('keeps duplicate label/location hotspots in separate complete matrix blocks', () => {
+    const xml = sheet([
+      [1, 'Park', 'Chennai', 'Sedan', 10],
+      [2, 'Park', 'Chennai', 'MUV 6+1', 20],
+      [3, 'Park', 'Chennai', 'Sedan', 30],
+      [4, 'Park', 'Chennai', 'MUV 6+1', 40],
+    ]);
+    expect(xml).toContain('<dimension ref="A1:D3"/>');
+    expect(xml).toContain('<c r="C2" s="3"><v>10</v></c>');
+    expect(xml).toContain('<c r="D2" s="3"><v>20</v></c>');
+    expect(xml).toContain('<c r="C3" s="3"><v>30</v></c>');
+    expect(xml).toContain('<c r="D3" s="3"><v>40</v></c>');
+  });
+  it('never merges noncontiguous same-name records from partial input', () => {
+    const xml = sheet([
+      [1, 'Park', 'Chennai', 'Sedan', 11],
+      [2, 'Market', 'Chennai', 'Sedan', 22],
+      [3, 'Park', 'Chennai', 'MUV 6+1', 33],
+    ]);
+    expect(xml).toContain('<dimension ref="A1:D4"/>');
+    expect(xml).toContain('<c r="C2" s="3"><v>11</v></c>');
+    expect(xml).toContain('<c r="C3" s="3"><v>22</v></c>');
+    expect(xml).toContain('<c r="D4" s="3"><v>33</v></c>');
+  });
+  it('retains repeated pair charges and numeric zero in incomplete data', () => {
+    const xml = sheet([
+      [1, 'Park', 'Chennai', 'Sedan', 0],
+      [2, 'Park', 'Chennai', 'MUV 6+1', 75.5],
+      [3, 'Park', 'Chennai', 'Sedan', 99],
+    ]);
+    expect(xml).toContain('<dimension ref="A1:D4"/>');
+    expect(xml).toContain('<c r="C2" s="3"><v>0</v></c>');
+    expect(xml).toContain('<c r="D3" s="3"><v>75.5</v></c>');
+    expect(xml).toContain('<c r="C4" s="3"><v>99</v></c>');
+  });
+});

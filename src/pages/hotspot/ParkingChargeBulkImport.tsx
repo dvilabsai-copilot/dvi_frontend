@@ -314,9 +314,6 @@ useEffect(() => {
               >
                 Download Parking Charges Excel (.xlsx)
               </button>
-              <p className="text-[11px] text-gray-500">
-                <span className="text-xs">ℹ️</span> Only CSV files can be uploaded. CSV cannot store Excel column widths; use Excel (.xlsx) for readable, wrapped hotspot locations.
-              </p>
             </div>
           </form>
 

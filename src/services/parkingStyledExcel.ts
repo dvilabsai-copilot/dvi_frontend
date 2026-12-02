@@ -178,89 +178,81 @@ function parkingHorizontalSheetXml(records: ParkingExcelRecord[]): string {
   const header = records[0];
   if (!header || header.length !== 5 ||
       header.map(value => String(value).trim().toLowerCase()).join('|') !==
-        's.no|hotspot name|hotspot location|vehicle type|parking charge') {
+      's.no|hotspot name|hotspot location|vehicle type|parking charge') {
     throw new Error('Unexpected parking sample headings for horizontal Excel export.');
   }
-  const vehicles: string[] = [];
-  const vehicleIndices = new Map<string, number>();
-  type Group = { name: string; values: Map<number, number> };
-  const groupsByHotspot = new Map<string, Group[]>();
-  const outputGroups: Group[] = [];
-  const safe = (value: string) => value.trim().toLocaleLowerCase();
-  for (let index = 1; index < records.length; index++) {
-    const row = records[index];
-    if (!row || row.length !== 5 || typeof row[1] !== 'string' ||
-        typeof row[2] !== 'string' || typeof row[3] !== 'string' ||
-        typeof row[4] !== 'number' || !Number.isFinite(row[4]) || row[4] < 0) {
-      throw new Error('Invalid parking sample record at row ' + (index + 1));
+  const safe = (v: string) => v.trim().toLocaleLowerCase();
+  type Row = { name: string; location: string; vehicle: string; price: number };
+  const all: Row[] = [], vehicles: string[] = [], vehicleIds = new Map<string, number>();
+  for (let i = 1; i < records.length; i++) {
+    const r = records[i];
+    if (!r || r.length !== 5 || typeof r[1] !== 'string' || typeof r[2] !== 'string' ||
+        typeof r[3] !== 'string' || typeof r[4] !== 'number' || !Number.isFinite(r[4]) || r[4] < 0) {
+      throw new Error('Invalid parking sample record at row ' + (i + 1));
     }
-    const name = row[1].trim();
-    const location = row[2].trim();
-    const vehicle = row[3].trim();
-    if (!name || !vehicle || !location) {
-      throw new Error('Missing hotspot, location or vehicle at row ' + (index + 1));
-    }
-    // Case-insensitive vehicle type matching prevents duplicate columns.
-    const vehicleKey = safe(vehicle);
-    let vehicleIndex = vehicleIndices.get(vehicleKey);
-    if (vehicleIndex === undefined) {
-      vehicleIndex = vehicles.length;
-      vehicles.push(vehicle);
-      vehicleIndices.set(vehicleKey, vehicleIndex);
-    }
-    // Keep location in the grouping key so two different locations with the
-    // same hotspot name do not overwrite one another. Do NOT display location.
-    const key = JSON.stringify([safe(name), safe(location)]);
-    let occurrences = groupsByHotspot.get(key);
-    if (!occurrences) {
-      occurrences = [];
-      groupsByHotspot.set(key, occurrences);
-    }
-    let group = occurrences[occurrences.length - 1];
-    if (!group || group.values.has(vehicleIndex)) {
-      group = { name, values: new Map<number, number>() };
-      occurrences.push(group);
-      outputGroups.push(group);
-    }
-    group.values.set(vehicleIndex, row[4]);
+    const name = r[1].trim(), location = r[2].trim(), vehicle = r[3].trim();
+    if (!name || !location || !vehicle) throw new Error('Missing hotspot, location or vehicle at row ' + (i + 1));
+    const key = safe(vehicle);
+    if (!vehicleIds.has(key)) { vehicleIds.set(key, vehicles.length); vehicles.push(vehicle); }
+    all.push({ name, location, vehicle, price: r[4] });
   }
-  if (!vehicles.length || !outputGroups.length) throw new Error('No parking charges available to export.');
+  if (!all.length) throw new Error('No parking charges available to export.');
   if (vehicles.length + 2 > 16384) throw new Error('Too many vehicle types for Excel columns.');
-  if (outputGroups.length + 1 > EXCEL_MAX_ROW) throw new Error('Too many hotspot rows for Excel.');
-
-  function col(n: number): string {
-    let label = '';
-    while (n > 0) { n--; label = String.fromCharCode(65 + n % 26) + label; n = Math.floor(n / 26); }
-    return label;
-  }
-  const finalCol = col(vehicles.length + 2);
-  const finalRow = outputGroups.length + 1;
-  const parts: string[] = [];
-  parts.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
-  parts.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
-  parts.push(`<dimension ref="A1:${finalCol}${finalRow}"/>`);
-  parts.push('<sheetViews><sheetView workbookViewId="0"><pane xSplit="2" ySplit="1" topLeftCell="C2" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="C2" sqref="C2"/></sheetView></sheetViews>');
-  parts.push('<sheetFormatPr defaultRowHeight="23"/>');
-  parts.push('<cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="42" customWidth="1"/>');
-  vehicles.forEach((vehicle, index) => {
-    const width = Math.max(20, Math.min(43, vehicle.length + 6));
-    parts.push(`<col min="${index + 3}" max="${index + 3}" width="${width}" customWidth="1"/>`);
+  // The backend exports one COMPLETE ordered vehicle block per hotspot.
+  // Only collapse a block when the complete-matrix ordering is validated.
+  // Original block boundaries preserve distinct hotspots with identical labels.
+  const width = vehicles.length;
+  const complete = all.length % width === 0 && all.every((r, i) => {
+    const first = all[i - (i % width)];
+    return safe(r.vehicle) === safe(vehicles[i % width]) &&
+      safe(r.name) === safe(first.name) && safe(r.location) === safe(first.location);
   });
-  parts.push('</cols><sheetData>');
-  parts.push('<row r="1" ht="34" customHeight="1">' +
-    ['S.No', 'Hotspot Name', ...vehicles].map((name, index) =>
-      textCell(col(index + 1) + '1', name, 1)).join('') + '</row>');
-  outputGroups.forEach((group, index) => {
-    const row = index + 2;
-    const cells = [numberCell('A' + row, index + 1), textCell('B' + row, group.name, 2)];
-    // Missing charges are blank, not zero: no data is fabricated.
-    for (const [vehicleIndex, price] of group.values.entries()) {
-      cells.push(numberCell(col(vehicleIndex + 3) + row, price));
+  type Group = { name: string; charges: Map<number, number> };
+  const groups: Group[] = [];
+  if (complete) {
+    for (let start = 0; start < all.length; start += width) {
+      const charges = new Map<number, number>();
+      for (let i = start; i < start + width; i++) {
+        charges.set(vehicleIds.get(safe(all[i].vehicle))!, all[i].price);
+      }
+      groups.push({ name: all[start].name, charges });
     }
-    parts.push(`<row r="${row}" ht="24" customHeight="1">${cells.join('')}</row>`);
+  } else {
+    // Without stable hotspot IDs, partial/interleaved input is ambiguous.
+    // Keep each original source record separate rather than guessing/merging.
+    for (const r of all) {
+      groups.push({ name: r.name, charges: new Map([[vehicleIds.get(safe(r.vehicle))!, r.price]]) });
+    }
+  }
+  if (groups.length + 1 > EXCEL_MAX_ROW) throw new Error('Too many hotspot rows for Excel.');
+  function col(n: number): string {
+    let s = '';
+    while (n > 0) { n--; s = String.fromCharCode(65 + n % 26) + s; n = Math.floor(n / 26); }
+    return s;
+  }
+  const last = col(vehicles.length + 2), rows = groups.length + 1;
+  const out: string[] = [];
+  out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+  out.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
+  out.push('<dimension ref="A1:' + last + rows + '"/>');
+  out.push('<sheetViews><sheetView workbookViewId="0"><pane xSplit="2" ySplit="1" topLeftCell="C2" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="C2" sqref="C2"/></sheetView></sheetViews>');
+  out.push('<sheetFormatPr defaultRowHeight="23"/>');
+  out.push('<cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="42" customWidth="1"/>');
+  vehicles.forEach((v, i) => {
+    const w = Math.max(20, Math.min(43, v.length + 6));
+    out.push('<col min="' + (i + 3) + '" max="' + (i + 3) + '" width="' + w + '" customWidth="1"/>');
   });
-  parts.push(`</sheetData><autoFilter ref="A1:${finalCol}${finalRow}"/></worksheet>`);
-  return parts.join('');
+  out.push('</cols><sheetData>');
+  out.push('<row r="1" ht="34" customHeight="1">' +
+    ['S.No', 'Hotspot Name', ...vehicles].map((v, i) => textCell(col(i + 1) + '1', v, 1)).join('') + '</row>');
+  groups.forEach((g, i) => {
+    const row = i + 2;
+    const cells = [numberCell('A' + row, i + 1), textCell('B' + row, g.name, 2)];
+    for (const [j, cost] of g.charges) cells.push(numberCell(col(j + 3) + row, cost));
+    out.push('<row r="' + row + '" ht="24" customHeight="1">' + cells.join('') + '</row>');
+  });
+  out.push('</sheetData><autoFilter ref="A1:' + last + rows + '"/></worksheet>');
+  return out.join('');
 }
 
 export function makeParkingStyledXlsx(records: ParkingExcelRecord[], layout: 'vertical' | 'horizontal' = 'vertical'): Uint8Array {
