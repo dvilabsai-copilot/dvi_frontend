@@ -77,10 +77,12 @@ type RouteDetailsBlockProps = {
   headerExtra?: React.ReactNode;
   // DVI_TE_TOURS_OPTIMIZE_SAFE_V2
   enableToursOptimization?: boolean;
-  routeOptimizationBusy?: boolean;
-  routeOptimizationMessage?: string;
-  onOptimizeRoute?: () => void;
-  onClearRoute?: () => void;
+ routeOptimizationBusy?: boolean;
+routeOptimizationMessage?: string;
+onOptimizeRoute?: () => void;
+onUndoRoute?: () => void;
+canUndoRoute?: boolean;
+onClearRoute?: () => void;
 };
 
 const LOCATION_NOT_AVAILABLE_MESSAGE =
@@ -130,10 +132,12 @@ export const RouteDetailsBlock = ({
   departureLocation,
   headerExtra,
   enableToursOptimization = false,
-  routeOptimizationBusy = false,
-  routeOptimizationMessage = "",
-  onOptimizeRoute,
-  onClearRoute,
+routeOptimizationBusy = false,
+routeOptimizationMessage = "",
+onOptimizeRoute,
+onUndoRoute,
+canUndoRoute = false,
+onClearRoute,
   hideIntercityKm = false,
   travelExpertCabs = false,
 }: RouteDetailsBlockProps) => {
@@ -1032,10 +1036,15 @@ if (onRefreshRouteDistance) {
         </Button>
           {enableToursOptimization && (
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onOptimizeRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">
-                {routeOptimizationBusy ? "Optimizing..." : "Optimize Route"}
-              </Button>
-              <Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onClearRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Clear Route</Button>
+         <Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onOptimizeRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">
+  {routeOptimizationBusy ? "Optimizing..." : "Optimize Route"}
+</Button>
+
+{onUndoRoute && (
+  <Button type="button" variant="outline" disabled={routeOptimizationBusy || !canUndoRoute} onClick={onUndoRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Undo Route</Button>
+)}
+
+<Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onClearRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Clear Route</Button>
             </div>
           )}
         </div>
