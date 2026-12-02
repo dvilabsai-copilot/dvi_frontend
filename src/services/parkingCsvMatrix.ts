@@ -153,3 +153,68 @@ export function verticalParkingCsv(text: string): string {
   }
   return writeCsv(output);
 }
+
+/**
+ * Preserve the existing horizontal CSV sample where names are unambiguous.
+ * If multiple backend hotspot records have the same displayed name/location,
+ * do NOT discard charges or merge them. The original five-column backend CSV
+ * is a supported download/upload format, and preserves every supplied row.
+ * NOTE: legacy backend import itself matches by name and location; resolving
+ * ambiguous rows safely on import requires a separate ID-aware backend fix.
+ */
+export function parkingSampleDownload(text: string): { csv: string; filename: string } {
+  try {
+    return { csv: horizontalParkingCsv(text), filename: 'parking_charges_horizontal.csv' };
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.startsWith('Duplicate parking pair: ')) {
+      throw error;
+    }
+    const [headers, ...rows] = readCsv(text);
+    if (!headers || headers.map(clean).join(',') !==
+        'sno,hotspotname,hotspotlocation,vehicletype,parkingcharge') {
+      throw new Error('Unexpected parking sample headers. No file was downloaded.');
+    }
+    for (const row of rows) {
+      if (row.length !== 5 ||
+          [row[1], row[2], row[3]].some(value => !value.trim() || /[\r\n]/.test(value))) {
+        throw new Error('Parking sample contains an invalid row. No file was downloaded.');
+      }
+      charge(row[4]);
+    }
+    return { csv: text, filename: 'parking_charges_vertical.csv' };
+  }
+}
+
+/** Rows for actual XLSX download, with every original backend record preserved. */
+export function parkingSampleExcelRows(text: string): Array<Array<string | number>> {
+  const [headers, ...records] = readCsv(text);
+  if (!headers) throw new Error('Empty parking sample.');
+  const normalized = headers.map(clean);
+  const offset = normalized[0] === 'sno' ? 1 : 0;
+  if (normalized.length !== offset + 4 ||
+      normalized[offset] !== 'hotspotname' ||
+      normalized[offset + 1] !== 'hotspotlocation' ||
+      !['vehicletype', 'vehicletypetitle'].includes(normalized[offset + 2]) ||
+      normalized[offset + 3] !== 'parkingcharge') {
+    throw new Error('Unexpected parking sample headers. Excel was not downloaded.');
+  }
+  if (!records.length) throw new Error('No parking sample records are available.');
+  if (records.length >= 1048576) throw new Error('Excel row limit exceeded.');
+  const output: Array<Array<string | number>> = [
+    ['S.No', 'Hotspot Name', 'Hotspot Location', 'Vehicle Type', 'Parking Charge']
+  ];
+  records.forEach((record, index) => {
+    if (record.length !== headers.length) {
+      throw new Error('Invalid parking sample row ' + (index + 2));
+    }
+    const name = record[offset].trim();
+    const location = record[offset + 1].trim();
+    const vehicle = record[offset + 2].trim();
+    if ([name, location, vehicle].some(value => !value || /[\r\n]/.test(value))) {
+      throw new Error('Missing parking record field on row ' + (index + 2));
+    }
+    output.push([index + 1, name, location, vehicle, Number(charge(record[offset + 3]))]);
+  });
+  return output;
+}
+

@@ -137,11 +137,11 @@ const Page: React.FC = () => {
     }
   };
 
-  const onDownloadSample = async () => {
+  const onDownloadExcel = async () => {
     try {
-      await hotspotService.downloadParkingSampleCsv();
+      await hotspotService.downloadParkingSampleExcel();
     } catch (error: any) {
-      alert(error?.message || "Sample CSV download failed");
+      alert(error?.message || 'Sample Excel download failed');
     }
   };
 
@@ -309,13 +309,13 @@ useEffect(() => {
             <div className="mb-8 flex flex-col items-center gap-2">
               <button
                 type="button"
-                onClick={onDownloadSample}
-                className="text-sm text-primary underline-offset-2 hover:underline"
+                onClick={onDownloadExcel}
+                className="inline-flex w-full max-w-sm items-center justify-center rounded-xl bg-primary px-7 py-3.5 text-sm font-bold text-white shadow-md transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60"
               >
-                Download Sample CSV
+                Download Parking Charges Excel (.xlsx)
               </button>
               <p className="text-[11px] text-gray-500">
-                <span className="text-xs">ℹ️</span> Only CSV files are supported.
+                <span className="text-xs">ℹ️</span> Only CSV files can be uploaded. CSV cannot store Excel column widths; use Excel (.xlsx) for readable, wrapped hotspot locations.
               </p>
             </div>
           </form>
