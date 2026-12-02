@@ -10,7 +10,7 @@ type OpeningSlot = { start: string; end: string };
 type OpeningDay = { is24Hours?: boolean; closed24Hours?: boolean; timeSlots: OpeningSlot[] };
 export const HotspotFormView = ({ context }: { context: Record<string, any> }) => {
   const { navigate, isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput, locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput, setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef, onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered, addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm, DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay, handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm, setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit } = context;
-  const { timingSaving, saveOpeningHoursOnly } = context;
+  const { timingSaving, saveOpeningHoursOnly, hideAdminAccountsHotspotFields } = context; // DVI HOTSPOT SA ACCOUNTS HIDE V2
   const location = useLocation();
 
   const handleBack = () => {
@@ -22,7 +22,167 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
       },
     });
   };
-return (
+// DVI HOTSPOT SA ACCOUNTS LOCATION ROW V4
+  // DVI HOTSPOT SA ACCOUNTS ROW ALIGN V5
+  // DVI HOTSPOT SA ACCOUNTS CHIPS SCROLL V7
+  // DVI HOTSPOT SA ACCOUNTS COMPACT SELECTORS V8
+  const hotspotFromLocationFieldsV4 = (
+<div className="space-y-2">
+            <Label htmlFor="hotspotLocation">{hideAdminAccountsHotspotFields ? "Hotspot From Location *" : "Hotspot Location *"}</Label>
+            <div className={hideAdminAccountsHotspotFields ? ((form.locations || []).length ? "grid h-[116px] min-h-[116px] min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_40px] gap-x-2 gap-y-1 rounded-md border p-2" : "grid h-[116px] min-h-[116px] min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[40px] content-center gap-x-2 rounded-md border p-2") : "rounded-md border p-2 space-y-2"}>
+              <div className={hideAdminAccountsHotspotFields ? ((form.locations || []).length ? "col-span-2 flex min-h-0 min-w-0 flex-wrap content-start items-start gap-1 overflow-y-auto overscroll-contain pr-1" : "hidden") : "flex flex-wrap gap-2"}>
+                {(form.locations || []).map((loc) => (
+                  <span
+                    key={loc}
+                    className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-xs"
+                  >
+                    {loc}
+                    <button
+                      type="button"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => removeLocation(loc)}
+                      aria-label={`Remove ${loc}`}
+                    >
+                      x
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              <div className={hideAdminAccountsHotspotFields ? "relative min-w-0" : "relative"}>
+                <Input
+                  id="hotspotLocation"
+                  value={locationInput}
+                  onFocus={() => setLocationOpen(true)}
+                  onChange={(e) => {
+                    setLocationInput(e.target.value);
+                    setLocationOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      addLocation(locationInput.replace(/,+$/g, ""));
+                    }
+                    if (e.key === "Backspace" && !locationInput && (form.locations || []).length) {
+                      const last = (form.locations || [])[form.locations!.length - 1];
+                      if (last) removeLocation(last);
+                    }
+                  }}
+                  placeholder={hideAdminAccountsHotspotFields ? "Search locations" : "Type to search locations and press Enter to add"}
+                />
+                {locationOpen && locationOptionsFiltered.length > 0 && (
+                  <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-md">
+                    {locationOptionsFiltered.map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        onClick={() => addLocation(loc)}
+                        className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
+                      >
+                        {loc}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className={hideAdminAccountsHotspotFields ? "flex items-center justify-end" : "flex justify-end"}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => addLocation(locationInput)}
+                >
+                  Add Location
+                </Button>
+              </div>
+            </div>
+            {(form.locations?.length ?? 0) === 0 && (
+              <p className="text-xs text-destructive mt-1">Location is required.</p>
+            )}
+          </div>
+  );
+  const hotspotToLocationFieldsV4 = (
+<div className={hideAdminAccountsHotspotFields ? "space-y-2" : undefined}>
+  <Label>Hotspot To Location</Label>
+
+  <div className={hideAdminAccountsHotspotFields ? ((form.toLocations || []).length ? "grid h-[116px] min-h-[116px] min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_40px] gap-x-2 gap-y-1 rounded-md border p-2" : "grid h-[116px] min-h-[116px] min-w-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[40px] content-center gap-x-2 rounded-md border p-2") : "rounded-md border p-3 space-y-3"}>
+    <div className={hideAdminAccountsHotspotFields ? ((form.toLocations || []).length ? "col-span-2 flex min-h-0 min-w-0 flex-wrap content-start items-start gap-1 overflow-y-auto overscroll-contain pr-1" : "hidden") : "flex flex-wrap gap-2"}>
+      {(form.toLocations || []).map((loc) => (
+        <span
+          key={loc}
+          className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-xs"
+        >
+          {loc}
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => removeToLocation(loc)}
+            aria-label={`Remove ${loc}`}
+          >
+            x
+          </button>
+        </span>
+      ))}
+    </div>
+
+    <div className={hideAdminAccountsHotspotFields ? "relative min-w-0" : "relative"}>
+      <Input
+        id="hotspotToLocation"
+        value={toLocationInput}
+        onFocus={() => setToLocationOpen(true)}
+        onChange={(e) => {
+          setToLocationInput(e.target.value);
+          setToLocationOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === ",") {
+            e.preventDefault();
+            addToLocation(toLocationInput.replace(/,+$/g, ""));
+          }
+          if (
+            e.key === "Backspace" &&
+            !toLocationInput &&
+            (form.toLocations || []).length
+          ) {
+            const last = (form.toLocations || [])[form.toLocations!.length - 1];
+            if (last) removeToLocation(last);
+          }
+        }}
+        placeholder={hideAdminAccountsHotspotFields ? "Search locations" : "Type to search locations and press Enter to add"}
+      />
+
+      {toLocationOpen && toLocationOptionsFiltered.length > 0 && (
+        <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-md">
+          {toLocationOptionsFiltered.map((loc) => (
+            <button
+              key={loc}
+              type="button"
+              onClick={() => addToLocation(loc)}
+              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
+            >
+              {loc}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+
+    <div className={hideAdminAccountsHotspotFields ? "flex items-center justify-end" : "flex justify-end"}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => addToLocation(toLocationInput)}
+      >
+        Add Location
+      </Button>
+    </div>
+  </div>
+</div>
+  );
+
+  return (
     <div className="px-6 py-3">
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* ----------------------------- Basic Info ---------------------------- */}
@@ -42,132 +202,241 @@ return (
             </Button>
           </div>
 
-          {/* Row 1 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <Label htmlFor="name">Hotspot Name *</Label>
-              <Input
-                id="name"
-                value={form.name || ""}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-                placeholder="Hotspot Name"
-              />
-            </div>
-            <div>
-              <Label htmlFor="type">Hotspot Type *</Label>
-              <Input
-                id="type"
-                list="hotspot-type-options"
-                value={hotspotTypeInput}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setHotspotTypeInput(v);
-                  setForm({ ...form, type: v || null });
-                }}
-                placeholder="Choose Hotspot Type"
-                required
-              />
-              <datalist id="hotspot-type-options">
-                {options.types.map((t) => (
-                  <option key={t} value={t} />
-                ))}
-              </datalist>
-            </div>
-            <div>
-              <Label htmlFor="adultCost">Adult Entry Cost (₹)*</Label>
-              <Input
-                id="adultCost"
-                type="number"
-                value={form.adultCost ?? 0}
-                onChange={(e) => setForm({ ...form, adultCost: Number(e.target.value) })}
-                placeholder="Adult Entry Cost"
-                required
-              />
-            </div>
-          </div>
-
-          {/* Row 2 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <Label htmlFor="childCost">Child Entry Cost (₹)*</Label>
-              <Input
-                id="childCost"
-                type="number"
-                value={form.childCost ?? 0}
-                onChange={(e) => setForm({ ...form, childCost: Number(e.target.value) })}
-                placeholder="Child Entry Cost"
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="infantCost">Infant Entry Cost (₹)*</Label>
-              <Input
-                id="infantCost"
-                type="number"
-                value={form.infantCost ?? 0}
-                onChange={(e) => setForm({ ...form, infantCost: Number(e.target.value) })}
-                placeholder="Infant Entry Cost"
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="foreignAdultCost">Foreign Adult Entry Cost (₹)*</Label>
-              <Input
-                id="foreignAdultCost"
-                type="number"
-                value={form.foreignAdultCost ?? 0}
-                onChange={(e) =>
-                  setForm({ ...form, foreignAdultCost: Number(e.target.value) })
-                }
-                placeholder="Foreign Adult Entry Cost"
-                required
-              />
-            </div>
-          </div>
-
-          {/* Row 3 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <Label htmlFor="foreignChildCost">Foreign Child Entry Cost (₹)*</Label>
-              <Input
-                id="foreignChildCost"
-                type="number"
-                value={form.foreignChildCost ?? 0}
-                onChange={(e) =>
-                  setForm({ ...form, foreignChildCost: Number(e.target.value) })
-                }
-                placeholder="Foreign Child Entry Cost"
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="foreignInfantCost">Foreign Infant Entry Cost (₹)*</Label>
-              <Input
-                id="foreignInfantCost"
-                type="number"
-                value={form.foreignInfantCost ?? 0}
-                onChange={(e) =>
-                  setForm({ ...form, foreignInfantCost: Number(e.target.value) })
-                }
-                placeholder="Foreign Infant Entry Cost"
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="rating">Rating *</Label>
-              <Input
-                id="rating"
-                type="number"
-                step={0.1}
-                value={form.rating ?? 0}
-                onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
-                placeholder="Rating"
-                required
-              />
-            </div>
-          </div>
-
+          {/* DVI HOTSPOT SA ACCOUNTS FIRST ROWS V6: four aligned inputs per row for Super Admin / Accounts only */}
+          {hideAdminAccountsHotspotFields ? (
+            <>
+              {/* Row 1: Name + Adult + Child + Infant */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <Label htmlFor="name">Hotspot Name *</Label>
+                  <Input
+                    id="name"
+                    value={form.name || ""}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    required
+                    placeholder="Hotspot Name"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="adultCost">Adult Entry Cost (₹)*</Label>
+                  <Input
+                    id="adultCost"
+                    type="number"
+                    value={form.adultCost ?? 0}
+                    onChange={(e) => setForm({ ...form, adultCost: Number(e.target.value) })}
+                    placeholder="Adult Entry Cost"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="childCost">Child Entry Cost (₹)*</Label>
+                  <Input
+                    id="childCost"
+                    type="number"
+                    value={form.childCost ?? 0}
+                    onChange={(e) => setForm({ ...form, childCost: Number(e.target.value) })}
+                    placeholder="Child Entry Cost"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="infantCost">Infant Entry Cost (₹)*</Label>
+                  <Input
+                    id="infantCost"
+                    type="number"
+                    value={form.infantCost ?? 0}
+                    onChange={(e) => setForm({ ...form, infantCost: Number(e.target.value) })}
+                    placeholder="Infant Entry Cost"
+                    required
+                  />
+                </div>
+              </div>
+              {/* Row 2: Foreign Adult + Foreign Child + Foreign Infant + Rating */}
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <Label htmlFor="foreignAdultCost">Foreign Adult Entry Cost (₹)*</Label>
+                  <Input
+                    id="foreignAdultCost"
+                    type="number"
+                    value={form.foreignAdultCost ?? 0}
+                    onChange={(e) =>
+                      setForm({ ...form, foreignAdultCost: Number(e.target.value) })
+                    }
+                    placeholder="Foreign Adult Entry Cost"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="foreignChildCost">Foreign Child Entry Cost (₹)*</Label>
+                  <Input
+                    id="foreignChildCost"
+                    type="number"
+                    value={form.foreignChildCost ?? 0}
+                    onChange={(e) =>
+                      setForm({ ...form, foreignChildCost: Number(e.target.value) })
+                    }
+                    placeholder="Foreign Child Entry Cost"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="foreignInfantCost">Foreign Infant Entry Cost (₹)*</Label>
+                  <Input
+                    id="foreignInfantCost"
+                    type="number"
+                    value={form.foreignInfantCost ?? 0}
+                    onChange={(e) =>
+                      setForm({ ...form, foreignInfantCost: Number(e.target.value) })
+                    }
+                    placeholder="Foreign Infant Entry Cost"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="rating">Rating *</Label>
+                  <Input
+                    id="rating"
+                    type="number"
+                    step={0.1}
+                    value={form.rating ?? 0}
+                    onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                    placeholder="Rating"
+                    required
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Row 1 */}
+                        <div className={hideAdminAccountsHotspotFields ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "grid grid-cols-1 md:grid-cols-3 gap-4"}>
+                          <div>
+                            <Label htmlFor="name">Hotspot Name *</Label>
+                            <Input
+                              id="name"
+                              value={form.name || ""}
+                              onChange={(e) => setForm({ ...form, name: e.target.value })}
+                              required
+                              placeholder="Hotspot Name"
+                            />
+                          </div>
+                          {!hideAdminAccountsHotspotFields && (
+              <div>
+                            <Label htmlFor="type">Hotspot Type *</Label>
+                            <Input
+                              id="type"
+                              list="hotspot-type-options"
+                              value={hotspotTypeInput}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setHotspotTypeInput(v);
+                                setForm({ ...form, type: v || null });
+                              }}
+                              placeholder="Choose Hotspot Type"
+                              required
+                            />
+                            <datalist id="hotspot-type-options">
+                              {options.types.map((t) => (
+                                <option key={t} value={t} />
+                              ))}
+                            </datalist>
+                          </div>
+                          )}
+                          <div>
+                            <Label htmlFor="adultCost">Adult Entry Cost (₹)*</Label>
+                            <Input
+                              id="adultCost"
+                              type="number"
+                              value={form.adultCost ?? 0}
+                              onChange={(e) => setForm({ ...form, adultCost: Number(e.target.value) })}
+                              placeholder="Adult Entry Cost"
+                              required
+                            />
+                          </div>
+                        </div>
+              
+                        {/* Row 2 */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div>
+                            <Label htmlFor="childCost">Child Entry Cost (₹)*</Label>
+                            <Input
+                              id="childCost"
+                              type="number"
+                              value={form.childCost ?? 0}
+                              onChange={(e) => setForm({ ...form, childCost: Number(e.target.value) })}
+                              placeholder="Child Entry Cost"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="infantCost">Infant Entry Cost (₹)*</Label>
+                            <Input
+                              id="infantCost"
+                              type="number"
+                              value={form.infantCost ?? 0}
+                              onChange={(e) => setForm({ ...form, infantCost: Number(e.target.value) })}
+                              placeholder="Infant Entry Cost"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="foreignAdultCost">Foreign Adult Entry Cost (₹)*</Label>
+                            <Input
+                              id="foreignAdultCost"
+                              type="number"
+                              value={form.foreignAdultCost ?? 0}
+                              onChange={(e) =>
+                                setForm({ ...form, foreignAdultCost: Number(e.target.value) })
+                              }
+                              placeholder="Foreign Adult Entry Cost"
+                              required
+                            />
+                          </div>
+                        </div>
+              
+                        {/* Row 3 */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div>
+                            <Label htmlFor="foreignChildCost">Foreign Child Entry Cost (₹)*</Label>
+                            <Input
+                              id="foreignChildCost"
+                              type="number"
+                              value={form.foreignChildCost ?? 0}
+                              onChange={(e) =>
+                                setForm({ ...form, foreignChildCost: Number(e.target.value) })
+                              }
+                              placeholder="Foreign Child Entry Cost"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="foreignInfantCost">Foreign Infant Entry Cost (₹)*</Label>
+                            <Input
+                              id="foreignInfantCost"
+                              type="number"
+                              value={form.foreignInfantCost ?? 0}
+                              onChange={(e) =>
+                                setForm({ ...form, foreignInfantCost: Number(e.target.value) })
+                              }
+                              placeholder="Foreign Infant Entry Cost"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="rating">Rating *</Label>
+                            <Input
+                              id="rating"
+                              type="number"
+                              step={0.1}
+                              value={form.rating ?? 0}
+                              onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                              placeholder="Rating"
+                              required
+                            />
+                          </div>
+                        </div>
+            </>
+          )}
           {/* Row 4 */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
@@ -223,9 +492,10 @@ return (
             </div>
           </div>
 
-          {/* Row 5 */}
+          {/* Row 5 — DVI HOTSPOT SA ACCOUNTS HIDE LANDMARK ADDRESS V3 */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
+            {!hideAdminAccountsHotspotFields && (
+<div>
               <Label htmlFor="landmark">Hotspot Landmark *</Label>
               <Textarea
                 id="landmark"
@@ -236,7 +506,9 @@ return (
                 required
               />
             </div>
-            <div>
+            )}
+            {!hideAdminAccountsHotspotFields && (
+<div>
               <Label htmlFor="address">Address *</Label>
               <Textarea
                 id="address"
@@ -247,7 +519,8 @@ return (
                 required
               />
             </div>
-            <div>
+            )}
+            <div className={hideAdminAccountsHotspotFields ? "space-y-2" : undefined}>
               <Label htmlFor="description">Hotspot Description *</Label>
               <Textarea
                 id="description"
@@ -256,163 +529,17 @@ return (
                 placeholder="Hotspot Description"
                 rows={3}
                 required
-              />
+               className={hideAdminAccountsHotspotFields ? "h-[116px] min-h-[116px] resize-y" : undefined}/>
             </div>
+          
+            {hideAdminAccountsHotspotFields && (<div className="min-w-0">{hotspotFromLocationFieldsV4}</div>)}
+            {hideAdminAccountsHotspotFields && (<div className="min-w-0">{hotspotToLocationFieldsV4}</div>)}
           </div>
 
           {/* Row 6: Hotspot Location (multi-select with type/search) */}
-          <div className="space-y-2">
-            <Label htmlFor="hotspotLocation">Hotspot Location *</Label>
-            <div className="rounded-md border p-2 space-y-2">
-              <div className="flex flex-wrap gap-2">
-                {(form.locations || []).map((loc) => (
-                  <span
-                    key={loc}
-                    className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-xs"
-                  >
-                    {loc}
-                    <button
-                      type="button"
-                      className="text-muted-foreground hover:text-foreground"
-                      onClick={() => removeLocation(loc)}
-                      aria-label={`Remove ${loc}`}
-                    >
-                      x
-                    </button>
-                  </span>
-                ))}
-              </div>
+          {!hideAdminAccountsHotspotFields && hotspotFromLocationFieldsV4}
 
-              <div className="relative">
-                <Input
-                  id="hotspotLocation"
-                  value={locationInput}
-                  onFocus={() => setLocationOpen(true)}
-                  onChange={(e) => {
-                    setLocationInput(e.target.value);
-                    setLocationOpen(true);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === ",") {
-                      e.preventDefault();
-                      addLocation(locationInput.replace(/,+$/g, ""));
-                    }
-                    if (e.key === "Backspace" && !locationInput && (form.locations || []).length) {
-                      const last = (form.locations || [])[form.locations!.length - 1];
-                      if (last) removeLocation(last);
-                    }
-                  }}
-                  placeholder="Type to search locations and press Enter to add"
-                />
-                {locationOpen && locationOptionsFiltered.length > 0 && (
-                  <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-md">
-                    {locationOptionsFiltered.map((loc) => (
-                      <button
-                        key={loc}
-                        type="button"
-                        onClick={() => addLocation(loc)}
-                        className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
-                      >
-                        {loc}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => addLocation(locationInput)}
-                >
-                  Add Location
-                </Button>
-              </div>
-            </div>
-            {(form.locations?.length ?? 0) === 0 && (
-              <p className="text-xs text-destructive mt-1">Location is required.</p>
-            )}
-          </div>
-
-<div>
-  <Label>Hotspot To Location</Label>
-
-  <div className="rounded-md border p-3 space-y-3">
-    <div className="flex flex-wrap gap-2">
-      {(form.toLocations || []).map((loc) => (
-        <span
-          key={loc}
-          className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-xs"
-        >
-          {loc}
-          <button
-            type="button"
-            className="text-muted-foreground hover:text-foreground"
-            onClick={() => removeToLocation(loc)}
-            aria-label={`Remove ${loc}`}
-          >
-            x
-          </button>
-        </span>
-      ))}
-    </div>
-
-    <div className="relative">
-      <Input
-        id="hotspotToLocation"
-        value={toLocationInput}
-        onFocus={() => setToLocationOpen(true)}
-        onChange={(e) => {
-          setToLocationInput(e.target.value);
-          setToLocationOpen(true);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === ",") {
-            e.preventDefault();
-            addToLocation(toLocationInput.replace(/,+$/g, ""));
-          }
-          if (
-            e.key === "Backspace" &&
-            !toLocationInput &&
-            (form.toLocations || []).length
-          ) {
-            const last = (form.toLocations || [])[form.toLocations!.length - 1];
-            if (last) removeToLocation(last);
-          }
-        }}
-        placeholder="Type to search locations and press Enter to add"
-      />
-
-      {toLocationOpen && toLocationOptionsFiltered.length > 0 && (
-        <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-md">
-          {toLocationOptionsFiltered.map((loc) => (
-            <button
-              key={loc}
-              type="button"
-              onClick={() => addToLocation(loc)}
-              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
-            >
-              {loc}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-
-    <div className="flex justify-end">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => addToLocation(toLocationInput)}
-      >
-        Add Location
-      </Button>
-    </div>
-  </div>
-</div>
+{!hideAdminAccountsHotspotFields && hotspotToLocationFieldsV4}
           {/* Row 7: Gallery | Video URL */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -469,7 +596,8 @@ return (
         </div>
 
         {/* ---------------------- Vehicle Parking Charge Details --------------------- */}
-        <div className="bg-white rounded-lg border p-6 space-y-4">
+        {!hideAdminAccountsHotspotFields && (
+<div className="bg-white rounded-lg border p-6 space-y-4">
           <h2 className="text-lg font-semibold text-primary">Vehicle Parking Charge Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             {options.vehicleTypes.map((v) => (
@@ -492,6 +620,7 @@ return (
             ))}
           </div>
         </div>
+        )}
 
         {/* ----------------------------- Opening Hours ------------------------------ */}
         <div className="bg-white rounded-lg border p-6 space-y-4">
