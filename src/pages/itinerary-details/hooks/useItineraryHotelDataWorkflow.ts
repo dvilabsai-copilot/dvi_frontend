@@ -129,9 +129,23 @@ export function useItineraryHotelDataWorkflow({
       quoteId,
       Number(payload.hotelDetailsId || 0),
     );
-    if (isCurrent()) await hotelData.refreshHotelData();
+    if (!result.removed || !isCurrent()) return result;
+    const refreshedDetails = await hotelData.refreshHotelData();
+    if (!refreshedDetails || !isCurrent()) return result;
+
+    const removedStays: HotelSelectionChangeMap = Object.fromEntries(
+      result.routeIds.map((routeId) => [routeId, null]),
+    );
+    setSelectedHotelBookingsByGroup((previous) => {
+      const group = previous[result.groupType];
+      return group
+        ? { ...previous, [result.groupType]: mergeHotelSelections(group, removedStays) }
+        : previous;
+    });
+    setSelectedHotelBookings((previous) => mergeHotelSelections(previous, removedStays));
+    setActiveHotelListTotal(0);
     return result;
-  }, [captureHotelScope, hotelData.refreshHotelData, quoteId]);
+  }, [captureHotelScope, hotelData.refreshHotelData, quoteId, setActiveHotelListTotal, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
   const hotelVouchers = useHotelVoucherController({
     itineraryPlanId,
     hotelSaveFunctionRef,
@@ -268,10 +282,13 @@ useEffect(() => {
         overallCost: result.financialSummary?.overallCost ?? previous.overallCost,
         costBreakdown: result.financialSummary?.costBreakdown ?? previous.costBreakdown,
       } : previous);
+      if (result.appliedCount > 0 && result.financialSummary.costBreakdown) {
+        setActiveHotelListTotal(0);
+      }
     }
     setHotelAvailabilityChangeSummary(null);
     return { appliedCount: result.appliedCount, selectionIds: result.selectionIds };
-  }, [cacheRouteHotelDetails, captureHotelScope, hotelAvailabilityChangeSummary, hotelDetails, invalidateHotelReads, quoteId, setHotelDetails, setItinerary]);
+  }, [cacheRouteHotelDetails, captureHotelScope, hotelAvailabilityChangeSummary, hotelDetails, invalidateHotelReads, quoteId, setActiveHotelListTotal, setHotelDetails, setItinerary]);
   const handleHotelSelectionsChange = useCallback((
     selections: HotelSelectionChangeMap,
     financialSummary?: { overallCost?: number | string | null; costBreakdown?: CostBreakdown | null },
