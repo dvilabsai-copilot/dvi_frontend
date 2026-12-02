@@ -1,3 +1,4 @@
+import { hasItineraryQuotePrefix } from '../../../utils/itineraryQuoteId';
 import { useEffect, type MutableRefObject } from 'react';
 
 export function useRouteHotelPrefetch({
@@ -31,7 +32,7 @@ export function useRouteHotelPrefetch({
     const routeQuoteIds: string[] = [];
     const currentQuoteId = switchedQuoteId;
     const normalizedQuoteIds = Array.from(
-      new Set([currentQuoteId, ...routeQuoteIds].filter((id) => id.startsWith('DVI'))),
+      new Set([currentQuoteId, ...routeQuoteIds].filter(hasItineraryQuotePrefix)),
     );
     if (normalizedQuoteIds.length === 0) return;
     let cancelled = false;

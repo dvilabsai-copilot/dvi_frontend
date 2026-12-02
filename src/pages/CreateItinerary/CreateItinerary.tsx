@@ -4,6 +4,7 @@
 
 
 /* eslint-disable @typescript-eslint/no-explicit-any, no-irregular-whitespace */
+import { hasItineraryQuotePrefix } from "../../utils/itineraryQuoteId";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -2079,7 +2080,7 @@ const extractCreatedQuoteId = (response: any): string => {
     .filter(Boolean);
 
   return (
-    cleanCandidates.find((value) => value.startsWith("DVI")) ||
+    cleanCandidates.find(hasItineraryQuotePrefix) ||
     cleanCandidates[0] ||
     ""
   );
