@@ -1,3 +1,4 @@
+import { hasItineraryQuotePrefix } from "../../utils/itineraryQuoteId";
 import "./helpers/dvi-agent-route-heading-fix.css";
 // DVI_AGENT_CABS_HOTELS_TOURS_ISOLATED_20261110: Agent-owned COPY; Travel Expert source remains untouched.
 
@@ -2134,7 +2135,7 @@ const extractCreatedQuoteId = (response: any): string => {
     .filter(Boolean);
 
   return (
-    cleanCandidates.find((value) => value.startsWith("DVI")) ||
+    cleanCandidates.find(hasItineraryQuotePrefix) ||
     cleanCandidates[0] ||
     ""
   );
