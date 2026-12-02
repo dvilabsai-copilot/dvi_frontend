@@ -6,9 +6,10 @@ import { ItineraryService } from "@/services/itinerary";
 import { HotelList } from "../HotelList";
 import { useHotelSelectionState } from "../itinerary-details/hooks/useHotelSelectionState";
 import { useHotelWorkflowState } from "../itinerary-details/hooks/useHotelWorkflowState";
+import { useItineraryCostViewModel } from "../itinerary-details/hooks/useItineraryCostViewModel";
 import { useItineraryHotelDataWorkflow } from "../itinerary-details/hooks/useItineraryHotelDataWorkflow";
 import { useItineraryRouteState } from "../itinerary-details/hooks/useItineraryRouteState";
-import type { ItineraryHotelDetailsResponse } from "../itinerary-details/itinerary-details.types";
+import type { CostBreakdown, ItineraryHotelDetailsResponse } from "../itinerary-details/itinerary-details.types";
 
 const quoteId = "DVI20261132-V4";
 const savedDetails: ItineraryHotelDetailsResponse = {
@@ -48,6 +49,11 @@ const unchangedResponse = {
   hotelDetails: savedDetails,
   changeSummary: { hasChanges: false, totalChanges: 0, changes: [] },
 };
+const baseCostBreakdown = {
+  totalVehicleCost: null, totalVehicleAmount: null, additionalMargin: null,
+  totalAmount: null, couponDiscount: null, agentMargin: null,
+  totalRoundOff: null, netPayable: null, companyName: null,
+} satisfies CostBreakdown;
 
 function useHotelAvailabilityFixture() {
   const routeState = useItineraryRouteState(quoteId);
@@ -58,6 +64,7 @@ function useHotelAvailabilityFixture() {
     routeState,
     hotelSelectionState,
     hotelWorkflowState,
+    setActiveHotelListTotal: hotelSelectionState.setActiveHotelListTotal,
     hotelDetails,
     quoteId,
     itineraryPlanId: 1,
@@ -68,7 +75,7 @@ function useHotelAvailabilityFixture() {
     loadHotelDetailsForItinerary: async () => savedDetails,
   });
 
-  return { routeState, hotelDetails, hotelWorkflowState, workflow };
+  return { routeState, hotelDetails, hotelSelectionState, hotelWorkflowState, workflow };
 }
 
 function HotelAvailabilityFixture() {
@@ -114,22 +121,65 @@ describe("itinerary hotel availability feedback", () => {
       hotelName: "Chariot Beach Resort", roomType: "Poolside Cottage",
       netAmount: 13516.26, groupType: 2, checkInDate: "2027-01-10", checkOutDate: "2027-01-12",
     };
-    const costBreakdown = {
-      totalVehicleCost: null, totalVehicleAmount: null, additionalMargin: null,
-      totalAmount: null, couponDiscount: null, agentMargin: null,
-      totalRoundOff: null, netPayable: null, companyName: null,
-    };
     act(() => result.current.workflow.handleHotelSelectionsChange({ 1: selection }, {
-      costBreakdown: { ...costBreakdown, selectedHotelRateTotal: 27032.51, totalHotelAmount: 27532.51 },
+      costBreakdown: { ...baseCostBreakdown, selectedHotelRateTotal: 27032.51, totalHotelAmount: 27532.51 },
     }));
     expect(result.current.hotelDetails.hotelTabs.map((tab) => tab.totalAmount)).toEqual([27085.88, 27032.51]);
     expect(result.current.hotelDetails.hotelSelectionState?.map((group) => group.totalAmount)).toEqual([27085.88, 27032.51]);
     expect(result.current.hotelDetails.hotelSelectionState?.[1].routes).toBe(groups[1].routes);
 
     act(() => result.current.workflow.handleHotelSelectionsChange({ 1: selection }, {
-      costBreakdown: { ...costBreakdown, totalHotelAmount: 25000 },
+      costBreakdown: { ...baseCostBreakdown, totalHotelAmount: 25000 },
     }));
     expect(result.current.hotelDetails.hotelTabs[1].totalAmount).toBe(27032.51);
+  });
+
+  it("uses the rebuilt trip prices after reset and keeps the previous amount if reset fails", async () => {
+    const reset = vi.spyOn(ItineraryService, "resetHotelAvailability")
+      .mockRejectedValueOnce(new Error("Reset unavailable"))
+      .mockResolvedValue({ resetApplied: true });
+    const rebuiltHotelDetails = {
+      ...savedDetails,
+      hotelTabs: [{ groupType: 1, label: "Recommended #1", totalAmount: 15310.02 }],
+    };
+    const check = vi.spyOn(ItineraryService, "checkHotelAvailability").mockResolvedValue({
+      hotelDetails: rebuiltHotelDetails,
+      financialSummary: {
+        overallCost: 15310,
+        costBreakdown: { ...baseCostBreakdown, totalHotelAmount: 15310.02, totalAmount: 15310.02, totalRoundOff: -0.02, netPayable: 15310 },
+      },
+    });
+    const { result } = renderHook(() => {
+      const fixture = useHotelAvailabilityFixture();
+      const { financialTotals } = useItineraryCostViewModel({
+        ...fixture.hotelSelectionState,
+        itinerary: fixture.routeState.itinerary,
+        hotelDetails: fixture.hotelDetails,
+        hotelReadOnly: false,
+        shouldShowHotels: true,
+        shouldShowVehicles: false,
+      });
+      return { ...fixture, financialTotals };
+    });
+    act(() => {
+      result.current.routeState.setItinerary({
+        quoteId, overallCost: 27033, itineraryPreference: 1, dateRange: "", roomCount: 1,
+        adults: 2, children: 0, infants: 0, extraBed: 0, childWithBed: 0, childWithoutBed: 0,
+        days: [], vehicles: [], packageIncludes: { description: null, houseBoatNote: null, rateNote: null },
+        costBreakdown: { ...baseCostBreakdown, totalHotelAmount: 27032.51, totalAmount: 27032.51, totalRoundOff: 0.49, netPayable: 27033 },
+      });
+      result.current.hotelSelectionState.setActiveHotelListTotal(27032.51);
+    });
+
+    await act(async () => { expect(await result.current.workflow.handleResetHotels()).toBeNull(); });
+    expect(result.current.financialTotals).toMatchObject({ hotelAmount: 27032.51, netPayable: 27033 });
+
+    await act(async () => { await result.current.workflow.handleResetHotels(); });
+    expect(result.current.financialTotals).toMatchObject({ hotelAmount: 15310.02, totalAmount: 15310.02, netPayable: 15310 });
+    expect(result.current.hotelDetails.hotelTabs[0].totalAmount).toBe(15310.02);
+    expect(reset).toHaveBeenNthCalledWith(2, quoteId);
+    expect(check).toHaveBeenCalledExactlyOnceWith(quoteId, false, true);
+    expect(ItineraryService.getDetails).not.toHaveBeenCalled();
   });
 
   it("confirms unchanged rates after each explicit check and leaves the saved offers intact", async () => {

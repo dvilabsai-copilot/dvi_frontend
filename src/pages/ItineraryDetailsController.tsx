@@ -1152,6 +1152,7 @@ const handleOpenVoucher = () => {
     routeState,
     hotelWorkflowState,
     hotelSelectionState,
+    setActiveHotelListTotal,
     quoteId,
     itineraryPlanId: Number(itinerary?.planId || 0),
     hotelDetails,
