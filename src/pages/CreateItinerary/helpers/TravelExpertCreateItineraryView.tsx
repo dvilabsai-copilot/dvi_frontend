@@ -111,6 +111,26 @@ const [
 // DVI_TE_TOURS_OPTIMIZE_SAFE_V2: unconditional UI state at the top of this component.
 const [teToursRouteBusy, setTeToursRouteBusy] = useState(false);
 const [teToursRouteMessage, setTeToursRouteMessage] = useState("");
+// DVI: Undo is local to this draft and only valid while the applied route is unchanged.
+const [teToursUndo, setTeToursUndo] = useState<{
+  before: any[]; appliedKey: string; scope: string;
+} | null>(null);
+const teToursRequestRef = useRef(false);
+const teToursRowKey = (rows: any[]) => JSON.stringify(rows.map(({ no_of_km: _km, ...row }: any) => row));
+const teToursScope = JSON.stringify([
+  continueFromPlanId, pageMode, itineraryPreference, arrivalLocation, departureLocation,
+  tripStartDate, tripEndDate, startTime, endTime, context.inlineRouteStarts || [0],
+]);
+const teToursLatest = useRef({ routeDetails, scope: teToursScope, isSaving, buildPayload });
+teToursLatest.current = { routeDetails, scope: teToursScope, isSaving, buildPayload };
+const canUndoTeToursRoute = Boolean(teToursUndo && teToursUndo.scope === teToursScope &&
+  teToursUndo.appliedKey === teToursRowKey(routeDetails) && !isSaving);
+useEffect(() => {
+  if (teToursUndo && (teToursUndo.scope !== teToursScope ||
+      teToursUndo.appliedKey !== teToursRowKey(routeDetails))) {
+    setTeToursUndo(null);
+  }
+}, [teToursUndo, teToursScope, routeDetails]);
 
 const [previousDetailsOpen, setPreviousDetailsOpen] =
   useState(false);
@@ -1296,9 +1316,12 @@ useEffect(() => {
 }, [dviUpperPlanComplete, dviAutoVehicleSignature, dviAutoVehicleValid]);
 
 const handleTeToursOptimizeRoute = async () => {
-  if (teToursRouteBusy || isSaving) return;
+  if (teToursRequestRef.current || teToursRouteBusy || isSaving) return;
+  if (context.inlineRouteStarts?.length > 1) return;
   setTeToursRouteMessage("");
-  const before = routeDetails.map((row: any) => ({ ...row }));
+  const before = structuredClone(routeDetails) as any[];
+  const beforeKey = teToursRowKey(before);
+  const requestScope = teToursScope;
   if (before.length < 3 || before.some((row: any) => !String(row.source || "").trim() || !String(row.next || "").trim())) {
     setTeToursRouteMessage("Complete at least three route days and select every From/To destination first.");
     return;
@@ -1311,6 +1334,7 @@ const handleTeToursOptimizeRoute = async () => {
     setTeToursRouteMessage("Route preview is unavailable: the payload builder is missing.");
     return;
   }
+  teToursRequestRef.current = true;
   setTeToursRouteBusy(true);
   try {
     const payload = buildPayload();
@@ -1318,62 +1342,114 @@ const handleTeToursOptimizeRoute = async () => {
       setTeToursRouteMessage("Please complete dates and Route Details before optimizing.");
       return;
     }
+    const requestPayloadKey = JSON.stringify(payload);
     const response: any = await api("/itineraries/route-optimization/preview", { method: "POST", body: payload });
-    const best: any = Array.isArray(response?.candidates) ? response.candidates[0] : null;
-    const candidate: any[] = Array.isArray(best?.routes) ? best.routes : [];
-    if (!response?.optimized || candidate.length !== before.length) {
+    const latest = teToursLatest.current;
+    if (latest.isSaving || latest.scope !== requestScope ||
+        teToursRowKey(latest.routeDetails) !== beforeKey ||
+        JSON.stringify(latest.buildPayload()) !== requestPayloadKey) {
+      setTeToursRouteMessage("Route details changed. Please optimize your current route again.");
+      return;
+    }
+    if (!response?.optimized) {
       setTeToursRouteMessage(String(response?.fallbackReason || "").includes("No candidate had usable distance and travel-time data") ? "⚠️ Distance and travel-time data unavailable. Your route remains unchanged." : String(response?.fallbackReason || "No better route is available; your current route is unchanged."));
+      return;
+    }
+    // Use only server-verified distance data, never a blank/zero UI km estimate.
+    const originalKm = response.originalDistanceKm;
+    if (typeof originalKm !== "number" || !Number.isFinite(originalKm) || originalKm < 0) {
+      setTeToursRouteMessage("⚠️ Original distance unavailable. Your route remains unchanged.");
       return;
     }
     const from = (row: any) => String(row?.location_name ?? "").trim();
     const to = (row: any) => String(row?.next_visiting_location ?? "").trim();
-    const valid = candidate.every((row: any, i: number) =>
-      from(row) && to(row) && (i === 0 || from(row) === to(candidate[i - 1]))
-    );
-    if (!valid || from(candidate[0]) !== String(before[0].source).trim() ||
-        to(candidate[candidate.length - 1]) !== String(before[before.length - 1].next).trim()) {
-      setTeToursRouteMessage("The suggested route does not preserve the current endpoints and days. Your route was kept unchanged.");
+    const identity = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    const chainKey = (locations: string[]) => JSON.stringify(locations.map(identity).sort());
+    const oldChain = [String(before[0].source), ...before.map((row: any) => String(row.next))];
+    const hasProtectedSelection = (row: any) => Boolean(String(row.via || "").trim() ||
+      row.via_routes?.length || row.preferHouseboats || row.directVisit === "Yes");
+    const candidates = (Array.isArray(response.candidates) ? response.candidates : [])
+      .filter((option: any) => {
+        const rows = option?.routes;
+        const distances = option?.segmentDistancesKm;
+        const total = option?.metrics?.totalDistanceKm;
+        return Array.isArray(rows) && rows.length === before.length &&
+          typeof total === "number" && Number.isFinite(total) && total >= 0 &&
+          Array.isArray(distances) && distances.length === rows.length &&
+          distances.every((km: any, i: number) => typeof km === "number" && Number.isFinite(km) &&
+            (identity(from(rows[i])) === identity(to(rows[i])) ? km === 0 : km > 0)) &&
+          Math.abs(distances.reduce((sum: number, km: number) => sum + km, 0) - total) <= 0.010001 &&
+          rows.every((row: any, i: number) => from(row) && to(row) &&
+            (i === 0 || from(row) === to(rows[i - 1])) &&
+            (!hasProtectedSelection(before[i]) ||
+              (from(row) === String(before[i].source).trim() && to(row) === String(before[i].next).trim()))) &&
+          from(rows[0]) === String(before[0].source).trim() &&
+          to(rows[rows.length - 1]) === String(before[before.length - 1].next).trim() &&
+          chainKey([from(rows[0]), ...rows.map(to)]) === chainKey(oldChain);
+      })
+      .sort((a: any, b: any) => a.metrics.totalDistanceKm - b.metrics.totalDistanceKm);
+    const best = candidates[0];
+    if (!best) {
+      setTeToursRouteMessage("⚠️ No comparable safe route found. Your route remains unchanged.");
       return;
     }
-    const oldSignature = before.map((row: any) => [String(row.source).trim(), String(row.next).trim()].join(" -> ")).join(" | ");
-    const newSignature = candidate.map((row: any) => [from(row), to(row)].join(" -> ")).join(" | ");
-    if (oldSignature === newSignature) {
-      setTeToursRouteMessage("🎉 Hooray! Your route is already optimised for the best journey!");
+    const optimizedKm = best.metrics.totalDistanceKm as number;
+    if (optimizedKm >= originalKm) {
+      setTeToursRouteMessage(response.searchExhaustive === true
+        ? "🎉 Hooray! No shorter valid route was found. Your route remains unchanged."
+        : "No shorter route was found among the evaluated options. Your route remains unchanged.");
       return;
     }
-    setRouteDetails((previous: any[]) => {
-      // If a user edits a route while the API is running, preserve their edits.
-      if (previous.length !== before.length || previous.some((row: any, i: number) =>
-        String(row.source || "") !== String(before[i].source || "") ||
-        String(row.next || "") !== String(before[i].next || "") ||
-        String(row.date || "") !== String(before[i].date || "") ||
-        String(row.via || "") !== String(before[i].via || "") ||
-        String(row.directVisit || "") !== String(before[i].directVisit || "")
-      )) return previous;
-      return previous.map((row: any, i: number) => {
-        const proposal: any = candidate[i];
-        const km = Number(proposal?.no_of_km);
-        return {
-          ...row, // preserve IDs, days and local dates
-          source: from(proposal), next: to(proposal),
-          via: String(proposal?.via_route || ""),
-          via_routes: Array.isArray(proposal?.via_routes) ? proposal.via_routes : [],
-          no_of_km: Number.isFinite(km) && km > 0 ? km : 0,
-          directVisit: Number(proposal?.direct_to_next_visiting_place) === 1 ? "Yes" as const : "No" as const,
-        };
-      });
+    const candidate: any[] = best.routes;
+    const nextRows = latest.routeDetails.map((row: any, i: number) => {
+      const proposal = candidate[i];
+      const unchanged = from(proposal) === String(row.source).trim() && to(proposal) === String(row.next).trim();
+      const stay = identity(from(proposal)) === identity(to(proposal));
+      // Zero in the comparison is intercity distance only; preserve the
+      // application's existing local/stay allowance and protected selections.
+      if (unchanged) return { ...row, no_of_km: stay || hasProtectedSelection(row) ? row.no_of_km : best.segmentDistancesKm[i] };
+      return {
+        ...row, // preserve day, date and unrelated draft properties
+        itinerary_route_id: undefined,
+        source: from(proposal), next: to(proposal),
+        via: String(proposal?.via_route || ""),
+        via_routes: structuredClone(Array.isArray(proposal?.via_routes) ? proposal.via_routes : []),
+        no_of_km: stay ? (proposal.no_of_km ?? 0) : best.segmentDistancesKm[i],
+        directVisit: Number(proposal?.direct_to_next_visiting_place) === 1 ? "Yes" as const : "No" as const,
+        preferHouseboats: undefined,
+      };
     });
-    setTeToursRouteMessage("Optimized route received. Review Route Details, then click Save & Continue.");
+    const appliedKey = teToursRowKey(nextRows);
+    if (appliedKey === beforeKey) {
+      setTeToursRouteMessage("Your route order remains unchanged.");
+      return;
+    }
+    setTeToursUndo({ before: structuredClone(latest.routeDetails), appliedKey, scope: requestScope });
+    setRouteDetails((previous: any[]) => teToursRowKey(previous) === beforeKey ? nextRows : previous);
+    const savedKm = Number((originalKm - optimizedKm).toFixed(2));
+    const distanceLabel = response.distanceSource === "osrm" ? "road-network" : "stored";
+    setTeToursRouteMessage(`🎉 Route optimized! ${originalKm} km → ${optimizedKm} km. Saved ${savedKm} intercity km (${distanceLabel} distance). Review Route Details, then click Save & Continue.`);
   } catch (error: any) {
     console.error("Tours optimization preview failed", error);
     setTeToursRouteMessage(String(error?.message || "Could not optimize. Original route preserved."));
   } finally {
+    teToursRequestRef.current = false;
     setTeToursRouteBusy(false);
   }
 };
 
+const handleTeToursUndoRoute = () => {
+  if (teToursRequestRef.current || teToursRouteBusy || isSaving || !canUndoTeToursRoute || !teToursUndo) return;
+  const snapshot = teToursUndo;
+  setRouteDetails((previous: any[]) => teToursRowKey(previous) === snapshot.appliedKey
+    ? structuredClone(snapshot.before) : previous);
+  setTeToursUndo(null);
+  setTeToursRouteMessage("Original route restored successfully.");
+};
+
 const handleTeToursClearRoute = () => {
-  if (teToursRouteBusy || isSaving) return;
+  if (teToursRequestRef.current || teToursRouteBusy || isSaving) return;
+  setTeToursUndo(null);
   setRouteDetails((previous: any[]) => previous.map((row: any, index: number) => ({
     ...row,
     source: index === 0 ? String(arrivalLocation || "") : "",
@@ -2386,6 +2462,8 @@ enableToursOptimization={
   routeOptimizationBusy={teToursRouteBusy}
   routeOptimizationMessage={teToursRouteMessage}
   onOptimizeRoute={handleTeToursOptimizeRoute}
+  onUndoRoute={handleTeToursUndoRoute}
+  canUndoRoute={canUndoTeToursRoute}
   onClearRoute={handleTeToursClearRoute}
 />
   </div>

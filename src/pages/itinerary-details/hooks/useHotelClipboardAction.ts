@@ -7136,7 +7136,7 @@ if (!copied) {
   return;
 }
 
-toast.success("Formatted clipboard content copied!");
+toast.success("You have copied the itinerary. You can now paste it into your email.");
 setClipboardModal(false);
 setSelectedHotels({});
     } catch (error) {
