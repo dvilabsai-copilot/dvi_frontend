@@ -41,6 +41,7 @@ export function useItineraryHotelDataWorkflow({
   routeState,
   hotelWorkflowState,
   hotelSelectionState,
+  setActiveHotelListTotal,
   quoteId,
   itineraryPlanId,
   hotelDetails,
@@ -53,6 +54,7 @@ export function useItineraryHotelDataWorkflow({
   routeState: RouteState;
   hotelWorkflowState: HotelWorkflowState;
   hotelSelectionState: HotelSelectionState;
+  setActiveHotelListTotal: HotelSelectionState["setActiveHotelListTotal"];
   quoteId: string | undefined;
   itineraryPlanId: number;
   hotelDetails: RouteState["hotelDetails"];
@@ -117,7 +119,15 @@ export function useItineraryHotelDataWorkflow({
     captureHotelRead,
     captureHotelScope,
     invalidateHotelReads,
+    refreshHotelData,
   } = hotelData;
+  const refreshCommittedHotelSelection = useCallback(async () => {
+    const isCurrent = captureHotelScope();
+    const refreshed = await refreshHotelData();
+    if (!refreshed || !isCurrent()) return null;
+    setActiveHotelListTotal(0);
+    return refreshed;
+  }, [captureHotelScope, refreshHotelData, setActiveHotelListTotal]);
   const handleRemoveHotelSelection = useCallback(async (payload: {
     hotelDetailsId: number;
   }) => {
@@ -127,9 +137,23 @@ export function useItineraryHotelDataWorkflow({
       quoteId,
       Number(payload.hotelDetailsId || 0),
     );
-    if (isCurrent()) await hotelData.refreshHotelData();
+    if (!result.removed || !isCurrent()) return result;
+    const refreshedDetails = await hotelData.refreshHotelData();
+    if (!refreshedDetails || !isCurrent()) return result;
+
+    const removedStays: HotelSelectionChangeMap = Object.fromEntries(
+      result.routeIds.map((routeId) => [routeId, null]),
+    );
+    setSelectedHotelBookingsByGroup((previous) => {
+      const group = previous[result.groupType];
+      return group
+        ? { ...previous, [result.groupType]: mergeHotelSelections(group, removedStays) }
+        : previous;
+    });
+    setSelectedHotelBookings((previous) => mergeHotelSelections(previous, removedStays));
+    setActiveHotelListTotal(0);
     return result;
-  }, [captureHotelScope, hotelData.refreshHotelData, quoteId]);
+  }, [captureHotelScope, hotelData.refreshHotelData, quoteId, setActiveHotelListTotal, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
   const hotelVouchers = useHotelVoucherController({
     itineraryPlanId,
     hotelSaveFunctionRef,
@@ -166,12 +190,17 @@ export function useItineraryHotelDataWorkflow({
     setSelectedHotelBookingsByGroup({});
     skipAutomaticValidationAfterResetRef.current = true;
     try {
-      return await resetHotels();
+      const result = await resetHotels();
+      if (result) {
+        // The rebuilt snapshot replaces the total from the last hotel edit.
+        setActiveHotelListTotal(0);
+      }
+      return result;
     } catch (error) {
       skipAutomaticValidationAfterResetRef.current = false;
       throw error;
     }
-  }, [resetHotels, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
+  }, [resetHotels, setActiveHotelListTotal, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
 
 useEffect(() => {
   if (skipAutomaticValidationAfterResetRef.current) {
@@ -261,10 +290,13 @@ useEffect(() => {
         overallCost: result.financialSummary?.overallCost ?? previous.overallCost,
         costBreakdown: result.financialSummary?.costBreakdown ?? previous.costBreakdown,
       } : previous);
+      if (result.appliedCount > 0 && result.financialSummary.costBreakdown) {
+        setActiveHotelListTotal(0);
+      }
     }
     setHotelAvailabilityChangeSummary(null);
     return { appliedCount: result.appliedCount, selectionIds: result.selectionIds };
-  }, [cacheRouteHotelDetails, captureHotelScope, hotelAvailabilityChangeSummary, hotelDetails, invalidateHotelReads, quoteId, setHotelDetails, setItinerary]);
+  }, [cacheRouteHotelDetails, captureHotelScope, hotelAvailabilityChangeSummary, hotelDetails, invalidateHotelReads, quoteId, setActiveHotelListTotal, setHotelDetails, setItinerary]);
   const handleHotelSelectionsChange = useCallback((
     selections: HotelSelectionChangeMap,
     financialSummary?: { overallCost?: number | string | null; costBreakdown?: CostBreakdown | null },
@@ -307,8 +339,23 @@ useEffect(() => {
         overallCost: financialSummary.overallCost ?? previous.overallCost,
         costBreakdown: financialSummary.costBreakdown ?? previous.costBreakdown,
       } : previous);
+      // Use the saved recommendation subtotal. The overall hotel amount can
+      // also include meal charges that are priced separately from the package.
+      const savedGroupTotal = financialSummary.costBreakdown?.selectedHotelRateTotal;
+      if (typeof savedGroupTotal === "number" && Number.isFinite(savedGroupTotal) && savedGroupTotal > 0) {
+        setHotelDetails((previous) => {
+          if (!previous || (previous.quoteId && previous.quoteId !== quoteId)) return previous;
+          const withSavedTotal = <T extends { groupType: number; totalAmount: number | null }>(group: T): T =>
+            Number(group.groupType) === targetGroupType ? { ...group, totalAmount: savedGroupTotal } : group;
+          return {
+            ...previous,
+            hotelTabs: previous.hotelTabs.map(withSavedTotal),
+            hotelSelectionState: previous.hotelSelectionState?.map(withSavedTotal),
+          };
+        });
+      }
     }
-  }, [activeHotelGroupType, invalidateHotelReads, setItinerary, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
+  }, [activeHotelGroupType, invalidateHotelReads, quoteId, setHotelDetails, setItinerary, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
 
   const handleHotelGroupTypeChange = useCallback(async (groupType: number, tabTotal: number) => {
     if (!itineraryPlanId || !quoteId || itineraryQuoteId !== quoteId) return null;
@@ -478,6 +525,7 @@ useEffect(() => {
 
   return {
     ...hotelData,
+    refreshCommittedHotelSelection,
     handleRemoveHotelSelection,
     handleHotelGroupTypeChange,
     handleRebuildHotels,

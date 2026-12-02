@@ -74,6 +74,19 @@ type HotelListTableContext = Record<string, any>;
 type HotelListTableProps = { context: HotelListTableContext };
 const HOTEL_CARD_BATCH_SIZE = 20;
 
+function LoadVsrCardRooms({ scope, routeId, groupType, codes, load }: {
+  scope: string;
+  routeId: number;
+  groupType: number;
+  codes: string;
+  load: (scope: string, routeId: number, groupType: number, codes: string) => void;
+}) {
+  React.useEffect(() => {
+    if (codes) load(scope, routeId, groupType, codes);
+  }, [scope, routeId, groupType, codes, load]);
+  return null;
+}
+
 const parseHoldSelectionIds = (value: unknown): number[] => {
   let parsed = value;
   if (typeof value === "string") {
@@ -289,6 +302,33 @@ setRoomSelectionModal,
     hotelIndex = [],
     hotelSelectionState = [],
   } = context;
+  const requestedVsrRooms = React.useMemo(() => new Set<string>(), [
+    contextQuoteId, contextSearchRunId, selectionResetKey,
+  ]);
+  const [vsrRoomOptions, setVsrRoomOptions] = React.useState<Record<string, Record<string, HotelRoomDetail[] | null>>>({});
+  const loadVsrCardRooms = React.useCallback((scope: string, routeId: number, groupType: number, codes: string) => {
+    const newCodes = codes.split(',').filter(code => !requestedVsrRooms.has(`${scope}/${code}`));
+    if (newCodes.length === 0) return;
+    newCodes.forEach(code => requestedVsrRooms.add(`${scope}/${code}`));
+    const setBatch = (options: Record<string, HotelRoomDetail[] | null>) => {
+      setVsrRoomOptions(previous => ({ ...previous, [scope]: { ...previous[scope], ...options } }));
+    };
+    setBatch(Object.fromEntries(newCodes.map(code => [code, null])));
+    for (let start = 0; start < newCodes.length; start += HOTEL_CARD_BATCH_SIZE) {
+      const batch = newCodes.slice(start, start + HOTEL_CARD_BATCH_SIZE);
+      const roomsByCode: Record<string, HotelRoomDetail[]> = Object.fromEntries(batch.map(code => [code, []]));
+      void ItineraryService.getVsrRoomOptions(contextQuoteId, routeId, groupType, batch)
+        .then(({ hotels }) => {
+          for (const rate of hotels || []) {
+            const code = getVerifiedTboRatePropertyCode(rate);
+            if (isVsrHotel(rate) && roomsByCode[code]) roomsByCode[code].push(rate);
+          }
+          setBatch(roomsByCode);
+        })
+        .catch(() => setBatch(roomsByCode));
+    }
+  }, [contextQuoteId, requestedVsrRooms]);
+
   React.useEffect(() => {
     if (!offlineTarget || offlineTarget.quoteId !== contextQuoteId ||
       (offlineTarget.paneKey !== expandedRowKey && offlineTarget.paneKey !== hotelChangeDialogPaneKey)) return;
@@ -745,6 +785,7 @@ const refreshCardHotelRates = async (
   routeId,
   provider,
   hotelCode,
+  groupType: Number(activeGroupType || targetHotel.groupType || 1),
 });
 
     if (!response || requestId !== stayRefreshSequenceRef.current) return;
@@ -3526,10 +3567,28 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                 const visibleHotelCards = hasHotelSearch || isOfflineCatalogue
                                   ? cappedVsrCards
                                   : cappedVsrCards.slice(0, effectiveHotelCardLimit);
+                                const roomOptionsScope = JSON.stringify([
+                                  contextQuoteId, contextSearchRunId, selectionResetKey, rowRouteId, rowGroupType, routeDate,
+                                ]);
+                                const visibleVsrHotelCodes = context.isActiveView !== false &&
+                                  contextQuoteId && rowRouteId > 0 && effectiveRooms === 1 &&
+                                  !readOnly && !isExpiredItinerary && !isOfflineCatalogue
+                                  ? Array.from(new Set(visibleHotelCards
+                                      .filter(({ active }) => isVsrHotel(active) && isSelectableHotel(active))
+                                      .map(({ active }) => getVerifiedTboRatePropertyCode(active))
+                                      .filter(code => /^\d{1,15}$/.test(code)))).sort().join(',')
+                                  : '';
                                 const preferredTypeAvailable = pricedHotelCandidates.some(option =>
                                   (option.houseboatOnly === true || option.isHouseboat === true) === houseboatPreference &&
                                   (isSelectableHotel(option) || Boolean(getVerifiedTboSupplierOffer(option, effectiveRooms))));
                                 return (<>
+                                  <LoadVsrCardRooms
+                                    scope={roomOptionsScope}
+                                    routeId={rowRouteId}
+                                    groupType={rowGroupType}
+                                    codes={visibleVsrHotelCodes}
+                                    load={loadVsrCardRooms}
+                                  />
                                   {houseboatPreference !== undefined && !isOfflineCatalogue && !hasHotelSearch &&
                                     !preferredTypeAvailable && (
                                       <p className="col-span-full text-sm text-amber-800" role="status">
@@ -3540,7 +3599,14 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                   {isOfflineCatalogue && visibleHotelCards.length === 0 && (
                                     <p className="col-span-full py-4 text-center" role="status">No offline hotels match this search.</p>
                                   )}
-                                  {visibleHotelCards.map(({ identKey, active: hotel, options: roomTypeOptions, selectedOption }) => {
+                                  {visibleHotelCards.map(({ identKey, active: hotel, options: originalRoomOptions, selectedOption }) => {
+                                const backgroundRoomOptions = isVsrHotel(hotel)
+                                  ? vsrRoomOptions[roomOptionsScope]?.[getVerifiedTboRatePropertyCode(hotel)]
+                                  : undefined;
+                                // Add live options after the property card and its default rate are chosen.
+                                const roomTypeOptions = backgroundRoomOptions?.length
+                                  ? mergeHotelOptions(originalRoomOptions, backgroundRoomOptions)
+                                  : originalRoomOptions;
                                 const roomKey = `hotel-${identKey}`;
                                 const galleryImages = getHotelGalleryImages(hotel, roomTypeOptions);
                                 // A rate identity is not a property identity. VSR can
@@ -3565,7 +3631,7 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                 );
                                 const hasExactSelectedOption = selectedOptionKey !== '' &&
                                   selectedPropertyMatches &&
-                                  roomTypeOptions.some((option) => isSameHotelSelectionIdentity(option, selectedForStay as any));
+                                  originalRoomOptions.some((option) => isSameHotelSelectionIdentity(option, selectedForStay as any));
                                 const activeOptionKey = getHotelOptionKey(hotel);
                                 const persistedOptionKey = selectedOptionKey ||
                                   (selectedForStay ? getHotelOptionKey(selectedForStay as any) : '');
@@ -4024,14 +4090,24 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                 ].filter((option, index, options) =>
                                   options.findIndex((candidate) => getHotelOptionKey(candidate) === getHotelOptionKey(option)) === index,
                                 );
+                                const shownRoomTypeOptions = isVsrCard && effectiveRooms === 1 && activeMealPlanValue
+                                  ? filterOptions(validRoomTypeOptions, undefined, activeMealPlanValue).filteredByMealPlan
+                                  : validRoomTypeOptions;
                                 const roomTypeVariants = Array.from(
                                   new Map(
-                                    validRoomTypeOptions.map((option) => {
+                                    shownRoomTypeOptions.map((option) => {
                                       const roomTypeValue = String(option.roomTypeName || option.roomType || 'Standard').trim();
                                       return [roomTypeValue.toLowerCase(), roomTypeValue];
                                     }),
                                   ).values(),
                                 );
+                                const refreshedVsrRoomRates = isVsrCard
+                                  ? [...refreshedStayOptions, ...(backgroundRoomOptions || [])].filter((option) =>
+                                      isSameHotelIdentity(option, hotel) &&
+                                      normalizeMealPlanLabel(String(option.mealPlan || '')) === activeMealPlanValue &&
+                                      isSelectableHotel(option),
+                                    )
+                                  : [];
                                 const hasMultipleRoomTypeCategories = shouldShowRoomTypeEditor(
                                   effectiveRooms,
                                   Array.isArray((selectedStayHotel as any).availableRoomTypeCategories) &&
@@ -4354,6 +4430,7 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                       </div>
                                       {effectiveRooms === 1 && roomTypeVariants.length > 0 ? (
   <select
+    aria-label={`Room type for ${hotel.hotelName}`}
     className="w-full max-w-full truncate rounded-md border border-[#e5d9f2] bg-white px-2 py-1 text-[11px] font-semibold text-[#4a4260] outline-none focus:border-[#7c3aed]"
     value={activeRoomTypeValue}
   disabled={
@@ -4363,7 +4440,7 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                         onClick={(e) => {
   e.stopPropagation();
 
-  if (refreshingStayKey !== rowKey) {
+  if (!isVsrCard && refreshingStayKey !== rowKey) {
     void refreshCardHotelRates(hotel, rowKey);
   }
 }}
@@ -4427,9 +4504,11 @@ onChange={(e) => {
                                           }}
                                         >
                                           {roomTypeVariants.map((roomTypeValue) => {
+                                            const rate = findExactOption(refreshedVsrRoomRates, roomTypeValue, activeMealPlanValue);
+                                            const stayTotal = Number(rate?.totalPrice || 0);
                                             return (
                                               <option key={roomTypeValue} value={roomTypeValue}>
-                                                {roomTypeValue}
+                                                {stayTotal > 0 ? `${roomTypeValue} · ${formatCurrency(stayTotal)} total` : roomTypeValue}
                                               </option>
                                             );
                                           })}
@@ -4454,6 +4533,25 @@ onChange={(e) => {
                                                 )}
                                         </p>
                                       )}
+                                      {backgroundRoomOptions === null && (
+                                        <p className="mt-1 text-xs text-gray-500" role="status">Loading room types…</p>
+                                      )}
+                                      {isVsrCard && effectiveRooms === 1 && !batchOffer && !readOnly &&
+                                        !isExpiredItinerary && !hasAvailabilityRestriction && onRefreshSelectedHotel &&
+                                        backgroundRoomOptions?.length === 0 && (
+                                          <button
+                                            type="button"
+                                            className="mt-1 text-xs font-semibold text-[#7c3aed] underline underline-offset-2 disabled:opacity-50"
+                                            aria-label={`Load more room types for ${hotel.hotelName}`}
+                                            disabled={isUpdatingHotel || refreshingStayKey === rowKey}
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              void refreshCardHotelRates(hotel, rowKey);
+                                            }}
+                                          >
+                                            {refreshingStayKey === rowKey ? 'Checking rates…' : 'Load more room types'}
+                                          </button>
+                                        )}
                                       {unavailableRoomTypeSummaries.length > 0 && !hasAvailabilityRestriction && (
                                         <p className="mt-2 text-xs leading-5 text-amber-700">
                                           {unavailableRoomTypeSummaries.join(' ')}

@@ -1,7 +1,7 @@
 import type { AgentOption } from "@/services/accountsManagerApi";
 import type { StayExtensionPreviewResponse } from "@/services/itinerary";
 import type { ItineraryHotelRow, ItineraryHotelTab } from "../ItineraryDetails";
-import type { ItineraryHotelIndexEntry, ItineraryHotelSelectionGroupState, TboBatchMealPlanQuote } from "../itinerary-details/itinerary-details.types";
+import type { ItineraryHotelDetailsResponse, ItineraryHotelIndexEntry, ItineraryHotelSelectionGroupState, TboBatchMealPlanQuote } from "../itinerary-details/itinerary-details.types";
 import type { CostBreakdown, HotelAvailabilityChangeSummary, HotelAvailabilityMeta } from "../itinerary-details/itinerary-details.types";
 import type { SavedTboMultiBatchStay } from "../itinerary-details/utils/tboMultiBatchBookingSelection.utils";
 import type {
@@ -49,6 +49,8 @@ export type HotelSelectionUpdate = {
 
 export type HotelListProps = {
   bottomOfflineBookingTriggerContainer?: HTMLSpanElement | null;
+  // DVI SCRUM-466 fresh offline booking stays
+  loadOfflineBookingHotelDetails?: () => Promise<import("../itinerary-details/itinerary-details.types").ItineraryHotelDetailsResponse>;
   hotelChangeRequest?: { routeId: number; routeDate: string; requestId: number } | null;
   onHotelChangeRequestHandled?: () => void;
   onHotelChangeDialogClosed?: (selectionApplied: boolean) => void;
@@ -123,6 +125,7 @@ export type HotelListProps = {
   planId: number;
   onToggleHotelRates?: (visible: boolean) => void;
   onRefreshSelectedHotel?: (payload: { routeId: number; provider: string; hotelCode: string; groupType?: number }) => Promise<unknown>;
+  onRefreshCommittedHotelSelection?: () => Promise<ItineraryHotelDetailsResponse | null>;
   onRemoveHotelSelection?: (payload: { hotelDetailsId: number }) => Promise<unknown>;
   onResetHotels?: () => Promise<unknown>;
   onShowOfflineHotels?: (routeId?: number) => void | Promise<void>;

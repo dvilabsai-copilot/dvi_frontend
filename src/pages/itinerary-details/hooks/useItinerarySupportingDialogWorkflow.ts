@@ -96,7 +96,7 @@ export function useItinerarySupportingDialogWorkflow({
     setHotelSelectionModal: hotelWorkflowState.setHotelSelectionModal,
     setRoomSelectionModal: hotelWorkflowState.setRoomSelectionModal,
     onRoomSelectionSuccess: async (payload) => {
-      const refreshedHotelDetails = await hotelDataWorkflow.refreshHotelData();
+      const refreshedHotelDetails = await hotelDataWorkflow.refreshCommittedHotelSelection();
       if (!payload?.rooms?.length || !refreshedHotelDetails?.hotels?.length) return;
 
       const normalizedRequestedRoomTypes = new Set(

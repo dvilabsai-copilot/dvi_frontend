@@ -41,8 +41,7 @@ export const HotelListDialogs: React.FC<{
     handleCancelHotelAction,
     setRoomSelectionModal,
     roomSelectionModal,
-    toast,
-    onRefreshSelectedHotel,
+    refreshCommittedHotelSelection,
     pendingHotelRemoval,
     setPendingHotelRemoval,
     isRemovingHotel,
@@ -430,22 +429,7 @@ export const HotelListDialogs: React.FC<{
           provider={roomSelectionModal.provider}
           selected_room_type_title={roomSelectionModal.selected_room_type_title}
           assignedRoomTypes={roomSelectionModal.assignedRoomTypes}
-          onSuccess={async () => {
-            toast.success('Room categories updated successfully');
-            const routeId = Number(roomSelectionModal.itinerary_route_id || 0);
-            const provider = String(roomSelectionModal.provider || '').trim().toLowerCase();
-            const hotelCode = String(roomSelectionModal.hotel_code || '').trim();
-            if (onRefreshSelectedHotel && routeId > 0 && provider && hotelCode) {
-              await onRefreshSelectedHotel({
-                routeId,
-                provider,
-                hotelCode,
-                groupType: Number(roomSelectionModal.group_type || 0),
-              });
-            } else {
-              toast.warning('Hotel availability was not refreshed because the selected hotel identity is incomplete.');
-            }
-          }}
+          onSuccess={() => refreshCommittedHotelSelection(Number(roomSelectionModal.group_type || 0))}
         />
       )}
     </>

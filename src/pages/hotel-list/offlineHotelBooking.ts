@@ -1,10 +1,10 @@
 import { api } from "@/lib/api";
 import { getHotelRoomCategories } from "@/services/hotelRoomCategories";
 import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
-import type { ItineraryHotelRow, ItineraryHotelSelectionRouteState } from "../itinerary-details/itinerary-details.types";
+import type { ItineraryHotelDetailsResponse, ItineraryHotelRow, ItineraryHotelSelectionRouteState } from "../itinerary-details/itinerary-details.types";
 import { getHotelCodeForBooking, inferHotelProvider, normalizeHotelProvider } from "../itinerary-details/utils/hotelBookingNormalization.utils";
 import { isSyntheticPreviousDayBillingRow } from "./earlyCheckInReconciliation";
-import { getEffectiveRoomCount, getHotelBaseAmountPerRoom, isOwnStayRow } from "./hotelList.utils";
+import { buildAuthoritativeSelectedHotelRow, getSelectedHotelRoutePayable, isSameHotelPropertyIdentity, getEffectiveRoomCount, getHotelBaseAmountPerRoom, isOwnStayRow } from "./hotelList.utils";
 
 export const offlineBookingStatusLabels = {
   pending: "Awaiting",
@@ -35,6 +35,8 @@ export type OfflineBookingDetails = {
   status: OfflineBookingStatus;
   rooms: OfflineBookingRoom[];
   cancellationPolicies: Array<{ beforeDate: string; percentage: number }>;
+  // DVI SCRUM-466 cancellation notes and voucher PDF
+  cancellationNotes?: string;
   hotelResponse?: {
     status: OfflineBookingStatus;
     reservationNumber: string;
@@ -135,15 +137,25 @@ export const offlineHotelBookingApi = {
       method: "POST", body: { template, stay, details }, redirectOnForbidden: false,
     }),
   sendVouchers: (
-    planId: number, groupType: number, template: OfflineVoucherTemplate, stays: Array<OfflineVoucherStay & { version: number }>,
+    planId: number, groupType: number, template: OfflineVoucherTemplate, stays: Array<OfflineVoucherStay & { version: number; recipientEmail?: string }>, // DVI SCRUM-466 selected primary recipient and preview notes
   ): Promise<{ results: Array<{
     key: string;
     status: "sent" | "demo" | "partial" | "failed" | "skipped";
     message?: string;
   }> }> =>
-    api(`${endpoint(planId, groupType)}/voucher-emails`, {
-      method: "POST", body: { template, stays }, redirectOnForbidden: false,
-    }),
+    // DVI SCRUM-466 bounded voucher delivery: no automatic retry when a send outcome is unknown.
+    (async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 150000 * Math.max(1, stays.length));
+      try {
+        return await api(`${endpoint(planId, groupType)}/voucher-emails`, {
+          method: "POST", body: { template, stays }, redirectOnForbidden: false, signal: controller.signal,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw new Error("Email delivery response timed out. Delivery is not confirmed. Check the recipient inbox and backend logs before retrying.");
+        throw error;
+      } finally { clearTimeout(timer); }
+    })(),
 };
 
 const toDate = (value?: string | null) => value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
@@ -192,15 +204,76 @@ function roomArrangement(rooms: OfflineBookingRoom[]) {
   return JSON.stringify(rooms.map(({ rate: _rate, ...room }) => room));
 }
 
+// DVI SCRUM-466 child-with-bed supplement mapping
+export type OfflineBookingOccupancy = { extraBedCount?: number; childWithBedCount?: number; childWithoutBedCount?: number };
+
+// The existing voucher has one extra-bed quantity/rate pair. Combine the
+// independently recorded adult and child bed supplements without adding a
+// second charge for occupancy already included in the supplier room fare.
+// DVI SCRUM-466 recorded bed rate parity: carry only missing fields from a matched saved route; never use another hotel or invent a charge.
+const recordedSupplementKeys = [
+  'extraBedCount', 'extraBedRate', 'extraBedAmount', 'extraBedCost', 'totalExtraBedCost',
+  'childWithBedCount', 'childWithBedRate', 'childWithBedAmount', 'childWithBedCost', 'totalChildWithBedCost',
+  'childWithoutBedCount', 'childWithoutBedRate', 'childWithoutBedAmount', 'childWithoutBedCost', 'totalChildWithoutBedCost',
+] as const;
+function missingRecordedSupplements(preferred: Record<string, unknown>, fallback: Record<string, unknown>, ratesOnly = false) {
+  const result: Record<string, unknown> = {};
+  for (const key of recordedSupplementKeys) {
+    if (ratesOnly && !/Count$|Rate$/.test(key)) continue;
+    if (preferred[key] != null || fallback[key] == null) continue;
+    const amountGroup = recordedSupplementKeys.filter(other => other !== key && /Amount$|Cost$/.test(other) &&
+      other.replace(/^total/, '').replace(/Amount$|Cost$/, '').toLowerCase() === key.replace(/^total/, '').replace(/Amount$|Cost$/, '').toLowerCase());
+    if (/Amount$|Cost$/.test(key) && amountGroup.some(other => preferred[other] != null)) continue;
+    result[key] = fallback[key];
+  }
+  return result;
+}
+
+function bedSupplementDefaults(source: Record<string, unknown>, occupancy?: OfflineBookingOccupancy) {
+  const supplement = (quantityValue: unknown, rateValue: unknown, amountValue: unknown, requested?: number) => {
+    const recorded = count(quantityValue);
+    const rate = money(rateValue);
+    const amount = money(amountValue);
+    // Requested counts are authoritative for an unitemized bundled fare.
+    // Do not count a child bed a second time if the supplier put it in extraBedCount.
+    const quantity = requested != null && rate === 0 && amount === 0 ? count(requested) : recorded;
+    const paise = amount > 0 ? Math.round(amount * 100) : recorded * Math.round(rate * 100);
+    if (paise > 0 && quantity === 0) throw new Error('A hotel supplement charge has no recorded quantity. Please check the selected room pricing.');
+    return { quantity, paise };
+  };
+  const adult = supplement(source.extraBedCount, source.extraBedRate,
+    source.extraBedAmount ?? source.extraBedCost ?? source.totalExtraBedCost, occupancy?.extraBedCount);
+  const child = supplement(source.childWithBedCount, source.childWithBedRate,
+    source.childWithBedAmount ?? source.childWithBedCost ?? source.totalChildWithBedCost, occupancy?.childWithBedCount);
+  const without = supplement(source.childWithoutBedCount, source.childWithoutBedRate,
+    source.childWithoutBedAmount ?? source.childWithoutBedCost ?? source.totalChildWithoutBedCost, occupancy?.childWithoutBedCount);
+  const extraBeds = adult.quantity + child.quantity;
+  const bedPaise = adult.paise + child.paise;
+  // Do not round a blended per-bed rate if doing so changes the actual total.
+  // The current two-decimal DTO cannot encode every possible mixed rate.
+  if ((extraBeds && bedPaise % extraBeds !== 0) || (without.quantity && without.paise % without.quantity !== 0)) {
+    throw new Error('Hotel supplement rates cannot be combined exactly into one two-decimal rate. Please review the room allocation.');
+  }
+  return { extraBeds, extraBedRate: extraBeds ? bedPaise / extraBeds / 100 : 0,
+    childrenWithoutBed: without.quantity, childWithoutBedRate: without.quantity ? without.paise / without.quantity / 100 : 0 };
+}
+
 function readRoomDefaults(
   row: ItineraryHotelRow & { roomRate?: number; extraBedRate?: number; childWithoutBedRate?: number },
   roomCount: number,
+  occupancy?: OfflineBookingOccupancy,
 ): OfflineBookingRoom[] {
   const snapshot = row.selectedPriceSnapshot;
+  const snapshotRecord = snapshot && typeof snapshot === 'object' ? snapshot as Record<string, unknown> : {};
+  const supplementSource = { ...row, ...missingRecordedSupplements(row as unknown as Record<string, unknown>, snapshotRecord, true) };
   const breakdown: unknown = snapshot && typeof snapshot === "object" && "roomTypeBreakdown" in snapshot
     ? snapshot.roomTypeBreakdown
     : row.roomTypeBreakdown;
   const rooms: OfflineBookingRoom[] = [];
+  const provider = normalizeHotelProvider(row) || inferHotelProvider(row);
+  // A bundled VSR fare can omit bed counts. Only use requested counts when
+  // a single room category allocation is unambiguous; never copy counts into every room.
+  const bundledOccupancy = provider === "tbo" || provider === "vsr" ? occupancy : undefined;
   const defaultRate = money(row.roomRate, getHotelBaseAmountPerRoom(row, roomCount));
 
   if (Array.isArray(breakdown)) {
@@ -211,10 +284,8 @@ function readRoomDefaults(
         category,
         quantity: Math.max(1, count(room.roomCount, 1)),
         rate: money(room.roomRate ?? room.roomCost, defaultRate),
-        extraBeds: count(room.extraBedCount),
-        extraBedRate: money(room.extraBedRate),
-        childrenWithoutBed: count(room.childWithoutBedCount),
-        childWithoutBedRate: money(room.childWithoutBedRate),
+        ...bedSupplementDefaults(breakdown.length === 1 ? { ...supplementSource, ...room } : room,
+          breakdown.length === 1 ? bundledOccupancy : undefined),
       };
       const sameCategory = rooms.find((item) =>
         item.category === values.category && item.rate === values.rate &&
@@ -232,16 +303,11 @@ function readRoomDefaults(
   if (rooms.length) return rooms;
 
   const category = String(row.displayRoomType || row.roomType || "").trim();
-  const extraBeds = count(row.extraBedCount);
-  const childrenWithoutBed = count(row.childWithoutBedCount);
   return category && category !== "-" ? [{
     category,
     quantity: getEffectiveRoomCount(row, roomCount),
     rate: defaultRate,
-    extraBeds,
-    extraBedRate: money(row.extraBedRate, extraBeds ? (row.totalExtraBedCost ?? 0) / extraBeds : 0),
-    childrenWithoutBed,
-    childWithoutBedRate: money(row.childWithoutBedRate, childrenWithoutBed ? (row.totalChildWithoutBedCost ?? 0) / childrenWithoutBed : 0),
+    ...bedSupplementDefaults(supplementSource as unknown as Record<string, unknown>, bundledOccupancy),
   }] : [];
 }
 
@@ -263,6 +329,7 @@ export function getOfflineBookingStays(
   roomCount: number,
   savedRoutes: ItineraryHotelSelectionRouteState[] = [],
   destinations: Record<number, string> = {},
+  occupancy?: OfflineBookingOccupancy,
 ): OfflineBookingStay[] {
   const selectedRoutes = new Map(savedRoutes.filter(route => route.selectionStatus === "SELECTED")
     .map(route => [route.routeId, route]));
@@ -290,12 +357,18 @@ export function getOfflineBookingStays(
         toDate(night.selected.authoritativeCheckInDate) !== checkIn ||
         toDate(night.selected.authoritativeCheckOutDate) !== checkOut) return [];
 
+      const selectedNight = { ...night.selected.selectedPriceSnapshot, ...night.selected };
+      const matchedNight = rows.find(row => Number(row.itineraryRouteId || row.routeId) === routeId &&
+        hotelKeyFor(row) === hotelKey && String(row.roomType || '').trim() === String(night.selected?.roomType || '').trim() &&
+        String(row.mealPlanCode || row.mealPlan || '').trim().toUpperCase() === String(night.selected?.mealPlan || '').trim().toUpperCase() &&
+        (night.selected?.rateOptionId ? row.rateOptionId === night.selected.rateOptionId :
+          night.selected?.selectionKey ? row.selectionKey === night.selected.selectionKey : false));
       const rooms = readRoomDefaults({
-        ...night.selected.selectedPriceSnapshot,
-        ...night.selected,
+        ...selectedNight,
+        ...missingRecordedSupplements(selectedNight, (matchedNight || {}) as unknown as Record<string, unknown>),
         selectedPriceSnapshot: undefined,
         noOfRooms: night.selected.noOfRooms ?? night.selected.roomCount ?? night.selected.totalRooms,
-      } as ItineraryHotelRow, roomCount);
+      } as ItineraryHotelRow, roomCount, occupancy);
       nights.push({ date, rooms });
       const nextNight = nextDate(date);
       mealPlanSegments.push({ checkIn: date, checkOut: nextNight, mealPlan: String(night.selected.mealPlan || "").trim().toUpperCase() });
@@ -349,7 +422,7 @@ export function getOfflineBookingStays(
     const end = storedNight ? nextDate(routeDate) : toDate(row.checkOutDate);
     const checkOut = end > routeDate ? end : nextDate(routeDate);
     if (!checkOut) return [];
-    const rooms = readRoomDefaults(row, roomCount);
+    const rooms = readRoomDefaults(row, roomCount, occupancy);
     const hotelId = row.canonicalHotelId || row.hotelId;
     const mealPlan = String(row.mealPlanCode || row.mealPlan || "").trim().toUpperCase();
     const stay: OfflineBookingStay = {
@@ -418,6 +491,85 @@ export function getOfflineBookingStays(
     return stay;
   });
   return [...savedStays, ...stays].sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.routeId - b.routeId);
+}
+
+
+// DVI SCRUM-466 fresh offline booking stays: use the persisted selection, not the compact create-page projection.
+export function getPersistedOfflineBookingStays(
+  data: ItineraryHotelDetailsResponse, groupType: number, roomCount: number,
+  destinations: Record<number, string> = {},
+  occupancy?: OfflineBookingOccupancy,
+): OfflineBookingStay[] {
+  const group = data.hotelSelectionState?.find(item => Number(item.groupType) === groupType);
+  const groupRows = (data.hotels || []).filter(row => Number(row.groupType) === groupType &&
+    !(row as ItineraryHotelRow & { deleted?: number }).deleted && !row.isDisplayOnlyFallback &&
+    !isSyntheticPreviousDayBillingRow(row));
+  const routeDestinations = { ...destinations, ...Object.fromEntries((data.hotelAvailability?.stayRoutes || [])
+    .map(route => [route.routeId, route.destination])) };
+  if (!group) {
+    if (data.hotelSelectionState?.length) return [];
+    // Legacy persisted snapshots: never select an inventory-only hotel.
+    const selected = groupRows.filter(row => row.isSelected === true || Number(row.selectionId || 0) > 0 ||
+      String(row.selectionOrigin || '').toUpperCase() === 'USER_SELECTED');
+    const unique = new Map<number, ItineraryHotelRow>();
+    for (const row of selected) {
+      const id = Number(row.itineraryRouteId || row.routeId);
+      if (unique.has(id)) throw new Error('Saved hotel selection is ambiguous. Please check the recommendation and retry.');
+      unique.set(id, row);
+    }
+    return getOfflineBookingStays([...unique.values()], roomCount, [], routeDestinations, occupancy);
+  }
+  const rows = group.routes.flatMap((route): ItineraryHotelRow[] => {
+    const selected = route.selected;
+    if (route.selectionStatus !== 'SELECTED' || !selected?.hotelName) return [];
+    const source = selected as unknown as Record<string, unknown>;
+    const identity = String(selected.selectionKey || selected.rateOptionId || '').trim();
+    const matching = groupRows.filter(row => Number(row.itineraryRouteId || row.routeId) === route.routeId &&
+      isSameHotelPropertyIdentity(row as unknown as Record<string, unknown>, source) &&
+      (identity ? [row.selectionKey, row.rateOptionId, row.optionKey].some(key => String(key || '').trim() === identity) :
+        String(row.roomType || '').trim() === String(selected.roomType || '').trim() &&
+        String(row.mealPlanCode || row.mealPlan || '').trim().toUpperCase() === String(selected.mealPlan || '').trim().toUpperCase()));
+    const exact = matching.find(row => row.isSelected === true) || (matching.length === 1 ? matching[0] : undefined);
+    const base = (exact || {}) as Record<string, unknown>;
+    const authoritative = buildAuthoritativeSelectedHotelRow(base, source);
+    const row = {
+      ...authoritative,
+      ...missingRecordedSupplements({ ...selected.selectedPriceSnapshot, ...source }, base),
+      // Preserve matched persisted base pricing when the compact selection omits it.
+      baseHotelCost: authoritative.baseHotelCost ?? exact?.baseHotelCost,
+      roomRate: authoritative.roomRate ?? base.roomRate,
+      roomTypeBreakdown: authoritative.roomTypeBreakdown ?? exact?.roomTypeBreakdown,
+      groupType, itineraryRouteId: route.routeId, routeId: route.routeId,
+      date: route.routeDate, day: exact?.day || '',
+      destination: routeDestinations[route.routeId] || exact?.destination || '',
+      hotelId: Number(selected.canonicalHotelId || exact?.hotelId || 0),
+      hotelName: selected.hotelName,
+      roomType: selected.roomType || '', mealPlan: selected.mealPlan || '',
+      mealPlanCode: selected.mealPlan || '',
+      category: exact?.category || 0,
+      totalHotelCost: getSelectedHotelRoutePayable(source), totalHotelTaxAmount: 0,
+      noOfRooms: selected.noOfRooms ?? selected.roomCount ?? selected.totalRooms ?? exact?.noOfRooms,
+      itineraryPlanHotelDetailsId: exact?.itineraryPlanHotelDetailsId,
+      isSelected: true,
+      ...(exact?.voucherCancelled ? { voucherCancelled: true } : {}),
+      ...(exact?.manualConfirmationStatus ? { manualConfirmationStatus: exact.manualConfirmationStatus } : {}),
+    } as ItineraryHotelRow;
+    return [row];
+  });
+  // The existing grouping function preserves authoritative multi-night ranges,
+  // distinct nightly rates, split hotels, and previously saved booking identities.
+  const stays = getOfflineBookingStays(rows, roomCount, group.routes, routeDestinations, occupancy);
+  for (const route of group.routes) {
+    const selected = route.selected;
+    if (route.selectionStatus !== 'SELECTED' || !selected?.hotelName ||
+      ['external', 'none', 'self-arranged'].includes(String(selected.provider).toLowerCase()) ||
+      selected.authoritativeParentRouteId !== route.routeId || (selected.authoritativeRouteIds?.length || 0) < 2) continue;
+    if (!stays.some(stay => stay.routeId === route.routeId && stay.checkIn === toDate(selected.authoritativeCheckInDate) &&
+      stay.checkOut === toDate(selected.authoritativeCheckOutDate))) {
+      throw new Error('The complete saved hotel stay is not ready yet. Please retry.');
+    }
+  }
+  return stays;
 }
 
 export function retainExistingBookingRanges(stays: OfflineBookingStay[], bookings: SavedOfflineBooking[]): OfflineBookingStay[] {

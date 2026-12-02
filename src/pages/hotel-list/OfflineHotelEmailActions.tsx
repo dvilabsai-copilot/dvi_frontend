@@ -1,3 +1,4 @@
+// DVI Hotel Stays policy-free V1
 import { useId, useRef, useState, type FormEvent } from "react";
 import { FileText, Loader2, Mail, Send } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -21,11 +22,14 @@ type EmailTarget = {
 };
 
 type VoucherContact = { email: string; phone: string };
-type VoucherToSend = OfflineVoucherStay & { version: number };
+// DVI SCRUM-466 selected primary recipient and preview notes
+type SendMode = "selected" | "all";
+type VoucherToSend = OfflineVoucherStay & { version: number; recipientEmail?: string };
 
-function savedVoucherFor({ stay, details, savedVersion, hasDraft }: EmailTarget): VoucherToSend | undefined {
-  if (hasDraft || savedVersion === undefined || !details.emails.some((email) => email.trim())) return;
-  return { ...offlineVoucherStay(stay), version: savedVersion };
+function savedVoucherFor({ stay, details, savedVersion, hasDraft }: EmailTarget, mode: SendMode): VoucherToSend | undefined {
+  const recipientEmail = details.emails[0]?.trim();
+  if (hasDraft || savedVersion === undefined || !(mode === "selected" ? recipientEmail : details.emails.some(email => email.trim()))) return;
+  return { ...offlineVoucherStay(stay), version: savedVersion, ...(mode === "selected" ? { recipientEmail } : {}) };
 }
 
 type EmailActionsProps = {
@@ -103,8 +107,10 @@ export function OfflineHotelEmailActions({
   const [contactEdits, setContactEdits] = useState<Record<string, VoucherContact>>({});
   const [contactErrors, setContactErrors] = useState<Record<string, string>>({});
   const sendButton = useRef<HTMLButtonElement | null>(null);
+  const [sendMode, setSendMode] = useState<SendMode>("selected");
+  const sendInFlight = useRef(false);
   const contactTargets = all.filter(({ stay }) => contactKeys?.has(offlineBookingKey(stay)));
-  const contactsToSave = contactTargets.filter((target) => !savedVoucherFor(target));
+  const contactsToSave = contactTargets.filter((target) => !savedVoucherFor(target, sendMode));
   const draftTargets = contactsToSave.filter(({ hasDraft }) => hasDraft);
   const firstDraft = draftTargets[0]?.stay;
 
@@ -133,15 +139,18 @@ export function OfflineHotelEmailActions({
         issues,
       });
     } catch (error) {
-      setFeedback({ summary: "", issues: [error instanceof Error ? error.message : "Unable to send vouchers."] });
+      // DVI SCRUM-466 bounded voucher delivery: a network failure can occur after SMTP accepted the message.
+      const message = error instanceof Error ? error.message : "Unable to send vouchers.";
+      setFeedback({ summary: "", issues: [message.includes("before retrying") ? message : message + " Check the recipient inbox and backend logs before retrying."] });
     }
   };
 
-  const send = async (targets: EmailTarget[], button: HTMLButtonElement) => {
-    if (saving || sending || !targets.length) return;
+  const send = async (targets: EmailTarget[], button: HTMLButtonElement, mode: SendMode) => {
+    if (saving || sending || sendInFlight.current || !targets.length) return;
+    setSendMode(mode);
     setFeedback(undefined);
     const vouchers = targets.flatMap((target) => {
-      const saved = savedVoucherFor(target);
+      const saved = savedVoucherFor(target, mode);
       return saved ? [saved] : [];
     });
     if (vouchers.length !== targets.length) {
@@ -151,24 +160,27 @@ export function OfflineHotelEmailActions({
       setContactKeys(new Set(targets.map(({ stay }) => offlineBookingKey(stay))));
       return;
     }
+    sendInFlight.current = true;
     onSendingChange(true);
     try {
       await deliver(vouchers);
     } finally {
+      sendInFlight.current = false;
       onSendingChange(false);
     }
   };
 
   const saveAndSend = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saving || sending || !contactTargets.length || firstDraft) return;
+    if (saving || sending || sendInFlight.current || !contactTargets.length || firstDraft) return;
+    sendInFlight.current = true;
     onSendingChange(true);
     setContactErrors({});
     const vouchers: VoucherToSend[] = [];
     const errors: Record<string, string> = {};
     try {
       for (const target of contactTargets) {
-        const existing = savedVoucherFor(target);
+        const existing = savedVoucherFor(target, sendMode);
         if (existing) {
           vouchers.push(existing);
           continue;
@@ -181,7 +193,7 @@ export function OfflineHotelEmailActions({
             emails: [email.trim(), ...details.emails.filter((address) => address.trim()).slice(1)],
             phone: phone.trim(),
           }, savedVersion ?? 0);
-          vouchers.push({ ...offlineVoucherStay(stay), version: saved.version });
+          vouchers.push({ ...offlineVoucherStay(stay), version: saved.version, ...(sendMode === "selected" ? { recipientEmail: email.trim() } : {}) });
         } catch (error) {
           errors[offlineBookingKey(stay)] = error instanceof Error ? error.message : "Unable to save this booking.";
         }
@@ -193,6 +205,7 @@ export function OfflineHotelEmailActions({
       await deliver(vouchers);
       setContactKeys(undefined);
     } finally {
+      sendInFlight.current = false;
       onSendingChange(false);
     }
   };
@@ -202,13 +215,13 @@ export function OfflineHotelEmailActions({
       {sendTarget && createPortal(
         <div className={styles.hotelSendActions} role="group" aria-label="Send hotel vouchers">
           <Button type="button" variant="outline" size="sm" className={styles.emailOutline}
-            disabled={saving || sending || !selected.length} onClick={(event) => void send(selected, event.currentTarget)}>
-            <Mail aria-hidden="true" /> Send to Selected ({selected.length})
+            disabled={saving || sending || !selected.length} title="Send only to the primary email of each checked hotel, without automatic CC" onClick={(event) => void send(selected, event.currentTarget, "selected")}>
+            {sending && sendMode === "selected" ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Mail aria-hidden="true" />} {sending && sendMode === "selected" ? "Sending selected…" : `Send to Selected (${selected.length})`}
           </Button>
           <Button type="button" size="sm" className={styles.save}
-            disabled={saving || sending || !all.length} onClick={(event) => void send(all, event.currentTarget)}>
-            {sending ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
-            Send to All Hotels
+            disabled={saving || sending || !all.length} onClick={(event) => void send(all, event.currentTarget, "all")}>
+            {sending && sendMode === "all" ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+            {sending && sendMode === "all" ? "Sending all…" : "Send to All Hotels"}
           </Button>
         </div>, sendTarget)}
       {feedback && <div className={styles.emailFeedback} role={feedback.issues.length ? "alert" : "status"}>
@@ -254,7 +267,8 @@ export function OfflineHotelEmailActions({
                           onChange={(event) => setContactEdits({ ...contactEdits, [key]: { ...contact, phone: event.target.value } })} />
                       </label>
                     </div>
-                    {otherEmails.length > 0 && <p className={styles.contactDates}>Also sending to {otherEmails.join(", ")}</p>}
+                    {sendMode === "all" && otherEmails.length > 0 && <p className={styles.contactDates}>Also sending to {otherEmails.join(", ")}</p>}
+                    {sendMode === "selected" && <p className={styles.contactDates}>Only this primary email will receive the voucher.</p>}
                     {contactErrors[key] && <p role="alert" className={styles.error}>{contactErrors[key]}</p>}
                   </fieldset>
                 </li>;

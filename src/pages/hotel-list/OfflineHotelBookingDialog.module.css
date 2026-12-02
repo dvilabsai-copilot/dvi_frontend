@@ -173,7 +173,7 @@
 .voucherValidation .save:hover { background: var(--booking-accent-strong); }
 .emailFeedback { max-height: 90px; overflow: auto; padding: 0 10px 6px; font-size: 0.75rem; color: var(--booking-muted); }
 .emailFeedback[role="alert"] { color: #9d2338; }
-.voucherPreview[data-state] { width: min(calc(100vw - 32px), 880px); max-width: none; padding: 18px; gap: 8px; }
+.voucherPreview[data-state] { width: min(calc(100vw - 32px), 1120px); max-width: none; padding: 18px; gap: 8px; }
 .voucherPreview iframe { width: 100%; height: min(68dvh, 650px); margin-top: 8px; border: 1px solid #e6dfee; border-radius: 6px; }
 .voucherValidation[data-state] {
   width: min(calc(100vw - 32px), 560px);
@@ -1096,3 +1096,14 @@
     margin-top: 19px;
   }
 }
+
+/* DVI Hotel Stays policy-free V1: reclaim the removed column, keep controls readable. */
+.fullWidthWorkspace .stayTable {min-width:850px;width:100%;table-layout:fixed}
+.fullWidthWorkspace .stayTable .dateCol {width:10%}
+.fullWidthWorkspace .stayTable .locationCol {width:13%}
+.fullWidthWorkspace .stayTable .nameCol {width:auto}
+.fullWidthWorkspace .stayTable .contactCol {width:19%}
+.fullWidthWorkspace .stayTable .statusCol {width:15%}
+.fullWidthWorkspace .expandedStayPanels {padding:10px 14px;gap:8px}
+.fullWidthWorkspace .expandedContact {flex:1 1 100%;width:100%;max-width:none;min-width:0}
+@media(max-width:767px){.fullWidthWorkspace .stayTable{min-width:850px}}

@@ -442,6 +442,7 @@ const dviOpenHotelPaneByItinerary = new Map<string, string>();
 
 export const HotelList: React.FC<HotelListProps> = ({
   bottomOfflineBookingTriggerContainer,
+  loadOfflineBookingHotelDetails,
   hotels,
   restrictedHotels = [],
   hotelTabs,
@@ -456,6 +457,7 @@ export const HotelList: React.FC<HotelListProps> = ({
   quoteId, // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Receive quoteId from parent
   planId, // ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ Receive planId from parent
   onRefreshSelectedHotel,
+  onRefreshCommittedHotelSelection,
   allowSelectedRateRefresh = false,
   onRemoveHotelSelection,
   onRefreshHotelAvailability,
@@ -1930,8 +1932,8 @@ useEffect(() => {
   }, [onHotelChangeDialogClosed, onHotelChangeRequestHandled]);
 
 
-  // DVI_HOTEL_CLICK_AWAY_V8: Clicking the page or a non-control area of
-  // the expanded hotel pane closes it. Keep its controls interactive.
+  // DVI_HOTEL_OUTSIDE_ONLY_V9: only clicks outside the expanded hotel row dismiss it.
+  // All internal actions, including non-interactive card space, stay open.
   useEffect(() => {
     if (!expandedRowKey || hotelChangeDialogOpen || showConfirmDialog || isUpdatingHotel) return;
     const onHotelClickAway = (event: MouseEvent) => {
@@ -1940,10 +1942,13 @@ useEffect(() => {
       // Allow a different itinerary day to open in a single click.
       const clickedStay = clicked.closest<HTMLElement>('[data-testid="hotel-row"]');
       if (clickedStay && clickedStay.dataset.hotelPaneKey !== expandedRowKey) return;
-      // Controls in the opened list need their clicks for searching, choosing
-      // hotels and editing room/meal values; do not abort booking requests.
-      const inExpandedOptions = clicked.closest('[data-dvi-expanded-hotel-options="true"]');
-      if (inExpandedOptions && clicked.closest('button, input, select, textarea, a, label, [role="button"], [role="option"], [role="combobox"], [contenteditable="true"]')) return;
+      // DVI_HOTEL_OUTSIDE_ONLY_V9: EVERY click inside the expanded Hotel List is safe,
+      // including empty space, hotel cards, search, room type and meal plan.
+      if (clicked.closest('[data-dvi-expanded-hotel-options="true"]')) return;
+      // Dropdowns and dialogs can render outside the table via React portals.
+      // Treat those as interactions with the opened list, not outside clicks.
+      if (clicked.closest('[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"], [role="dialog"], [cmdk-root]')) return;
+      // Only a genuine click on the surrounding page closes the Hotel List.
       closeExpandedHotelList();
     };
     // Register after the opening click has completed, never during it.
@@ -2405,6 +2410,21 @@ mountedGroupTypes.forEach((groupType) => {
     resolve?.(approved);
   };
 
+  const refreshCommittedHotelSelection = async (groupType: number) => {
+    if (!onRefreshCommittedHotelSelection) return;
+    const refreshed = await onRefreshCommittedHotelSelection();
+    if (!refreshed) {
+      toast.warning("The hotel change was saved, but the itinerary totals could not be refreshed.");
+      return;
+    }
+    setObservedGroupTotals((previous) => {
+      if (!(groupType in previous)) return previous;
+      const next = { ...previous };
+      delete next[groupType];
+      return next;
+    });
+  };
+
   async function chooseTboRecommendation({
     routeId, hotelCode, hotelName, roomType, mealPlan, checkInDate, stayRouteIds, targetGroupType, expectedBatchFare,
   }: {
@@ -2514,30 +2534,15 @@ mountedGroupTypes.forEach((groupType) => {
         status?: string;
         selections?: Array<Record<string, unknown>>;
         affectedRouteIds?: number[];
-        financialSummary?: { overallCost?: number | string | null; costBreakdown?: any };
       };
       if (resolved.status !== "AVAILABLE" || !Array.isArray(resolved.selections) ||
           resolved.selections.length === 0 ||
           resolved.selections.length !== resolved.affectedRouteIds?.length) {
         throw new Error("The server did not save every night of the same-hotel selection.");
       }
-      if (onHotelSelectionsChange) {
-        const updated = Object.fromEntries(resolved.selections.map((selection) => [
-          Number(selection.routeId), {
-            ...selection, provider: "tbo", hotelCode,
-            bookingCode: "", hotelName,
-            netAmount: Number(selection.baseTotalPrice || 0),
-            roomType: String(selection.roomType || roomType),
-            checkInDate, checkOutDate: String((selection.tboMultiBatchStay as any)?.checkOutDate || ""),
-            groupType: chosenGroupType,
-          },
-        ])) as Record<number, HotelSelectionUpdate>;
-        onHotelSelectionsChange(updated, resolved.financialSummary);
-      }
+      await refreshCommittedHotelSelection(chosenGroupType);
+      setDraftRecommendationGroup(null);
       toast.success(hotelName + " selected for all rooms and nights.");
-      // Read the saved selection and financial summary afresh; no stale
-      // preview or unsaved client-only room totals survive the reload.
-      window.location.reload();
       return true;
     } finally {
       batchSelectionInFlight.current = false;
@@ -2615,9 +2620,11 @@ mountedGroupTypes.forEach((groupType) => {
                 groupType={activeGroupType}
                 groupLabel={hotelTabs.find((tab) => Number(tab.groupType) === activeGroupType)?.label}
                 rows={currentHotelRows}
+                loadFreshHotelDetails={loadOfflineBookingHotelDetails}
                 savedRoutes={committedHotelSelectionState.find((group) => group.groupType === activeGroupType)?.routes}
                 destinations={routeDestinationFallback}
                 roomCount={roomCount}
+                occupancy={{ extraBedCount, childWithBedCount, childWithoutBedCount }}
                 groupChanging={isChangingHotelGroup}
                 bottomTriggerContainer={
                   isTravelExpertUIAccount() && !isExpiredItinerary
@@ -2703,8 +2710,7 @@ mountedGroupTypes.forEach((groupType) => {
           handleCancelHotelAction,
           setRoomSelectionModal,
           roomSelectionModal,
-           toast,
-           onRefreshSelectedHotel,
+           refreshCommittedHotelSelection,
            pendingHotelRemoval,
            setPendingHotelRemoval,
            isRemovingHotel,
