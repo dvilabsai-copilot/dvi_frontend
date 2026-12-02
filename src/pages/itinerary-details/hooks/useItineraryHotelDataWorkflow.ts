@@ -41,6 +41,7 @@ export function useItineraryHotelDataWorkflow({
   routeState,
   hotelWorkflowState,
   hotelSelectionState,
+  setActiveHotelListTotal,
   quoteId,
   itineraryPlanId,
   hotelDetails,
@@ -53,6 +54,7 @@ export function useItineraryHotelDataWorkflow({
   routeState: RouteState;
   hotelWorkflowState: HotelWorkflowState;
   hotelSelectionState: HotelSelectionState;
+  setActiveHotelListTotal: HotelSelectionState["setActiveHotelListTotal"];
   quoteId: string | undefined;
   itineraryPlanId: number;
   hotelDetails: RouteState["hotelDetails"];
@@ -166,12 +168,17 @@ export function useItineraryHotelDataWorkflow({
     setSelectedHotelBookingsByGroup({});
     skipAutomaticValidationAfterResetRef.current = true;
     try {
-      return await resetHotels();
+      const result = await resetHotels();
+      if (result) {
+        // The rebuilt snapshot replaces the total from the last hotel edit.
+        setActiveHotelListTotal(0);
+      }
+      return result;
     } catch (error) {
       skipAutomaticValidationAfterResetRef.current = false;
       throw error;
     }
-  }, [resetHotels, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
+  }, [resetHotels, setActiveHotelListTotal, setSelectedHotelBookings, setSelectedHotelBookingsByGroup]);
 
 useEffect(() => {
   if (skipAutomaticValidationAfterResetRef.current) {
