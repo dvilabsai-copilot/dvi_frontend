@@ -15,7 +15,6 @@ import {
 } from "@/pages/itinerary-details/utils/details-dedupe";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
-import { enforceHouseboatNoSightseeingOnPayload } from "./houseboatNoSightseeing"; // DVI_CABS_HOUSEBOAT_NO_SIGHTSEEING_LOCAL_V2
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -25,6 +24,7 @@ export function useCreateItineraryRouteSave(context: Record<string, any>) {
    buildPayload,
 getAdditionalLegPayloads,
 savedEditPlanIds = [],
+requireLoadedEditChain = false,
 inlineRouteStarts = [0],
     routeDetails = [],
     addRouteAfterSaveRef,
@@ -320,7 +320,7 @@ const buildInlineRoutePayloads = (basePayload: any) => {
         row.directVisit === "Yes" ? 1 : 0,
       via_route: row.via || "",
       via_routes: row.via_routes || [],
-    })).map(enforceHouseboatNoSightseeingOnPayload);
+    }));
 
     return {
       ...basePayload,
@@ -382,33 +382,62 @@ const handleSaveWithType = async (
   }
 if (isSavingRef.current) return; // sync guard prevents double-fire before setState re-render
 
-/* DVI_TE_DAILY_450KM_V1: Travel Expert only, 450 km maximum per calendar day, before ANY itinerary persistence. */
+/* DVI_TE_DAILY_450KM_FINAL_SAFE_V2: reject unmeasured legs and aggregate every selected route by calendar date. */
 if (isTravelExpertUIAccount()) {
-  const teDayTotals = new Map<string, { day: string; km: number }>();
   const teRows: any[] = Array.isArray(routeDetails) ? [...routeDetails] : [];
-  if (typeof getAdditionalLegPayloads === "function") {
-    try {
+  let validationError = "";
+  try {
+    if (typeof getAdditionalLegPayloads === "function") {
       const additional = getAdditionalLegPayloads();
       if (Array.isArray(additional)) {
         for (const leg of additional) {
           if (Array.isArray(leg?.routes)) teRows.push(...leg.routes);
         }
       }
-    } catch { /* Other save validation still reports errors normally. */ }
+    }
+  } catch {
+    validationError = "Unable to verify additional itinerary route distances. Please retry before saving.";
   }
+
+  const totalsByDate = new Map<string, number>();
   for (const row of teRows) {
-    const km = Number(String(row?.no_of_km ?? row?.distance_km ?? "").replace(/,/g, "").trim());
-    if (!Number.isFinite(km) || km < 0) continue;
-    const dayName = String(row?.date ?? "").trim() || ("Day " + String(row?.day ?? "?"));
-    const current = teDayTotals.get(dayName)?.km ?? 0;
-    teDayTotals.set(dayName, { day: dayName, km: current + km });
+    if (validationError) break;
+    const source = String(row?.source ?? row?.location_name ?? "").trim();
+    const destination = String(row?.next ?? row?.next_visiting_location ?? "").trim();
+    const hasVia = (Array.isArray(row?.via_routes) && row.via_routes.length > 0) ||
+      Boolean(String(row?.via ?? row?.via_route ?? "").trim());
+    const dayNumber = row?.day ?? row?.no_of_days ?? "?";
+    if (!source || !destination) {
+      if (hasVia) validationError = "Day " + dayNumber + ": Source or destination is missing for the selected Via Route.";
+      continue; // Other existing required-field checks handle incomplete blank rows.
+    }
+    const rawKm = row?.no_of_km ?? row?.distance_km;
+    const textKm = String(rawKm ?? "").replace(/,/g, "").trim();
+    const km = textKm ? Number(textKm) : Number.NaN;
+    const samePlace = source.toLocaleLowerCase() === destination.toLocaleLowerCase();
+    if (!Number.isFinite(km) || km < 0 || (km === 0 && (!samePlace || hasVia))) {
+      validationError = "Day " + dayNumber + ": Travel distance is missing or invalid for " +
+        source + " → " + destination + ". Recalculate the route before saving.";
+      break;
+    }
+    const rawDate = String(row?.date ?? row?.itinerary_route_date ?? "").trim();
+    const ddmmyyyy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawDate);
+    const calendarDate = ddmmyyyy
+      ? ddmmyyyy[3] + "-" + ddmmyyyy[2] + "-" + ddmmyyyy[1]
+      : /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : "";
+    const dayKey = calendarDate || "day:" + String(dayNumber);
+    const total = (totalsByDate.get(dayKey) ?? 0) + km;
+    totalsByDate.set(dayKey, total);
+    if (total > 450) {
+      validationError = "Day " + dayNumber + ": " + total.toFixed(1) +
+        " km exceeds the 450 km daily limit. Shorten the route before saving.";
+      break;
+    }
   }
-  const exceeded = [...teDayTotals.values()].find(({ km }) => km > 450);
-  if (exceeded) {
-    const message = exceeded.day + ": " + exceeded.km.toFixed(1) + " km exceeds the 450 km daily limit. Shorten this day's route before saving.";
+  if (validationError) {
     setShowRouteConfirm(false);
-    setSaveErrorMessage(message);
-    toast({ title: "450 km/day limit exceeded", description: message, variant: "destructive" });
+    setSaveErrorMessage(validationError);
+    toast({ title: "Travel distance validation", description: validationError, variant: "destructive" });
     return;
   }
 }
@@ -443,6 +472,10 @@ try {
   setIsSaving(true);
   setSaveErrorMessage(null);
   setActiveSaveType(type);
+
+  if (requireLoadedEditChain && itineraryPlanId && !savedEditPlanIds.includes(Number(itineraryPlanId))) {
+    throw new Error("Saved itinerary legs are not fully loaded. Reopen the complete journey before saving.");
+  }
 
   // Always rebuild from the latest form state.
   // Do not save using an older cached pendingPayload.
@@ -987,6 +1020,7 @@ const existingCount = savedLegs.length;
 const isAppending = payloads.length > existingCount;
 
 if (isAppending) {
+  if (!window.confirm("Add new legs using the currently saved journey? Changes made to existing saved legs in this session will NOT be saved. Cancel and save those edits separately first if needed.")) return;
   // When adding new legs, preserve all previously saved plans.
   // Prevent unnoticed edits to their original route/day rows.
   for (let index = 0; index < existingCount; index++) {

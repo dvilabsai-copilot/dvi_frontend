@@ -164,13 +164,16 @@ const save = async () => {
     if (!name) { setError("Place Location is required."); return; }
     const latitude = form.via_route_location_lattitude.trim();
     const longitude = form.via_route_location_longitude.trim();
-    if ((latitude && !longitude) || (!latitude && longitude)) {
-      setError("Enter both latitude and longitude, or leave both empty."); return;
+    /* DVI_TE_CREATOR_COORD_REQUIRED_V2: never persist a Via Route that cannot pass the coordinate-based distance check. */
+    if (!latitude || !longitude) {
+      setError("Place Latitude and Longitude are required before saving this Via Route."); return;
     }
-    if (latitude && longitude && (
-      !Number.isFinite(Number(latitude)) || Math.abs(Number(latitude)) > 90 ||
-      !Number.isFinite(Number(longitude)) || Math.abs(Number(longitude)) > 180
-    )) { setError("Enter valid latitude (-90 to 90) and longitude (-180 to 180)."); return; }
+    if (teCoord(latitude, 90) === null || teCoord(longitude, 180) === null) {
+      setError("Enter valid latitude (-90 to 90) and longitude (-180 to 180)."); return;
+    }
+    if (!routeEndpoints || dayTravelKm === null || !Number.isFinite(dayTravelKm) || dayTravelKm <= 0) {
+      setError("Source, destination or daily travel distance is unavailable. Cannot validate this Via Route; please check Locations."); return;
+    }
         /* DVI_TE_DAILY_450KM_V1: reject entered source distance above 450 km before any DB write. */
     const teDistanceFromSource = form.distance_from_source_location.trim();
     if (teDistanceFromSource) {
