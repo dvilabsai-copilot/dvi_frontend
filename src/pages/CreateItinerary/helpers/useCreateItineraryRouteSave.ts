@@ -384,6 +384,8 @@ if (isSavingRef.current) return; // sync guard prevents double-fire before setSt
 
 /* DVI_TE_DAILY_450KM_FINAL_SAFE_V2: reject unmeasured legs and aggregate every selected route by calendar date. */
 if (isTravelExpertUIAccount()) {
+  /* DVI_TE_DIRECT_VIA_450_SAFE_V5: validate real measured days without blocking direct trips for absent mileage.
+     A missing direct-route distance does not imply 0 km. Selected Via Routes MUST be measured. */
   const teRows: any[] = Array.isArray(routeDetails) ? [...routeDetails] : [];
   let validationError = "";
   try {
@@ -409,13 +411,18 @@ if (isTravelExpertUIAccount()) {
     const dayNumber = row?.day ?? row?.no_of_days ?? "?";
     if (!source || !destination) {
       if (hasVia) validationError = "Day " + dayNumber + ": Source or destination is missing for the selected Via Route.";
-      continue; // Other existing required-field checks handle incomplete blank rows.
+      continue;
     }
     const rawKm = row?.no_of_km ?? row?.distance_km;
     const textKm = String(rawKm ?? "").replace(/,/g, "").trim();
     const km = textKm ? Number(textKm) : Number.NaN;
-    const samePlace = source.toLocaleLowerCase() === destination.toLocaleLowerCase();
-    if (!Number.isFinite(km) || km < 0 || (km === 0 && (!samePlace || hasVia))) {
+    const samePlace = source.toLowerCase() === destination.toLowerCase();
+    // Existing direct-route mileage can be unavailable while the user is creating a journey.
+    // Preserve other normal save validations and NEVER write a fabricated distance.
+    if (!hasVia && (textKm === "" || (Number.isFinite(km) && km === 0 && !samePlace))) {
+      continue;
+    }
+    if (!Number.isFinite(km) || km < 0 || (km === 0 && (hasVia || !samePlace))) {
       validationError = "Day " + dayNumber + ": Travel distance is missing or invalid for " +
         source + " → " + destination + ". Recalculate the route before saving.";
       break;
@@ -437,8 +444,7 @@ if (isTravelExpertUIAccount()) {
   if (validationError) {
     setShowRouteConfirm(false);
     setSaveErrorMessage(validationError);
-    toast({ title: "Travel distance validation", description: validationError, variant: "destructive" });
-    return;
+    return; // Main error modal is sufficient; don't show a duplicate toast.
   }
 }
 isSavingRef.current = true;
