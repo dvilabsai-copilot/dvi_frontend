@@ -1901,3 +1901,21 @@ table[data-testid="hotel-list-table"] > tbody > tr > td:nth-child(2) {
   }
 }
 /* DVI_TE_CONFIRMED_ACTIONS_RESPONSIVE_V3_END */
+
+/* DVI_TE_ADD_HOTSPOT_NAV_FORM_JOIN_20261203 */
+/* This route only: eliminate the vacant hero/header strip above the real form.
+ * The floating menu stays in front; fields and controls remain clickable below it.
+ * Other TE routes and every other login retain their current positioning. */
+@media (min-width: 768px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-te-hotspot-add="true"][data-dvi-scroll-mini="false"] .dvi-mmt-main {
+    margin-top: -40px !important;
+    padding-top: 0 !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-te-hotspot-add="true"][data-dvi-scroll-mini="true"] .dvi-mmt-main {
+    margin-top: -28px !important;
+    padding-top: 0 !important;
+  }
+}
+.dvi-mmt-root[data-dvi-te-hotspot-add="true"] .dvi-mmt-main > div > .px-6.py-3 {
+  padding-top: 0 !important;
+}

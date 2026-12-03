@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "react-router-dom";
+import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,6 +19,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
   const location = useLocation();
   const isDviHotspotAddHeader = hideAdminAccountsHotspotFields && !isEdit &&
     /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase());
+  const isTravelExpertAddHotspot = isDviHotspotAddHeader && isTravelExpertUIAccount();
   const [dviHotspotAddSlot, setDviHotspotAddSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     setDviHotspotAddSlot(isDviHotspotAddHeader
@@ -227,9 +229,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
 </div>
   );
 
-  return (
-    <div className="px-6 py-3">
-      {isDviHotspotAddHeader && dviHotspotAddSlot && createPortal(
+  // Travel Expert Add only: keep all five fields inside one actual form card.
+  const dviHotspotQuickFields = (
         <div data-dvi-hotspot-add-quickfields="true" className="grid min-w-0 w-full grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(200px,1.45fr)_minmax(92px,.62fr)_minmax(138px,1fr)_minmax(138px,1fr)_minmax(115px,.73fr)]">
           <div>
                   <Label htmlFor="name">Hotspot Name *</Label>
@@ -294,15 +295,19 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               />
             </div>
           
-        </div>,
-        dviHotspotAddSlot
-      )}
+        </div>
+  );
+
+  return (
+    <div className="px-6 py-3">
+      {isDviHotspotAddHeader && !isTravelExpertAddHotspot && dviHotspotAddSlot &&
+        createPortal(dviHotspotQuickFields, dviHotspotAddSlot)}
       <form id="dvi-hotspot-add-form" onSubmit={handleSubmit} className="space-y-6">
         {/* ----------------------------- Basic Info ---------------------------- */}
         {/* DVI HOTSPOT ADD SECTION ORDER V11: description, locations and media before entry costs (Add only) */}
         {/* DVI HOTSPOT ADD COMPACT AND MONDAY ALL DAYS V12: Add-only compact card, gallery and Monday action */}
         <div className={isDviHotspotAddHeader ? "relative bg-white rounded-lg border p-4 flex flex-col gap-3" : "bg-white rounded-lg border p-6 space-y-4"} data-section="basic-info">
-          <div className={isDviHotspotAddHeader ? "absolute right-4 top-2 z-10" : "flex items-center justify-between gap-3"}>
+          <div className={isTravelExpertAddHotspot ? "flex w-full items-center justify-end" : isDviHotspotAddHeader ? "absolute right-4 top-2 z-10" : "flex items-center justify-between gap-3"}>
             {!isDviHotspotAddHeader && (
               <h2 className="text-lg font-semibold text-primary">Basic Info</h2>
             )}
@@ -316,6 +321,11 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               Back
             </Button>
           </div>
+          {isTravelExpertAddHotspot && (
+            <div data-dvi-te-hotspot-top-fields="true" className="w-full min-w-0">
+              {dviHotspotQuickFields}
+            </div>
+          )}
 
           {/* DVI HOTSPOT SA ACCOUNTS FIRST ROWS V6: four aligned inputs per row for Super Admin / Accounts only */}
           {hideAdminAccountsHotspotFields ? (
