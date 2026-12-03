@@ -1,3 +1,4 @@
+import { isTravelExpertUIAccount } from "@/services/accessControl";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useRef } from "react";
 import { startDviJourney, awaitDviJourneyDetails, cancelDviJourney, completeDviJourneyWithoutDetails, getDviJourneySnapshot } from "@/lib/dviJourneyEvents";
@@ -381,6 +382,65 @@ const handleSaveWithType = async (
   }
 if (isSavingRef.current) return; // sync guard prevents double-fire before setState re-render
 
+/* DVI_TE_DAILY_450KM_FINAL_SAFE_V2: reject unmeasured legs and aggregate every selected route by calendar date. */
+if (isTravelExpertUIAccount()) {
+  const teRows: any[] = Array.isArray(routeDetails) ? [...routeDetails] : [];
+  let validationError = "";
+  try {
+    if (typeof getAdditionalLegPayloads === "function") {
+      const additional = getAdditionalLegPayloads();
+      if (Array.isArray(additional)) {
+        for (const leg of additional) {
+          if (Array.isArray(leg?.routes)) teRows.push(...leg.routes);
+        }
+      }
+    }
+  } catch {
+    validationError = "Unable to verify additional itinerary route distances. Please retry before saving.";
+  }
+
+  const totalsByDate = new Map<string, number>();
+  for (const row of teRows) {
+    if (validationError) break;
+    const source = String(row?.source ?? row?.location_name ?? "").trim();
+    const destination = String(row?.next ?? row?.next_visiting_location ?? "").trim();
+    const hasVia = (Array.isArray(row?.via_routes) && row.via_routes.length > 0) ||
+      Boolean(String(row?.via ?? row?.via_route ?? "").trim());
+    const dayNumber = row?.day ?? row?.no_of_days ?? "?";
+    if (!source || !destination) {
+      if (hasVia) validationError = "Day " + dayNumber + ": Source or destination is missing for the selected Via Route.";
+      continue; // Other existing required-field checks handle incomplete blank rows.
+    }
+    const rawKm = row?.no_of_km ?? row?.distance_km;
+    const textKm = String(rawKm ?? "").replace(/,/g, "").trim();
+    const km = textKm ? Number(textKm) : Number.NaN;
+    const samePlace = source.toLocaleLowerCase() === destination.toLocaleLowerCase();
+    if (!Number.isFinite(km) || km < 0 || (km === 0 && (!samePlace || hasVia))) {
+      validationError = "Day " + dayNumber + ": Travel distance is missing or invalid for " +
+        source + " → " + destination + ". Recalculate the route before saving.";
+      break;
+    }
+    const rawDate = String(row?.date ?? row?.itinerary_route_date ?? "").trim();
+    const ddmmyyyy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawDate);
+    const calendarDate = ddmmyyyy
+      ? ddmmyyyy[3] + "-" + ddmmyyyy[2] + "-" + ddmmyyyy[1]
+      : /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : "";
+    const dayKey = calendarDate || "day:" + String(dayNumber);
+    const total = (totalsByDate.get(dayKey) ?? 0) + km;
+    totalsByDate.set(dayKey, total);
+    if (total > 450) {
+      validationError = "Day " + dayNumber + ": " + total.toFixed(1) +
+        " km exceeds the 450 km daily limit. Shorten the route before saving.";
+      break;
+    }
+  }
+  if (validationError) {
+    setShowRouteConfirm(false);
+    setSaveErrorMessage(validationError);
+    toast({ title: "Travel distance validation", description: validationError, variant: "destructive" });
+    return;
+  }
+}
 isSavingRef.current = true;
 // This begins only after the final route choice, immediately before the actual save API.
 if (context.dviEnableJourneyAnimation) {

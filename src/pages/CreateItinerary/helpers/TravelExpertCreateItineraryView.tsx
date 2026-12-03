@@ -89,6 +89,7 @@ transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes,
     isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
     setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
     continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
+    /* DVI_TE_VIA_450_INLINE_ERROR_V1 */ viaValidationError, clearViaValidationError,
     viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
   } = context;
   // Hide the original itinerary/route editor only for the authorized
@@ -2688,6 +2689,8 @@ enableToursOptimization={
       />
 
       <ViaRouteDialog
+        validationError={viaValidationError}
+        onRouteSelectionChange={clearViaValidationError}
         open={viaDialogOpen}
         onOpenChange={handleViaDialogOpenChange}
         routes={viaRoutes}
