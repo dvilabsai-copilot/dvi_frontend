@@ -81,7 +81,7 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   return (
     <>
       <ImpersonationBanner />
-      <div className={isTravelExpertLayout ? "dvi-mmt-root flex min-h-screen w-full bg-background" : "flex min-h-screen w-full bg-background"} data-dvi-mmt={compactNavInHeader ? "true" : "false"} data-dvi-scroll-mini={isDviMenuCompact ? "true" : "false"} data-dvi-confirmed-detail={isConfirmedDetailLayout ? "true" : undefined} data-dvi-latest-detail={isLatestItineraryDetail ? "true" : undefined} style={{ overflowX: "clip" }}>
+      <div className={isTravelExpertLayout ? "dvi-mmt-root flex min-h-screen w-full bg-background" : "flex min-h-screen w-full bg-background"} data-dvi-mmt={compactNavInHeader ? "true" : "false"} data-dvi-te-hotspot-add={dviHotspotAddHeader ? "true" : undefined} data-dvi-scroll-mini={isDviMenuCompact ? "true" : "false"} data-dvi-confirmed-detail={isConfirmedDetailLayout ? "true" : undefined} data-dvi-latest-detail={isLatestItineraryDetail ? "true" : undefined} style={{ overflowX: "clip" }}>
       {/* Reserve sidebar space only on desktop; mobile uses overlay sheet. */}
       <div
         className={horizontalNavOnCreateItinerary ? "hidden" : "hidden md:block transition-all duration-300 shrink-0"}
@@ -144,13 +144,6 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
               horizontalDesktop={horizontalNavOnCreateItinerary}
             />
           </>
-        )}
-        {dviHotspotAddHeader && (
-          <div className={shell}>
-            <div className="border-b border-border bg-background py-3">
-              <div id="dvi-hotspot-add-header-slot" className="w-full min-w-0" />
-            </div>
-          </div>
         )}
         {horizontalNavOnCreateItinerary && !dviHotspotAddHeader && !isDownloadPackagesPage && !["/confirmed-itinerary", "/agent"].includes(location.pathname.toLowerCase().replace(/\/+$/, "") || "/") && (
           <div className={`${shell} dvi-mmt-page-title`}>
