@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { Pencil, Trash2, Copy, FileSpreadsheet, FileText } from "lucide-react";
+import { Pencil, Trash2, Copy, FileSpreadsheet, FileText, ArrowLeft } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { LocationAutosuggestInput } from "./components/LocationAutosuggestInput";
 import { AutoSuggestSelect } from "@/components/AutoSuggestSelect";
@@ -16,12 +16,25 @@ export function LocationsPreviewView({ context }: { context: Record<string, any>
     </div>
   );
 }
-  return (
-    <div className="p-6 space-y-6">
-      <LocationsPreviewHeader context={context} />
+return (
+  <div className="p-6 space-y-6">
 
-      {/* Location Details Section */}
-      {location && (
+    <div className="flex justify-end">
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => navigate("/locations")}
+        className="gap-2 border-pink-300 text-pink-600 hover:bg-pink-50 hover:text-pink-700"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back
+      </Button>
+    </div>
+
+    <LocationsPreviewHeader context={context} />
+
+    {/* Location Details Section */}
+    {location && (
         <div className="bg-white rounded-lg border p-6">
           <h3 className="text-lg font-semibold mb-6 text-pink-600">Location Details</h3>
 
