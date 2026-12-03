@@ -15,6 +15,8 @@ import {
 } from "@/pages/itinerary-details/utils/details-dedupe";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
+import { locationsApi } from "@/services/locations";
+import { applyResolvedTravelExpertKm, validateTravelExpertDailyKm } from "./travelExpertMeasuredDailyKm";
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -56,6 +58,8 @@ pendingNewAgent,
 
 const isSavingRef =
   useRef(false);
+
+const verifiedTravelExpertKmRef = useRef(new Map<string, number>());
 
 const partialSaveRef =
   useRef<
@@ -203,9 +207,12 @@ const useRouteDateWithExistingTime = (
   return `${datePart}${timePart}`;
 };
 
+const applyVerifiedDistance = (payload: any) =>
+  applyResolvedTravelExpertKm(payload, verifiedTravelExpertKmRef.current);
+
 const buildInlineRoutePayloads = (basePayload: any) => {
   const additionalPayloads: any[] =
-    getAdditionalLegPayloads?.() || [];
+    (getAdditionalLegPayloads?.() || []).map(applyVerifiedDistance);
 
   if (additionalPayloads.length) {
     const legs = [basePayload, ...additionalPayloads];
@@ -348,7 +355,7 @@ const buildInlineRoutePayloads = (basePayload: any) => {
         no_of_days: rows.length,
         no_of_nights: Math.max(0, rows.length - 1),
       },
-      routes,
+      routes: applyResolvedTravelExpertKm({ routes }, verifiedTravelExpertKmRef.current).routes,
       vehicles: (basePayload.vehicles || []).map((vehicle: any) => ({
         ...vehicle,
         vehicle_details_id: 0,
@@ -382,10 +389,10 @@ const handleSaveWithType = async (
   }
 if (isSavingRef.current) return; // sync guard prevents double-fire before setState re-render
 
-/* DVI_TE_DAILY_450KM_FINAL_SAFE_V2: reject unmeasured legs and aggregate every selected route by calendar date. */
+/* DVI_TE_DAILY_450KM_RESOLVE_MISSING_DIRECT_V6: measured road km before saving; never skip a travelled segment. */
+isSavingRef.current = true; // Guard double-clicks BEFORE awaiting the distance API.
+verifiedTravelExpertKmRef.current.clear();
 if (isTravelExpertUIAccount()) {
-  /* DVI_TE_DIRECT_VIA_450_SAFE_V5: validate real measured days without blocking direct trips for absent mileage.
-     A missing direct-route distance does not imply 0 km. Selected Via Routes MUST be measured. */
   const teRows: any[] = Array.isArray(routeDetails) ? [...routeDetails] : [];
   let validationError = "";
   try {
@@ -397,57 +404,23 @@ if (isTravelExpertUIAccount()) {
         }
       }
     }
+    const outcome = await validateTravelExpertDailyKm(teRows, async (source, destination) => {
+      const result = await locationsApi.list({ source, destination, page: 1, pageSize: 1 });
+      return result.rows[0]?.distance_km ?? null;
+    });
+    validationError = outcome.error;
+    if (!validationError) verifiedTravelExpertKmRef.current = outcome.resolvedDirectKm;
   } catch {
-    validationError = "Unable to verify additional itinerary route distances. Please retry before saving.";
-  }
-
-  const totalsByDate = new Map<string, number>();
-  for (const row of teRows) {
-    if (validationError) break;
-    const source = String(row?.source ?? row?.location_name ?? "").trim();
-    const destination = String(row?.next ?? row?.next_visiting_location ?? "").trim();
-    const hasVia = (Array.isArray(row?.via_routes) && row.via_routes.length > 0) ||
-      Boolean(String(row?.via ?? row?.via_route ?? "").trim());
-    const dayNumber = row?.day ?? row?.no_of_days ?? "?";
-    if (!source || !destination) {
-      if (hasVia) validationError = "Day " + dayNumber + ": Source or destination is missing for the selected Via Route.";
-      continue;
-    }
-    const rawKm = row?.no_of_km ?? row?.distance_km;
-    const textKm = String(rawKm ?? "").replace(/,/g, "").trim();
-    const km = textKm ? Number(textKm) : Number.NaN;
-    const samePlace = source.toLowerCase() === destination.toLowerCase();
-    // Existing direct-route mileage can be unavailable while the user is creating a journey.
-    // Preserve other normal save validations and NEVER write a fabricated distance.
-    if (!hasVia && (textKm === "" || (Number.isFinite(km) && km === 0 && !samePlace))) {
-      continue;
-    }
-    if (!Number.isFinite(km) || km < 0 || (km === 0 && (hasVia || !samePlace))) {
-      validationError = "Day " + dayNumber + ": Travel distance is missing or invalid for " +
-        source + " → " + destination + ". Recalculate the route before saving.";
-      break;
-    }
-    const rawDate = String(row?.date ?? row?.itinerary_route_date ?? "").trim();
-    const ddmmyyyy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawDate);
-    const calendarDate = ddmmyyyy
-      ? ddmmyyyy[3] + "-" + ddmmyyyy[2] + "-" + ddmmyyyy[1]
-      : /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : "";
-    const dayKey = calendarDate || "day:" + String(dayNumber);
-    const total = (totalsByDate.get(dayKey) ?? 0) + km;
-    totalsByDate.set(dayKey, total);
-    if (total > 450) {
-      validationError = "Day " + dayNumber + ": " + total.toFixed(1) +
-        " km exceeds the 450 km daily limit. Shorten the route before saving.";
-      break;
-    }
+    validationError = "Unable to verify itinerary route kilometres. Please retry when the Locations API is available.";
   }
   if (validationError) {
+    isSavingRef.current = false;
+    verifiedTravelExpertKmRef.current.clear();
     setShowRouteConfirm(false);
     setSaveErrorMessage(validationError);
-    return; // Main error modal is sufficient; don't show a duplicate toast.
+    return;
   }
 }
-isSavingRef.current = true;
 // This begins only after the final route choice, immediately before the actual save API.
 if (context.dviEnableJourneyAnimation) {
   // DVI_ENTERED_ROUTES_INFINITY_V1: the preview must not change saving or persistence.
@@ -486,7 +459,7 @@ try {
   // Always rebuild from the latest form state.
   // Do not save using an older cached pendingPayload.
   const basePayload =
-    buildPayload();
+    applyVerifiedDistance(buildPayload());
 
   let resolvedPendingAgentId = 0;
 
@@ -1621,6 +1594,7 @@ if (addRouteAfterSaveRef) {
     if (context.dviEnableJourneyAnimation && getDviJourneySnapshot()?.phase === "saving") cancelDviJourney();
     stopSaveProgress();
     isSavingRef.current = false;
+    verifiedTravelExpertKmRef.current.clear();
     setIsSaving(false);
     setActiveSaveType(null);
     setTransportLoadingMessageIndex(0);
