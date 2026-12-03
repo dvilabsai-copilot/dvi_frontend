@@ -5,7 +5,15 @@ import { ItineraryDayGuideCard } from "./ItineraryDayGuideCard";
 import type { ItineraryGuideAssignment } from "../itinerary-details.types";
 
 type SegmentRecord = { type?: string; planOwnWay?: boolean; isManual?: boolean; [key: string]: unknown };
-type DayRecord = { id?: unknown; dayNumber?: unknown; arrival?: unknown; departure?: unknown; segments: SegmentRecord[]; [key: string]: unknown };
+type DayRecord = {
+  id?: unknown;
+  dayNumber?: unknown;
+  arrival?: unknown;
+  departure?: unknown;
+  preferHouseboats?: boolean;
+  segments: SegmentRecord[];
+  [key: string]: unknown;
+};
 type ItineraryDaysContext = {
   displayDays: DayRecord[];
   dayDisplayOffset?: number;
@@ -83,8 +91,17 @@ export function ItineraryDaysSection({ context }: ItineraryDaysSectionProps) {
             String(segment?.type || "").toLowerCase() === "attraction" &&
             (segment.planOwnWay === true || segment.isManual === true),
         );
-        const addHotspotCta = day.segments.find((segment) => segment.type === "hotspot");
-        const canShowAddHotspotButton = !readOnly;
+        const isHouseboatDay =
+  day.preferHouseboats === true;
+
+const addHotspotCta = isHouseboatDay
+  ? undefined
+  : day.segments.find(
+      (segment) => segment.type === "hotspot"
+    );
+
+const canShowAddHotspotButton =
+  !readOnly && !isHouseboatDay;
         const addHotspotLocationName = day.arrival || day.departure || "Location";
        const guideMode = Number(itinerary.guideForItinerary || 0);
 const isWholeItineraryGuideMode = guideMode === 1;

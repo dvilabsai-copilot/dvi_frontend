@@ -167,6 +167,7 @@ export type AvailableHotspot = {
 export type ItineraryDay = {
   id: number;
   dayNumber: number;
+  preferHouseboats?: boolean;
   date: string; // ISO
   departure: string | null;
   arrival: string | null;
