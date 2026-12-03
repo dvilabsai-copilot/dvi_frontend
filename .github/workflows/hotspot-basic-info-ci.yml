@@ -1,0 +1,45 @@
+name: Hotspot Basic Info PR checks
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'src/pages/hotspot/HotspotForm.tsx'
+      - 'src/pages/hotspot/HotspotFormView.tsx'
+      - 'src/pages/hotspot/HotspotList.tsx'
+      - 'src/pages/hotspot/hotspotBasicInfoExcel.ts'
+      - 'src/pages/hotspot/hotspotBasicInfoExcel.test.ts'
+      - 'src/pages/hotspot/hotspotAddFormUi.test.tsx'
+      - 'src/layouts/MainLayout.tsx'
+      - 'src/layouts/TravelExpertMainLayout.tsx'
+      - '.github/workflows/hotspot-basic-info-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hotspot-basic-info:
+    name: Hotspot Basic Info — build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Hotspot Basic Info regression tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+        run: >-
+          npx vitest run
+          src/pages/hotspot/hotspotBasicInfoExcel.test.ts
+          src/pages/hotspot/hotspotAddFormUi.test.tsx
+          --maxWorkers=1 --no-file-parallelism
+      - name: Frontend build
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
+        run: npm run build

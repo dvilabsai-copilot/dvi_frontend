@@ -33,6 +33,7 @@ import {
 import { DeleteModal } from "@/components/hotspot/DeleteModal";
 import { hotspotService, HotspotListItem } from "@/services/hotspotService";
 import { toast } from "sonner";
+import { collectHotspotBasicInfo, makeHotspotBasicInfoXlsx } from "./hotspotBasicInfoExcel";
 
 function to2D(rows: HotspotListItem[]) {
   const headers = [
@@ -64,38 +65,6 @@ function toCSV({ headers, data }: { headers: string[]; data: string[][] }) {
     headers.map(esc).join(","),
     ...data.map((row) => row.map(esc).join(",")),
   ].join("\n");
-}
-
-function toHTMLTable({ headers, data }: { headers: string[]; data: string[][] }) {
-  const th = headers
-    .map(
-      (h) =>
-        `<th style="background:#f3f4f6;border:1px solid #e5e7eb;padding:6px 8px;text-align:left;">${h}</th>`
-    )
-    .join("");
-
-  const trs = data
-    .map(
-      (row) =>
-        `<tr>${row
-          .map(
-            (v) =>
-              `<td style="border:1px solid #e5e7eb;padding:6px 8px;">${v}</td>`
-          )
-          .join("")}</tr>`
-    )
-    .join("");
-
-  return `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Hotspots</title></head>
-<body>
-<table style="border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;font-size:12px;">
-<thead><tr>${th}</tr></thead>
-<tbody>${trs}</tbody>
-</table>
-</body>
-</html>`;
 }
 
 function downloadBlob(name: string, mime: string, content: string) {
@@ -310,6 +279,9 @@ export default function HotspotList() {
   const [initialLoadComplete, setInitialLoadComplete] =
     useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  // DVI HOTSPOT LIST BASIC INFO XLSX V1
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [excelProgress, setExcelProgress] = useState(0);
 
   useEffect(() => {
     load();
@@ -446,11 +418,42 @@ export default function HotspotList() {
     downloadBlob("hotspots.csv", "text/csv;charset=utf-8;", csv);
   };
 
-  const onExcel = () => {
-    if (!canExport) return;
-
-    const html = toHTMLTable(dataset);
-    downloadBlob("hotspots.xls", "application/vnd.ms-excel", html);
+  const onExcel = async () => {
+    if (!canExport || excelBusy || loadFailed || prioritySaving) return;
+    // Export every currently filtered hotspot, not just the visible page.
+    const selection = filtered.map(row => ({ id: row.id, name: row.name }));
+    setExcelBusy(true);
+    setExcelProgress(0);
+    try {
+      // Existing read-only GET /hotspots/:id/form gives the actual saved Basic Info.
+      // Five concurrent requests avoid flooding the API; no new backend route required.
+      const details = await collectHotspotBasicInfo(
+        selection,
+        id => hotspotService.getHotspotForm(id),
+        (finished, total) => {
+          if (finished === total || finished % 10 === 0) setExcelProgress(finished);
+        },
+        5,
+      );
+      const bytes = makeHotspotBasicInfoXlsx(details);
+      const binary = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const blob = new Blob([binary], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'DVI_HOTSPOT_BASIC_INFO.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success('Downloaded Hotspot Basic Info for ' + details.length + ' hotspots');
+    } catch (error) {
+      console.error('Hotspot Basic Info Excel export failed', error);
+      toast.error('Excel download failed. No partial file saved: ' + (error instanceof Error ? error.message : String(error)));
+    } finally {
+      setExcelBusy(false);
+      setExcelProgress(0);
+    }
   };
 
   return (
@@ -545,10 +548,10 @@ export default function HotspotList() {
                   : "bg-emerald-200 text-white cursor-not-allowed"
               }`}
               onClick={onExcel}
-              disabled={!canExport}
+              disabled={!canExport || excelBusy || loadFailed || prioritySaving}
             >
               <FileSpreadsheet className="mr-2 h-4 w-4" />
-              Excel
+              {excelBusy ? `Loading ${excelProgress}/${filtered.length}` : 'Excel'}
             </button>
 
             <button
