@@ -1,3 +1,4 @@
+import { isTravelExpertUIAccount } from "@/services/accessControl";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useRef } from "react";
 import { startDviJourney, awaitDviJourneyDetails, cancelDviJourney, completeDviJourneyWithoutDetails, getDviJourneySnapshot } from "@/lib/dviJourneyEvents";
@@ -14,6 +15,7 @@ import {
 } from "@/pages/itinerary-details/utils/details-dedupe";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
+import { enforceHouseboatNoSightseeingOnPayload } from "./houseboatNoSightseeing"; // DVI_CABS_HOUSEBOAT_NO_SIGHTSEEING_LOCAL_V2
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -23,7 +25,6 @@ export function useCreateItineraryRouteSave(context: Record<string, any>) {
    buildPayload,
 getAdditionalLegPayloads,
 savedEditPlanIds = [],
-requireLoadedEditChain = false,
 inlineRouteStarts = [0],
     routeDetails = [],
     addRouteAfterSaveRef,
@@ -319,7 +320,7 @@ const buildInlineRoutePayloads = (basePayload: any) => {
         row.directVisit === "Yes" ? 1 : 0,
       via_route: row.via || "",
       via_routes: row.via_routes || [],
-    }));
+    })).map(enforceHouseboatNoSightseeingOnPayload);
 
     return {
       ...basePayload,
@@ -381,6 +382,36 @@ const handleSaveWithType = async (
   }
 if (isSavingRef.current) return; // sync guard prevents double-fire before setState re-render
 
+/* DVI_TE_DAILY_450KM_V1: Travel Expert only, 450 km maximum per calendar day, before ANY itinerary persistence. */
+if (isTravelExpertUIAccount()) {
+  const teDayTotals = new Map<string, { day: string; km: number }>();
+  const teRows: any[] = Array.isArray(routeDetails) ? [...routeDetails] : [];
+  if (typeof getAdditionalLegPayloads === "function") {
+    try {
+      const additional = getAdditionalLegPayloads();
+      if (Array.isArray(additional)) {
+        for (const leg of additional) {
+          if (Array.isArray(leg?.routes)) teRows.push(...leg.routes);
+        }
+      }
+    } catch { /* Other save validation still reports errors normally. */ }
+  }
+  for (const row of teRows) {
+    const km = Number(String(row?.no_of_km ?? row?.distance_km ?? "").replace(/,/g, "").trim());
+    if (!Number.isFinite(km) || km < 0) continue;
+    const dayName = String(row?.date ?? "").trim() || ("Day " + String(row?.day ?? "?"));
+    const current = teDayTotals.get(dayName)?.km ?? 0;
+    teDayTotals.set(dayName, { day: dayName, km: current + km });
+  }
+  const exceeded = [...teDayTotals.values()].find(({ km }) => km > 450);
+  if (exceeded) {
+    const message = exceeded.day + ": " + exceeded.km.toFixed(1) + " km exceeds the 450 km daily limit. Shorten this day's route before saving.";
+    setShowRouteConfirm(false);
+    setSaveErrorMessage(message);
+    toast({ title: "450 km/day limit exceeded", description: message, variant: "destructive" });
+    return;
+  }
+}
 isSavingRef.current = true;
 // This begins only after the final route choice, immediately before the actual save API.
 if (context.dviEnableJourneyAnimation) {
@@ -412,10 +443,6 @@ try {
   setIsSaving(true);
   setSaveErrorMessage(null);
   setActiveSaveType(type);
-
-  if (requireLoadedEditChain && itineraryPlanId && !savedEditPlanIds.includes(Number(itineraryPlanId))) {
-    throw new Error("Saved itinerary legs are not fully loaded. Reopen the complete journey before saving.");
-  }
 
   // Always rebuild from the latest form state.
   // Do not save using an older cached pendingPayload.
@@ -960,7 +987,6 @@ const existingCount = savedLegs.length;
 const isAppending = payloads.length > existingCount;
 
 if (isAppending) {
-  if (!window.confirm("Add new legs using the currently saved journey? Changes made to existing saved legs in this session will NOT be saved. Cancel and save those edits separately first if needed.")) return;
   // When adding new legs, preserve all previously saved plans.
   // Prevent unnoticed edits to their original route/day rows.
   for (let index = 0; index < existingCount; index++) {

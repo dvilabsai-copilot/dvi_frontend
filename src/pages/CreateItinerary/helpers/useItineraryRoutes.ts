@@ -1,3 +1,4 @@
+import { isTravelExpertUIAccount } from "@/services/accessControl";
 // FILE: src/pages/CreateItinerary/useItineraryRoutes.ts
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -82,6 +83,9 @@ export function useItineraryRoutes({
   );
     const [viaRoutes, setViaRoutes] = useState<SimpleOption[]>([]);
   const [viaRoutesLoading, setViaRoutesLoading] = useState(false);
+  /* DVI_TE_VIA_450_INLINE_ERROR_V1: visible, accessible Via Route error inside popup. */
+  const [viaValidationError, setViaValidationError] = useState("");
+
   const [activeViaRouteIds, setActiveViaRouteIds] = useState<string[]>([]);
 
   const isViaRouteDisabled = useCallback(
@@ -357,6 +361,7 @@ const routeChanged =
       return;
     }
 
+    setViaValidationError("");
     setActiveViaRouteRow(row);
     setViaDialogOpen(true);
 
@@ -488,14 +493,40 @@ const routeChanged =
       }
     );
 
-    if (!checkData?.success) {
+        /* DVI_TE_DAILY_450KM_V1: Travel Expert only; check this day's whole selected route before accepting a new Via location. */
+    if (isTravelExpertUIAccount()) {
+      const teKmRaw = checkData?.data?.total_km ?? checkData?.total_km ??
+        checkData?.data?.total_distance_km ?? checkData?.total_distance_km ??
+        checkData?.data?.distance_km ?? checkData?.distance_km;
+      const teNewRouteKm = Number(teKmRaw);
+      const teOtherRouteKm = routeDetails.reduce((sum, other) => {
+        if (other.id === activeViaRouteRow.id) return sum;
+        if (activeViaRouteRow.date && other.date) {
+          if (other.date !== activeViaRouteRow.date) return sum;
+        } else if (Number(other.day) !== Number(activeViaRouteRow.day)) return sum;
+        const km = Number(String(other.no_of_km ?? 0).replace(/,/g, ""));
+        return sum + (Number.isFinite(km) && km > 0 ? km : 0);
+      }, 0);
+      const teDailyTotalKm = teNewRouteKm + teOtherRouteKm;
+      if (Number.isFinite(teNewRouteKm) && teDailyTotalKm > 450) {
+        setViaValidationError("Day " + activeViaRouteRow.day + ": " + teDailyTotalKm.toFixed(1) + " km exceeds the 450 km daily limit. This Via Route was not accepted. Choose a closer location.");
+        return;
+      }
+      // Successful server checks must include a measured total; never accept an unmeasured detour.
+      if (checkData?.success && (!Number.isFinite(teNewRouteKm) || teNewRouteKm < 0)) {
+        setViaValidationError("The Via Route distance is unavailable. This location was not accepted; please retry.");
+        return;
+      }
+    }
+
+if (!checkData?.success) {
       const msg =
         checkData?.errors?.result_error || "Distance KM Limit Exceeded !!!";
-      toast({
+      if (isTravelExpertUIAccount()) { setViaValidationError(String(msg)); } else { toast({
         title: "Via Route Limit",
         description: msg,
         variant: "destructive",
-      });
+      }); }
       return;
     }
 
@@ -541,16 +572,17 @@ toast({
 });
   } catch (err) {
     console.error("Via route submit failed", err);
-    toast({
+    if (isTravelExpertUIAccount()) { setViaValidationError(String("Something went wrong while saving via route.")); } else { toast({
       title: "Via Route Error",
       description: "Something went wrong while saving via route.",
       variant: "destructive",
-    });
+    }); }
   }
 };
 
   const handleViaDialogOpenChange = (isOpen: boolean) => {
     setViaDialogOpen(isOpen);
+    if (!isOpen) setViaValidationError("");
     if (!isOpen) {
       setActiveViaRouteRow(null);
       setActiveViaRouteIds([]);
@@ -564,6 +596,8 @@ toast({
     setRouteDetails,
     viaDialogOpen,
     viaRoutes,
+    viaValidationError,
+    clearViaValidationError: () => setViaValidationError(""),
     viaRoutesLoading,
     activeViaRouteRow,
     activeViaRouteIds,
