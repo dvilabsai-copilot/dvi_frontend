@@ -11,6 +11,7 @@ export type City = {
   state_id: number;
   status: 0 | 1;
   state?: State;
+  is_hill_station?: boolean;
 };
 
 type StateDTO = Partial<{ id: number; state_id: number; name: string; state_name: string }>;
@@ -23,6 +24,7 @@ type CityDTO = Partial<{
   status: any;
   state_name: string;
   state: any;
+  is_hill_station: boolean | number | string;
 }>;
 
 type ListResponseDTO<T> = { data: T[]; meta?: any } | T[];
@@ -67,13 +69,14 @@ const toCity = (r: CityDTO): City => {
 
   const state_name = String(nestedStateName ?? "").trim();
 
-  return {
-    city_id,
-    city_name,
-    state_id,
-    status: to01(r.status),
-    state: state_name ? { state_id, state_name } : undefined,
-  };
+return {
+  city_id,
+  city_name,
+  state_id,
+  status: to01(r.status),
+  state: state_name ? { state_id, state_name } : undefined,
+  is_hill_station: to01(r.is_hill_station) === 1,
+};
 };
 
 export const CitiesAPI = {
@@ -120,31 +123,49 @@ export const CitiesAPI = {
     return all;
   },
 
-  async createCity(payload: { city_name: string; state_id: number; status?: number }): Promise<City> {
-    const res = (await api("/cities", {
-      method: "POST",
-      body: {
-        city_name: payload.city_name,
-        state_id: payload.state_id,
-        status: typeof payload.status === "number" ? payload.status : undefined,
-      },
-    })) as OneResponseDTO<CityDTO>;
+async createCity(payload: {
+  city_name: string;
+  state_id: number;
+  status?: number;
+  is_hill_station?: boolean;
+}): Promise<City> {
+  const res = (await api("/cities", {
+    method: "POST",
+    body: {
+      city_name: payload.city_name,
+      state_id: payload.state_id,
+      status: typeof payload.status === "number"
+        ? payload.status
+        : undefined,
+      is_hill_station: payload.is_hill_station,
+    },
+  })) as OneResponseDTO<CityDTO>;
 
-    return toCity(unwrapOne(res));
-  },
+  return toCity(unwrapOne(res));
+},
 
-  async updateCity(cityId: number, payload: { city_name?: string; state_id?: number; status?: number }): Promise<City> {
-    const res = (await api(`/cities/${cityId}`, {
-      method: "PUT",
-      body: {
-        city_name: payload.city_name,
-        state_id: typeof payload.state_id === "number" ? payload.state_id : undefined,
-        status: typeof payload.status === "number" ? payload.status : undefined,
-      },
-    })) as OneResponseDTO<CityDTO>;
+async updateCity(cityId: number, payload: {
+  city_name?: string;
+  state_id?: number;
+  status?: number;
+  is_hill_station?: boolean;
+}): Promise<City> {
+  const res = (await api(`/cities/${cityId}`, {
+    method: "PUT",
+    body: {
+      city_name: payload.city_name,
+      state_id: typeof payload.state_id === "number"
+        ? payload.state_id
+        : undefined,
+      status: typeof payload.status === "number"
+        ? payload.status
+        : undefined,
+      is_hill_station: payload.is_hill_station,
+    },
+  })) as OneResponseDTO<CityDTO>;
 
-    return toCity(unwrapOne(res));
-  },
+  return toCity(unwrapOne(res));
+},
 
   async deleteCity(cityId: number): Promise<void> {
     await api(`/cities/${cityId}`, { method: "DELETE" });

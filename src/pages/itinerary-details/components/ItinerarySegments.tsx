@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, Bell, Building2, Car, Clock, Edit, MapPin, Plus, Ticket, Timer, Trash2 } from "lucide-react";
+import { AlertTriangle, Bell, Building2, Car, Clock, Coffee, Edit, MapPin, Plus, Ticket, Timer, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { isVsrHotel } from "@/pages/hotel-list/hotelList.utils";
@@ -98,6 +98,26 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
     ...(Array.isArray(day.segments) ? day.segments : []),
   ];
   const isTravelExpertLayout = isTravelExpertUIAccount();
+
+  const hasSightseeing = displaySegments.some(
+    (segment) => segment.type === "attraction",
+  );
+
+  const hasAutomaticSightseeing = displaySegments.some(
+    (segment) =>
+      segment.type === "attraction" &&
+      segment.planOwnWay !== true &&
+      segment.isManual !== true,
+  );
+
+  const hasHotelCheckin = displaySegments.some(
+    (segment) => segment.type === "checkin",
+  );
+
+  const showHillStationJourneyMessage =
+    day.hillStationLongJourney === true &&
+    day.preferHouseboats !== true &&
+    !hasAutomaticSightseeing;
 
   return (
                 <div className="space-y-0">
@@ -871,6 +891,26 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                   );
                 })}
 
+                {showHillStationJourneyMessage && (
+                  <div className="mt-3 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+                    <Coffee className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-amber-800">
+                        Relax & Recharge — Long Journey Day
+                      </p>
+
+                      <p className="mt-1 text-sm leading-relaxed text-amber-700">
+                        {hasSightseeing
+                          ? "Today's journey involves an extended drive through hill-station roads. Your selected sightseeing experiences are included while keeping guest comfort, driver rest and safe travel in mind."
+                          : "As today's journey involves an extended drive through hill-station roads, sightseeing is not scheduled to ensure guest comfort, allow time for driver rest and promote a safe travel experience."}
+
+                        {hasHotelCheckin &&
+                          " Enjoy a relaxing evening at your hotel."}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 </div>
   );
