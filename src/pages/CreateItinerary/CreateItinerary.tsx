@@ -525,10 +525,12 @@ const [inlineRouteStarts, setInlineRouteStarts] =
 
 // routes + via routes hook
 const {
+  /* DVI_SA_VIA_450_UI_PARITY_V4 */
   routeDetails,
   setRouteDetails,
     viaDialogOpen,
     viaRoutes,
+    viaValidationError, clearViaValidationError,
     viaRoutesLoading,
     activeViaRouteRow,
     activeViaRouteIds,
@@ -2394,7 +2396,8 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
         isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
         setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
         continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
-        viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+        viaValidationError, clearViaValidationError,
+    viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
     }}
   />
 

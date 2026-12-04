@@ -81,6 +81,7 @@ transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes,
     isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
     setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
     continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
+    viaValidationError, clearViaValidationError,
     viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
   } = context;
 
@@ -1988,6 +1989,9 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
       />
 
       <ViaRouteDialog
+        data-dvi-sa-via-450-modal="true"
+        validationError={viaValidationError}
+        onRouteSelectionChange={clearViaValidationError}
         open={viaDialogOpen}
         onOpenChange={handleViaDialogOpenChange}
         routes={viaRoutes}
