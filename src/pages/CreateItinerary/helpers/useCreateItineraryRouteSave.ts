@@ -1,6 +1,7 @@
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useRef } from "react";
+import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
 import { startDviJourney, awaitDviJourneyDetails, cancelDviJourney, completeDviJourneyWithoutDetails, getDviJourneySnapshot } from "@/lib/dviJourneyEvents";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -211,6 +212,8 @@ const applyVerifiedDistance = (payload: any) =>
   applyResolvedTravelExpertKm(payload, verifiedTravelExpertKmRef.current);
 
 const buildInlineRoutePayloads = (basePayload: any) => {
+  const noVehicleError = stationaryNoVehicleDraftError(routeDetails);
+  if (noVehicleError) throw new Error(noVehicleError);
   const additionalPayloads: any[] =
     (getAdditionalLegPayloads?.() || []).map(applyVerifiedDistance);
 
@@ -319,6 +322,7 @@ const buildInlineRoutePayloads = (basePayload: any) => {
       itinerary_route_id: 0,
       location_name: String(row.source).trim(),
       next_visiting_location: String(row.next).trim(),
+      ...buildDailyVehicleUsageFields(row),
       prefer_houseboats: dayIndex < rows.length - 1 ? row.preferHouseboats : false,
       itinerary_route_date: routeDateToIso(row.date),
       no_of_days: dayIndex + 1,
@@ -380,10 +384,10 @@ const handleSaveWithType = async (
   }
 
   if (partialSaveRef.current) {
-    const { planId, quoteId } = partialSaveRef.current;
+    const { quoteId } = partialSaveRef.current;
     navigate(`/itinerary-details/${quoteId}`, {
       replace: true,
-      state: { partialSave: { planId, quoteId } } satisfies ItineraryDetailsLocationState,
+      state: { partialSave: partialSaveRef.current } satisfies ItineraryDetailsLocationState,
     });
     return;
   }
@@ -460,6 +464,30 @@ try {
   // Do not save using an older cached pendingPayload.
   const basePayload =
     applyVerifiedDistance(buildPayload());
+
+  // Check every independently entered leg, including a No Vehicle selection
+  // that exists only in an embedded child form. Before any create/payment call.
+  const draftLegs = [basePayload, ...(getAdditionalLegPayloads?.() || [])];
+  const hasNoVehicle = hasStandbyPreview(routeDetails) || draftLegs.some(leg =>
+    Array.isArray(leg?.routes) && leg.routes.some((route: any) => route.vehicle_usage === "STANDBY"));
+  if (hasNoVehicle) {
+    if (!isDailyVehicleUsageDraftEnabled()) throw new Error("No Vehicle drafts are not enabled in this environment.");
+    if (pendingNewAgent) throw new Error("Select an existing agent before saving No Vehicle.");
+    if (itineraryPreference === "hotel") throw new Error("No Vehicle is not applicable to hotel-only itineraries.");
+    if (isDefaultItineraryTypeSelected() && (suggestedDefaultRoutes?.length ?? 0) > 0) {
+      throw new Error("No Vehicle supports manually entered drafts, not Smart Booking route alternatives.");
+    }
+    for (const [legIndex, leg] of draftLegs.entries()) {
+      if (!leg.routes?.some((route: any) => route.vehicle_usage === "STANDBY")) continue;
+      if (![2, 3].includes(Number(leg.plan?.itinerary_preference))) throw new Error("Route " + (legIndex + 1) + ": No Vehicle requires a vehicle itinerary.");
+      if (leg.routes.some((route: any) => !route.location_name || !route.next_visiting_location || !route.itinerary_route_date)) throw new Error("Route " + (legIndex + 1) + " is incomplete.");
+    }
+    if (type !== "itineary_basic_info") {
+      toast({ title: "Keeping your selected route", description: "No Vehicle days must not be reordered." });
+      type = "itineary_basic_info";
+      setActiveSaveType(type);
+    }
+  }
 
   let resolvedPendingAgentId = 0;
 
@@ -1099,6 +1127,8 @@ if (!sameRoutes) {
           : null;
 
       if (partial?.planId && partial?.quoteId) {
+        // Do not create subsequent legs when this saved leg has failed pricing.
+        if (partial.code === "VEHICLE_BUILD_FAILED") throw error;
         created = partial;
       } else {
         inlineSaveUncertainRef.current = true;
@@ -1256,6 +1286,8 @@ if (!sameRoutes) {
           : null;
 
       if (partial?.planId && partial?.quoteId) {
+        // Do not create subsequent legs when this saved leg has failed pricing.
+        if (partial.code === "VEHICLE_BUILD_FAILED") throw error;
         saved = partial;
       } else {
         // The server may have committed the plan before a
@@ -1560,6 +1592,12 @@ if (addRouteAfterSaveRef) {
           hotelSearch: partialHotelSearch,
         };
         partialSaveRef.current = partialSaveState;
+        if (partialPayload.code === "VEHICLE_BUILD_FAILED") {
+          setSaveErrorMessage(
+            `Itinerary ${partialQuoteId} was saved, but vehicle pricing failed. No further legs were submitted. Click Save & Continue to open the saved itinerary and recover pricing before adding any remaining legs.`,
+          );
+          return;
+        }
         setSaveErrorMessage(
           partialHotelSearch?.status === "FAILED" && !partialVehicleBuild
             ? "The itinerary was saved, but hotel availability could not be checked. Open the saved itinerary to retry automatically."

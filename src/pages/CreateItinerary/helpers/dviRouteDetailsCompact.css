@@ -1,0 +1,133 @@
+/* Route Details only: fit the available panel instead of forcing horizontal scroll. */
+[data-dvi-route-table-wrap="true"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  container: dvi-route-table / inline-size;
+  overflow: visible !important;
+}
+/* Override older Agent/Cabs wrapper rules only for this table. */
+body [data-field="firstRouteSource"] [data-dvi-te-route="true"] div[data-dvi-route-table-wrap="true"]:has(> table[data-dvi-route-layout="compact"]),
+body [data-dvi-te-route="true"] div[data-dvi-route-table-wrap="true"]:has(> table[data-dvi-route-layout="compact"]) {
+  overflow: visible !important;
+}
+table[data-dvi-route-layout="compact"][data-dvi-route-km],
+body [data-dvi-te-route="true"] div[data-dvi-route-table-wrap="true"] > table[data-dvi-route-layout="compact"][data-dvi-route-km] {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100%;
+  table-layout: fixed !important;
+}
+/* All four column configurations total exactly 100%. */
+table[data-dvi-route-layout="compact"] col[data-dvi-route-column="day"] { width: 7%; }
+table[data-dvi-route-layout="compact"] col[data-dvi-route-column="date"] { width: 14%; }
+table[data-dvi-route-layout="compact"] col[data-dvi-route-column="from"] { width: 28%; }
+table[data-dvi-route-layout="compact"] col[data-dvi-route-column="via"] { width: 11%; }
+table[data-dvi-route-layout="compact"] col[data-dvi-route-column="to"] { width: 26%; }
+table[data-dvi-route-layout="compact"] col[data-dvi-route-column="explore"] { width: 14%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-km="visible"] col[data-dvi-route-column="day"] { width: 7%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-km="visible"] col[data-dvi-route-column="date"] { width: 14%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-km="visible"] col[data-dvi-route-column="from"] { width: 24%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-km="visible"] col[data-dvi-route-column="via"] { width: 11%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-km="visible"] col[data-dvi-route-column="to"] { width: 22%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-km="visible"] col[data-dvi-route-column="km"] { width: 8%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-km="visible"] col[data-dvi-route-column="explore"] { width: 14%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="hidden"] col[data-dvi-route-column="day"] { width: 7%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="hidden"] col[data-dvi-route-column="date"] { width: 14%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="hidden"] col[data-dvi-route-column="from"] { width: 21%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="hidden"] col[data-dvi-route-column="via"] { width: 10%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="hidden"] col[data-dvi-route-column="to"] { width: 21%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="hidden"] col[data-dvi-route-column="usage"] { width: 13%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="hidden"] col[data-dvi-route-column="explore"] { width: 14%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="day"] { width: 7%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="date"] { width: 14%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="from"] { width: 18%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="via"] { width: 10%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="to"] { width: 18%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="usage"] { width: 13%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="km"] { width: 8%; }
+table[data-dvi-route-layout="compact"][data-dvi-route-usage="preview"][data-dvi-route-km="visible"] col[data-dvi-route-column="explore"] { width: 12%; }
+table[data-dvi-route-layout="compact"] thead th {
+  height: auto;
+  padding: 8px 4px;
+  white-space: normal;
+  line-height: 1.3;
+}
+table[data-dvi-route-layout="compact"] tbody td {
+  padding: 6px 4px;
+  vertical-align: middle;
+  min-width: 0;
+}
+table[data-dvi-route-layout="compact"] td[data-dvi-route-column="day"] {
+  white-space: nowrap;
+  font-size: 12px;
+}
+table[data-dvi-route-layout="compact"] td[data-dvi-route-column="date"] input {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 6px;
+  font-size: 12px;
+  text-overflow: clip;
+}
+table[data-dvi-route-layout="compact"] :is(th,td)[data-dvi-route-column="explore"],
+table[data-dvi-route-layout="compact"] td[data-dvi-route-column="via"] {
+  text-align: center;
+}
+table[data-dvi-route-layout="compact"] :is(th,td)[data-dvi-route-column="explore"] > span {
+  max-width: 100%;
+}
+table[data-dvi-route-layout="compact"] td[data-dvi-route-column="from"] input {
+  text-overflow: ellipsis;
+}
+table[data-dvi-route-layout="compact"] td :is(input, button) {
+  min-width: 0;
+  max-width: 100%;
+}
+table[data-dvi-route-layout="compact"] td[data-dvi-route-column="via"] > button,
+table[data-dvi-route-layout="compact"] td[data-dvi-route-column="usage"] button {
+  padding-inline: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* A genuinely narrow panel uses labelled rows rather than clipping controls or scrolling. */
+@container dvi-route-table (max-width: 799px) {
+  table[data-dvi-route-layout="compact"] { display: block; }
+  table[data-dvi-route-layout="compact"] colgroup { display: none; }
+  table[data-dvi-route-layout="compact"] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  table[data-dvi-route-layout="compact"] tbody { display: block; }
+  table[data-dvi-route-layout="compact"] tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 8px;
+    padding: 8px 4px;
+  }
+  table[data-dvi-route-layout="compact"] tbody td {
+    display: block;
+    width: auto;
+    padding: 3px 4px;
+    text-align: left;
+  }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column]::before {
+    display: block;
+    margin-bottom: 4px;
+    color: #4a4260;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column="date"]::before { content: "Travel Date"; }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column="from"]::before { content: "From"; }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column="via"]::before { content: "Via / Enroute"; }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column="to"]::before { content: "To"; }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column="usage"]::before { content: "Vehicle Usage"; }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column="km"]::before { content: "Intercity KM"; }
+  table[data-dvi-route-layout="compact"] td[data-dvi-route-column="explore"]::before { content: "Explore Destination ⓘ"; }
+}
+@container dvi-route-table (max-width: 359px) {
+  table[data-dvi-route-layout="compact"] tbody tr { grid-template-columns: minmax(0, 1fr); }
+}

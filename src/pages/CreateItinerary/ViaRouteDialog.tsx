@@ -2,7 +2,7 @@
 // FILE: src/pages/CreateItinerary/ViaRouteDialog.tsx
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ArrowDown, ArrowUp, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,6 +11,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { TravelExpertViaRouteCreator } from "./TravelExpertViaRouteCreator";
@@ -78,6 +79,7 @@ export const ViaRouteDialog = ({
   }, [isTravelExpert, open, validationError]);
 
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [viaSearch, setViaSearch] = useState("");
   const [createdOptions, setCreatedOptions] = useState<SimpleOption[]>([]);
   const availableRoutes = [...routes, ...createdOptions.filter((option) =>
     !routes.some((existing) => String(existing.id) === String(option.id))
@@ -135,6 +137,7 @@ export const ViaRouteDialog = ({
   const rowsEditedRef = useRef(false);
   useEffect(() => {
     if (!open) {
+      setViaSearch("");
       setCreatedOptions([]);
       setCreatorOpen(false);
     }
@@ -160,6 +163,7 @@ export const ViaRouteDialog = ({
 
     if (activeLegRef.current !== legKey) {
       activeLegRef.current = legKey;
+      setViaSearch("");
       rowsEditedRef.current = false;
     }
 
@@ -215,6 +219,19 @@ export const ViaRouteDialog = ({
           selectedId: "",
         },
       ];
+    });
+  };
+
+  const handleMoveRow = (rowId: number, direction: -1 | 1) => {
+    onRouteSelectionChange?.();
+    rowsEditedRef.current = true;
+    setRows((previous) => {
+      const index = previous.findIndex((row) => row.id === rowId);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= previous.length) return previous;
+      const next = [...previous];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
     });
   };
 
@@ -345,6 +362,16 @@ const handleSubmit = () => {
             </div>
           )}
 
+          {!loading && (
+            <Input
+              aria-label="Search Via Routes"
+              placeholder="Search Via Routes…"
+              value={viaSearch}
+              onChange={(event) => setViaSearch(event.target.value)}
+              className="h-9 border-[#e5d7f6]"
+            />
+          )}
+
           {!loading &&
             rows.map((row, index) => (
               <div
@@ -372,7 +399,10 @@ const handleSubmit = () => {
                       align="start"
                       className="z-[10002] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)]"
                     >
-                      {availableRoutes.map((option) => (
+                      {availableRoutes.filter((option) =>
+                        String(option.id) === row.selectedId ||
+                        String(option.label || "").toLowerCase().includes(viaSearch.trim().toLowerCase())
+                      ).map((option) => (
                         <SelectItem
                           key={option.id}
                           value={String(option.id)}
@@ -385,6 +415,19 @@ const handleSubmit = () => {
                     </SelectContent>
                   </Select>
                 </div>
+
+                <Button type="button" variant="outline" size="icon"
+                  className="h-9 w-9 shrink-0" disabled={index === 0}
+                  aria-label={`Move Via ${index + 1} up`} title="Move up"
+                  onClick={() => handleMoveRow(row.id, -1)}>
+                  <ArrowUp className="h-4 w-4" />
+                </Button>
+                <Button type="button" variant="outline" size="icon"
+                  className="h-9 w-9 shrink-0" disabled={index === rows.length - 1}
+                  aria-label={`Move Via ${index + 1} down`} title="Move down"
+                  onClick={() => handleMoveRow(row.id, 1)}>
+                  <ArrowDown className="h-4 w-4" />
+                </Button>
 
                 {/* Original + icon beside the last Via Route dropdown. */}
                 {index === rows.length - 1 && rows.length < effectiveMaxRoutes && (

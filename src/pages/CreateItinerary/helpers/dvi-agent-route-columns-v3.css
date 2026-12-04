@@ -30,54 +30,54 @@ body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] table colgroup col:nth-child(1) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) colgroup col[data-dvi-route-column="day"] {
     width: 6% !important;
 }
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] table colgroup col:nth-child(2) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) colgroup col[data-dvi-route-column="date"] {
     width: 14% !important;
 }
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] table colgroup col:nth-child(3) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) colgroup col[data-dvi-route-column="from"] {
     width: 21% !important;
 }
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] table colgroup col:nth-child(4) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) colgroup col[data-dvi-route-column="to"] {
     width: 26% !important;
 }
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] table colgroup col:nth-child(5) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) colgroup col[data-dvi-route-column="via"] {
     width: 13% !important;
 }
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] table colgroup col:nth-child(6) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) colgroup col[data-dvi-route-column="explore"] {
     width: 16% !important;
 }
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] table colgroup col:nth-child(7) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) colgroup col[data-dvi-route-column="remove"] {
     width: 4% !important;
 }
 
 /* Show full Enroute Visits and Explore Destination headings */
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] thead th:nth-child(5),
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="via"],
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] thead th:nth-child(6) {
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="explore"] {
     white-space: normal !important;
     overflow: visible !important;
     overflow-wrap: normal !important;
@@ -89,11 +89,11 @@ body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] thead th:nth-child(5) span,
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="via"] span,
 
 body:has(:is([data-agent-create-modes], [data-agent-create-plan]))
 [data-field="firstRouteSource"]
-[data-dvi-te-route="true"] thead th:nth-child(6) span {
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="explore"] span {
     white-space: normal !important;
     flex-wrap: wrap !important;
     justify-content: center !important;

@@ -1746,7 +1746,7 @@ useEffect(() => {
   return () => { for (const el of controls) if (el) el.inert = false; };
 }, [isItinerarySaveFrozen]);
 return (
-  <div className={`p-4 space-y-4 ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
+  <div className={`w-full min-w-0 max-w-full py-4 space-y-4 ${pageMode === "smart-booking" ? "px-4" : "px-0"} ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
 {continueFromPlanId && continuationPlan && (
   <section className="rounded-2xl border border-[#f1e1ed] bg-white shadow-sm">
 
