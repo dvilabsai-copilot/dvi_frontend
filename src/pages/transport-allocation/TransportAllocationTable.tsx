@@ -16,6 +16,10 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { toast } from "sonner";
+import { dateOnly, isExpiredAllocationDeparture, getActionableAllocationApiFailureRows, getAllocationApiIssuePreview, isTransportManagerRole } from "./transportAllocationStatus";
+
+import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 
 import { ItineraryService } from "@/services/itinerary";
 import { api } from "@/lib/api";
@@ -36,6 +40,8 @@ import {
   type AllocationVehicle,
   type AllocationDriver,
 } from "@/services/vehicle-availability";
+
+export { dateOnly, isExpiredAllocationDeparture } from "./transportAllocationStatus";
 
 export type AllocationBooking = {
   itinerary_plan_ID: number;
@@ -166,29 +172,6 @@ function notifyAssignmentChange(
 // DATE HELPERS
 // ===========================================
 
-export function dateOnly(value?: string): string {
-  if (!value) return "";
-
-  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-
-  const dmy = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(value);
-
-  const parts = iso
-    ? [iso[1], iso[2], iso[3]]
-    : dmy
-      ? [dmy[3], dmy[2], dmy[1]]
-      : null;
-
-  if (!parts) return "";
-
-  const result = parts.join("-");
-  const date = new Date(`${result}T00:00:00Z`);
-
-  return Number.isFinite(date.getTime()) &&
-    date.toISOString().slice(0, 10) === result
-    ? result
-    : "";
-}
 function displayDate(value: string) {
   const day = dateOnly(value);
 
@@ -723,6 +706,10 @@ row.locations = unique([
   }
 
   if (fleet.status !== "fulfilled") {
+    // Report the real HTTP error in DevTools without changing any backend or assignment data.
+    console.warn("[Transport Allocation] Vehicle API failed", {
+      itineraryPlanId: planId, reason: errorMessage(fleet.reason),
+    });
     row.warnings.push(
       "Vehicle availability could not be loaded",
     );
@@ -1136,6 +1123,7 @@ function AllocationRow({
   onReload,
   onSavingChange,
   locked,
+  blurExpired,
 }: {
   row: BookingRow;
   onReload: (id: number) => Promise<BookingRow>;
@@ -1144,6 +1132,7 @@ function AllocationRow({
     busy: boolean,
   ) => boolean;
   locked: boolean;
+  blurExpired: boolean;
 }) {
   const b = row.booking;
 
@@ -1973,6 +1962,8 @@ const invalidRecipients = selectedRecipients.filter(
 const nextRecipient =
   selectedRecipients[recipientIndex];
 const cell = "px-4 py-4 align-top text-sm text-[#4a4260]";
+// DVI_PR1195_FOLLOWUP_RETRY_READABLE_TESTED_20261203: only secondary details are softly blurred; booking ID/badge stay sharp.
+const expiredDetailCell = blurExpired ? "blur-[0.7px] hover:blur-0 focus-within:blur-0 transition-[filter] duration-150" : "";
 
 const routeDetails = buildRouteDetails(row);
 function createWhatsAppMessage(
@@ -2154,7 +2145,11 @@ const departureTime =
     : displayTripTime(row.dayView?.trip_end_time);
 
 return (
-    <tr className="border-b border-[#eeeaf2] hover:bg-[#fdfbff]">
+    <tr
+      data-expired-booking={blurExpired ? "true" : undefined}
+      title={blurExpired ? "Expired booking — departure date has passed" : undefined}
+      className={`border-b border-[#eeeaf2] ${blurExpired ? "bg-slate-100/80 hover:bg-slate-100/95 opacity-95" : "hover:bg-[#fdfbff]"}`}
+    >
 
       {/* 1. BOOKING ID */}
 
@@ -2165,6 +2160,11 @@ return (
 >
   {b.booking_quote_id}
 </Link>
+        {blurExpired && (
+          <span className="ml-2 inline-block rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-700">
+            EXPIRED
+          </span>
+        )}
 
         <div className="mt-1 text-xs text-[#817889]">
           {b.primary_customer_name}
@@ -2182,7 +2182,7 @@ return (
 
 {/* 2. ARRIVAL */}
 
-<td className={`${cell} min-w-[150px]`}>
+<td className={`${cell} min-w-[150px] ${expiredDetailCell}`}>
   <div className="space-y-1">
     <div className="font-semibold leading-snug text-[#4a4260]">
       {b.arrival_location || "Arrival location unavailable"}
@@ -2200,7 +2200,7 @@ return (
 
 {/* 3. DEPARTURE */}
 
-<td className={`${cell} min-w-[150px]`}>
+<td className={`${cell} min-w-[150px] ${expiredDetailCell}`}>
   <div className="space-y-1">
     <div className="font-semibold leading-snug text-[#4a4260]">
       {b.departure_location || "Departure location unavailable"}
@@ -2218,7 +2218,7 @@ return (
 
 {/* 4. ROUTE DETAILS */}
 
-<td className={`${cell} min-w-[230px]`}>
+<td className={`${cell} min-w-[230px] ${expiredDetailCell}`}>
   {routeDetails.length > 0 ? (
     <div className="space-y-1.5">
 
@@ -2267,7 +2267,7 @@ return (
 
       {/* 5. VEHICLE NAME */}
 
-      <td className={`${cell} min-w-[200px]`}>
+      <td className={`${cell} min-w-[200px] ${expiredDetailCell}`}>
      <div
   className="h-5 truncate text-sm font-medium leading-5"
   title={row.vehicleNames.join(", ")}
@@ -2385,7 +2385,7 @@ disabled={
 
       {/* 6. CHOOSE DRIVER */}
 
-    <td className={`${cell} min-w-[230px]`}>
+    <td className={`${cell} min-w-[230px] ${expiredDetailCell}`}>
   <div className="mt-7 flex items-center gap-2">
     <select
       className={`${control} !pl-2 !text-xs`}
@@ -2500,7 +2500,7 @@ onChange={e => {
 
  {/* 7. SHARE */}
 
-<td className={`${cell} min-w-[150px]`}>
+<td className={`${cell} min-w-[150px] ${expiredDetailCell}`}>
   <div className="flex flex-col items-center gap-2">
 
     {/* SHARE METHOD DROPDOWN */}
@@ -2805,6 +2805,9 @@ onBlur={e => {
 
 export default function TransportAllocationTable() {
   const [params] = useSearchParams();
+  const roleId = getAuthenticatedRoleId();
+  const blurExpiredRows = isTransportManagerRole(roleId, USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS);
+  const onlyActionableTransportWarnings = blurExpiredRows;
 
   const requestedPlan = Number(
     params.get("planId") || 0,
@@ -3196,6 +3199,13 @@ useEffect(() => {
     r => r.warnings.length > 0,
   ).length;
 
+  // DVI_PR1195_FOLLOWUP_RETRY_READABLE_TESTED_20261203: report only actionable loading errors, not routine historical/assignment warnings.
+  const actionableApiFailureRows = getActionableAllocationApiFailureRows(rows);
+  const actionableApiFailures = actionableApiFailureRows.length;
+  const apiIssuePreview = getAllocationApiIssuePreview(actionableApiFailureRows);
+  const extraApiIssues = Math.max(0, actionableApiFailures - 3);
+  const bannerCount = onlyActionableTransportWarnings ? actionableApiFailures : partial;
+
   const locations = useMemo(
     () => unique(rows.flatMap(r => r.locations)).sort(),
     [rows],
@@ -3505,15 +3515,41 @@ useEffect(() => {
           </p>
         )}
 
-        {partial > 0 && (
-          <p
-            role="status"
-            className="mb-3 rounded-md bg-amber-50 p-3 text-sm text-amber-800"
-          >
-            {partial} booking(s) have incomplete API details.
-            Some location, vehicle or driver filter results
-            may be incomplete. Refresh to retry.
-          </p>
+        {bannerCount > 0 && (
+          onlyActionableTransportWarnings ? (
+            <div role="status" data-dvi-transport-api-warning-v4="true"
+              className="mb-3 flex min-w-0 items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+              <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-200 text-xs font-bold">!</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">
+                  {bannerCount} {bannerCount === 1 ? "booking needs" : "bookings need"} attention
+                </p>
+                <p className="mt-0.5 break-words text-xs leading-5">
+                  {apiIssuePreview || "Vehicle, driver or trip details could not be loaded."}
+                  {extraApiIssues > 0 ? " · +" + extraApiIssues + " more" : ""}
+                  {" — "}Retry affected bookings or use Refresh above.
+                </p>
+              </div>
+              <button type="button" disabled={loading || busy}
+                className="shrink-0 rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                onClick={() => {
+                  // Do NOT retry all historical trips, or duplicate full-table fetches.
+                  for (const failed of actionableApiFailureRows) {
+                    const id = Number(failed.booking.itinerary_plan_ID);
+                    if (Number.isSafeInteger(id) && id > 0) pendingAssignmentRefresh.current.add(id);
+                  }
+                  if (pendingAssignmentRefresh.current.size) {
+                    setAssignmentRefreshVersion(v => v + 1);
+                  }
+                }}
+              >Retry failed</button>
+            </div>
+          ) : (
+            <p role="status" className="mb-3 rounded-md bg-amber-50 p-3 text-sm text-amber-800">
+              {partial} booking(s) have incomplete API details.
+              Some location, vehicle or driver filter results may be incomplete. Refresh to retry.
+            </p>
+          )
         )}
 
         <div className="overflow-x-auto">
@@ -3579,6 +3615,7 @@ useEffect(() => {
                     <AllocationRow
                       key={`${version}:${row.booking.itinerary_plan_ID}`}
                       row={row}
+                      blurExpired={blurExpiredRows && isExpiredAllocationDeparture(row.booking.departure_date)}
                       onReload={reloadRow}
                       onSavingChange={changeBusy}
                       locked={

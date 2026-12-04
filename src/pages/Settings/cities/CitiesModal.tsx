@@ -23,7 +23,8 @@ import type { State } from "@/services/citiesService";
 
 export type CityFormValues = {
   city_name: string;
-  state_id: string; // keep string for Select; convert to Number on submit
+  state_id: string;
+  is_hill_station: boolean;
 };
 
 export function CitiesModal(props: {
@@ -36,20 +37,21 @@ export function CitiesModal(props: {
 }) {
   const { open, mode, states, initial, onClose, onSubmit } = props;
 
-  const [values, setValues] = useState<CityFormValues>({
-    city_name: "",
-    state_id: "",
-  });
+const [values, setValues] = useState<CityFormValues>({
+  city_name: "",
+  state_id: "",
+  is_hill_station: false,
+});
 
-  useEffect(() => {
-    if (!open) return;
-    setValues(
-      initial ?? {
-        city_name: "",
-        state_id: "",
-      }
-    );
-  }, [open, initial]);
+useEffect(() => {
+  if (!open) return;
+
+  setValues({
+    city_name: initial?.city_name ?? "",
+    state_id: initial?.state_id ?? "",
+    is_hill_station: initial?.is_hill_station ?? false,
+  });
+}, [open, initial]);
 
   const title = mode === "create" ? "Add City" : "Update City";
 
@@ -106,17 +108,51 @@ export function CitiesModal(props: {
             </Select>
           </div>
 
-          {/* City */}
-          <div className="space-y-2">
-            <Label>
-              City Name <span className="text-red-500">*</span>
-            </Label>
-            <Input
-              value={values.city_name}
-              onChange={(e) => setValues((p) => ({ ...p, city_name: e.target.value }))}
-              placeholder="Enter the City Name"
-            />
-          </div>
+    {/* City */}
+<div className="space-y-2">
+  <Label>
+    City Name <span className="text-red-500">*</span>
+  </Label>
+  <Input
+    value={values.city_name}
+    onChange={(e) =>
+      setValues((p) => ({
+        ...p,
+        city_name: e.target.value,
+      }))
+    }
+    placeholder="Enter the City Name"
+  />
+</div>
+
+{/* Hill Station */}
+<div className="rounded-md border p-3 space-y-2">
+  <div className="flex items-center gap-3">
+    <input
+      id="city-hill-station"
+      type="checkbox"
+      checked={values.is_hill_station}
+      onChange={(e) =>
+        setValues((p) => ({
+          ...p,
+          is_hill_station: e.target.checked,
+        }))
+      }
+      className="h-4 w-4 cursor-pointer accent-primary"
+    />
+
+    <Label
+      htmlFor="city-hill-station"
+      className="cursor-pointer"
+    >
+      Hill Station Location
+    </Label>
+  </div>
+
+  <p className="text-xs text-muted-foreground">
+    Classify this city as a hill station for itinerary planning.
+  </p>
+</div>
         </div>
 
         <DialogFooter className="flex items-center justify-between sm:justify-between">

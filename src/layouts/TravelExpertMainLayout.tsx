@@ -49,6 +49,9 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   }, []);
   // DVI_ROLE8_ONLY_GUARD_20261027: UI redesign belongs ONLY to Travel Expert login (role 8).
   const isTravelExpertLayout = isTravelExpertUIAccount();
+  // DVI HOTSPOT ADD HEADER V10: preserve TE horizontal navigation, but show a form-header slot on Add only.
+  const dviHotspotAddHeader = isTravelExpertLayout &&
+    /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase());
   // DVI_TE_CONFIRMED_ACTIONS_NO_EMPTY_SLOT_V2: confirmed-list itinerary detail URL only.
   const isConfirmedDetailLayout =
     isTravelExpertLayout &&
@@ -78,7 +81,7 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   return (
     <>
       <ImpersonationBanner />
-      <div className={isTravelExpertLayout ? "dvi-mmt-root flex min-h-screen w-full bg-background" : "flex min-h-screen w-full bg-background"} data-dvi-mmt={compactNavInHeader ? "true" : "false"} data-dvi-scroll-mini={isDviMenuCompact ? "true" : "false"} data-dvi-confirmed-detail={isConfirmedDetailLayout ? "true" : undefined} data-dvi-latest-detail={isLatestItineraryDetail ? "true" : undefined} style={{ overflowX: "clip" }}>
+      <div className={isTravelExpertLayout ? "dvi-mmt-root flex min-h-screen w-full bg-background" : "flex min-h-screen w-full bg-background"} data-dvi-mmt={compactNavInHeader ? "true" : "false"} data-dvi-te-hotspot-add={dviHotspotAddHeader ? "true" : undefined} data-dvi-scroll-mini={isDviMenuCompact ? "true" : "false"} data-dvi-confirmed-detail={isConfirmedDetailLayout ? "true" : undefined} data-dvi-latest-detail={isLatestItineraryDetail ? "true" : undefined} style={{ overflowX: "clip" }}>
       {/* Reserve sidebar space only on desktop; mobile uses overlay sheet. */}
       <div
         className={horizontalNavOnCreateItinerary ? "hidden" : "hidden md:block transition-all duration-300 shrink-0"}
@@ -112,12 +115,16 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
               />
             </div>
             <div className="dvi-mmt-actions-slot min-w-0">
+              {dviHotspotAddHeader ? (
+                <button type="button" className="rounded-md border border-white/40 px-3 py-2 text-xs font-medium text-white md:hidden" onClick={() => setMobileMenuOpen(true)}>Menu</button>
+              ) : (
               <Topbar
                 onMobileMenuToggle={() => setMobileMenuOpen(!mobileMenuOpen)}
                 movePageTitleBelowNav={horizontalNavOnCreateItinerary}
                 compactHorizontalHeader
                 compactOnScroll={isDviMenuCompact}
               />
+              )}
             </div>
             </div>
           </div>
@@ -138,7 +145,7 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
             />
           </>
         )}
-        {horizontalNavOnCreateItinerary && !isDownloadPackagesPage && !["/confirmed-itinerary", "/agent"].includes(location.pathname.toLowerCase().replace(/\/+$/, "") || "/") && (
+        {horizontalNavOnCreateItinerary && !dviHotspotAddHeader && !isDownloadPackagesPage && !["/confirmed-itinerary", "/agent"].includes(location.pathname.toLowerCase().replace(/\/+$/, "") || "/") && (
           <div className={`${shell} dvi-mmt-page-title`}>
             <h4 className="py-3 text-xl font-bold text-foreground sm:text-2xl">
               {getDviPageTitle(location.pathname.toLowerCase(), getAuthenticatedRoleId() === USER_ROLES.AGENT)}

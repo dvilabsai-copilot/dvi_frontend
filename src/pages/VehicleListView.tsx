@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
-import { VehicleVendorInlineSummary } from "./VehicleVendorInlineSummary";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { SuperAdminCumulativeVehicleComparison } from "./SuperAdminCumulativeVehicleComparison";
@@ -428,13 +427,9 @@ style={showSharedVehicleLayout
         aria-label={`${isSuperAdminVehicleListExpanded ? "Collapse" : "Expand"} vehicle list for ${vehicleTypeLabel}`}
         className="inline-flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-purple-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
       >
-        <span className="text-base font-bold uppercase">
-          VEHICLE LIST FOR{" "}
-
-<span className="text-purple-600">
-  "{vehicleUpgradeDisplayLabel}"
+     <span className="text-base font-bold uppercase text-purple-600">
+  {vehicleUpgradeDisplayLabel}
 </span>
-        </span>
 
         {isSuperAdminVehicleListExpanded ? (
           <ChevronDown
@@ -449,40 +444,16 @@ style={showSharedVehicleLayout
         )}
       </button>
     ) : (
-      <h5 className="text-base font-bold uppercase">
-        VEHICLE LIST FOR{" "}
-        <span className="text-purple-600">
-  "{vehicleUpgradeDisplayLabel}"
-</span>
-      </h5>
+   <h5 className="text-base font-bold uppercase text-purple-600">
+  {vehicleUpgradeDisplayLabel}
+</h5>
     )}
-
-{showSuperAdminVendorComparison &&
-  showVendorDetails && (
-    <VehicleVendorInlineSummary
-      vehicles={sortedVehicles}
-      selectedVendorEligibleId={selectedVendorEligibleId}
-      resolveVehicleDisplayAmount={resolveVehicleDisplayAmount}
-      formatCurrencyINR={formatCurrencyINR}
-      vehicleTypeLabel={String(vehicleTypeLabel ?? "")}
-      hideSelectedPrice={
-        canUseVehicleUpgrade &&
-        selectedVehiclePrice !== null
-      }
-    />
-  )}
 
 {isAgent && selectedVehicle && (
   <span className="pl-1 text-sm font-semibold text-purple-800">
     {selectedVehicle.vehicleOrigin || "Selected vehicle"}
   </span>
 )}
-
-    {dateRange && (
-      <span className="pl-1 text-sm text-gray-600">
-        {dateRange}
-      </span>
-    )}
   </div>
 
   {/* MIDDLE: Selected vehicle quotation */}

@@ -84,6 +84,7 @@ describe('VSR mixed occupancy room allocations', () => {
     { name: 'mixed occupancies with equal supplier day rates', adults: [3, 3, 2, 2], rates: [5279.45, 5279.45, 5279.45, 5279.45], explain: true },
     { name: 'identical occupancies', adults: [2, 2], rates: [5279.45, 5279.45], explain: false },
     { name: 'different supplier day rates', adults: [3, 2], rates: [6000, 4000], explain: false },
+    { name: 'a zero-priced room', adults: [3, 2], rates: [6000, 0], explain: false },
     { name: 'one room', adults: [3], rates: [5279.45], explain: false },
   ])('explains allocations only for $name', ({ adults, rates, explain }) => {
     const total = rates.reduce((sum, rate) => sum + rate, 0);
@@ -100,6 +101,38 @@ describe('VSR mixed occupancy room allocations', () => {
     expect(Boolean(screen.queryByText('Combined quote · room allocations'))).toBe(explain);
     adults.forEach((count, index) => expect(screen.getByText(`Room ${index + 1} · ${count} adults`)).toBeInTheDocument());
     expect(screen.getByText('Total').parentElement).toHaveTextContent(total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  });
+
+  it.each([
+    { name: 'a selected subtotal', selectedSubtotal: 11183.80 },
+    { name: 'only the selected payable', selectedSubtotal: undefined },
+  ])('uses $name when a saved supplier breakdown conflicts with the selected rate', ({ selectedSubtotal }) => {
+    const hotel = {
+      provider: 'tbo',
+      totalRoomCost: 16033.21,
+      hotelMarginBaseAmount: selectedSubtotal,
+      hotelMarginPercentage: 10,
+      hotelMarginAmount: 1118.38,
+      selectedPriceSnapshot: JSON.stringify({
+        tboRoomNightBreakdown: [
+          { date: '2026-12-18', roomNumber: 1, adults: 2, allInAmount: 16033.21, nightTotal: 16033.21 },
+          { date: '2026-12-19', roomNumber: 1, adults: 2, allInAmount: 11183.80, nightTotal: 11183.80 },
+        ],
+      }),
+    };
+    render(<HotelRowPriceTooltip hotel={hotel as any} grandTotal={12302.18} roomCount={1} routeDate="2026-12-18">Price</HotelRowPriceTooltip>);
+    openTooltip();
+    expect(screen.queryByText('Room 1 · 2 adults')).toBeNull();
+    expect(screen.queryByText(/16,033\.21/)).toBeNull();
+    expect(screen.getByText('Grand Total').parentElement).toHaveTextContent('₹ 12,302.18');
+    if (selectedSubtotal !== undefined) {
+      expect(screen.getByText('Room Cost').parentElement).toHaveTextContent('1 × ₹ 11,183.80 = ₹ 11,183.80');
+      expect(screen.getByText('Total').parentElement).toHaveTextContent('₹ 11,183.80');
+      expect(screen.getByText('Hotel Margin (10%)').parentElement).toHaveTextContent('₹ 1,118.38');
+    } else {
+      expect(screen.queryByText('Total')).toBeNull();
+      expect(screen.queryByText('Hotel Margin (10%)')).toBeNull();
+    }
   });
 });
 

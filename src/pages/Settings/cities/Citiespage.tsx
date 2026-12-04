@@ -294,17 +294,19 @@ export function CitiesPage() {
   const handleModalSubmit = async (v: CityFormValues) => {
     try {
       if (modalMode === "create") {
-        await citiesService.createCity({
-          city_name: v.city_name.trim(),
-          state_id: Number(v.state_id),
-        });
+      await citiesService.createCity({
+  city_name: v.city_name.trim(),
+  state_id: Number(v.state_id),
+  is_hill_station: v.is_hill_station,
+});
         toast.success("City created");
       } else {
         if (!editing) throw new Error("Missing record to update");
-        await citiesService.updateCity(editing.city_id, {
-          city_name: v.city_name.trim(),
-          state_id: Number(v.state_id),
-        });
+      await citiesService.updateCity(editing.city_id, {
+  city_name: v.city_name.trim(),
+  state_id: Number(v.state_id),
+  is_hill_station: v.is_hill_station,
+});
         toast.success("City updated");
       }
 
@@ -438,8 +440,9 @@ export function CitiesPage() {
               <TableHead>S.NO</TableHead>
               <TableHead>ACTION</TableHead>
               <TableHead>CITY ID</TableHead>
-              <TableHead>STATE</TableHead>
-              <TableHead>CITY</TableHead>
+             <TableHead>STATE</TableHead>
+<TableHead>CITY</TableHead>
+<TableHead>HILL STATION</TableHead>
             </TableRow>
           </TableHeader>
 
@@ -467,15 +470,19 @@ export function CitiesPage() {
                   {r.state?.state_name || "N/A"}
                 </TableCell>
 
-                <TableCell className="text-slate-600 font-medium">
-                  {r.city_name || "--"}
-                </TableCell>
+              <TableCell className="text-slate-600 font-medium">
+  {r.city_name || "--"}
+</TableCell>
+
+<TableCell>
+  {r.is_hill_station ? "Yes" : "No"}
+</TableCell>
               </TableRow>
             ))}
 
             {paginated.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8 text-slate-500">
+                <TableCell colSpan={6} className="text-center py-8 text-slate-500">
                   No cities found
                 </TableCell>
               </TableRow>
@@ -521,13 +528,21 @@ export function CitiesPage() {
         open={modalOpen}
         mode={modalMode}
         states={states}
-        initial={
-          editing
-            ? { city_name: editing.city_name, state_id: String(editing.state_id) }
-            : selectedStateId && selectedStateId !== "all"
-              ? { city_name: "", state_id: selectedStateId }
-              : undefined
+      initial={
+  editing
+    ? {
+        city_name: editing.city_name,
+        state_id: String(editing.state_id),
+        is_hill_station: editing.is_hill_station ?? false,
+      }
+    : selectedStateId && selectedStateId !== "all"
+      ? {
+          city_name: "",
+          state_id: selectedStateId,
+          is_hill_station: false,
         }
+      : undefined
+}
         onClose={() => {
           setModalOpen(false);
           setEditing(null);

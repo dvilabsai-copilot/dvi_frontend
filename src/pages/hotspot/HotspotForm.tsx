@@ -3,7 +3,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import type { HotspotAnchor } from "@/pages/itinerary-details/itinerary-details.types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,6 +60,8 @@ export default function HotspotForm() {
   const location = useLocation();
   const { id } = useParams();
   const isEdit = !!id;
+  const hotspotRoleId = getAuthenticatedRoleId();
+  const hideAdminAccountsHotspotFields = hotspotRoleId === USER_ROLES.ADMIN || hotspotRoleId === USER_ROLES.ACCOUNTS || isTravelExpertUIAccount(); // DVI HOTSPOT SA ACCOUNTS HIDE V2; DVI HOTSPOT TE PARITY V9
   type FitHereReturnContext = {
     returnTo: string;
     planId: number | null;
@@ -119,6 +122,9 @@ export default function HotspotForm() {
   // Persist after a successful master save: a subsequent upload failure must not
   // create a duplicate hotspot when the user clicks Save again.
   const savedHotspotIdRef = useRef<number | null>(null);
+  // Preserve real database row IDs on edit; the backend otherwise replaces parking-charge rows.
+  const preservedParkingChargeRowsRef = useRef<Array<{ id: number | string; vehicleTypeId: number; charge: number }>>([]);
+  const parkingChargeSnapshotReadyRef = useRef(false);
   const uploadedGalleryFilesRef = useRef<Set<File>>(new Set());
   const [timingSaving, setTimingSaving] = useState(false);
   const timingSaveLock = useRef(false);
@@ -193,6 +199,20 @@ useEffect(() => {
       setLoading(true);
       const j = await hotspotService.getHotspotForm(hotspotId);
       const p = j.payload;
+      if (hideAdminAccountsHotspotFields) {
+        const rows = p.parkingCharges;
+        if (!Array.isArray(rows) || rows.some((row) =>
+          !/^\d+$/.test(String(row.id ?? "")) || Number(row.id) <= 0 ||
+          !Number.isSafeInteger(Number(row.vehicleTypeId)) || Number(row.vehicleTypeId) <= 0 ||
+          !Number.isFinite(Number(row.charge)) || Number(row.charge) < 0
+        )) {
+          throw new Error("Parking charge IDs could not be verified; hotspot editing was blocked to protect existing data.");
+        }
+        preservedParkingChargeRowsRef.current = rows.map((row) => ({
+          id: row.id!, vehicleTypeId: Number(row.vehicleTypeId), charge: Number(row.charge),
+        }));
+        parkingChargeSnapshotReadyRef.current = true;
+      }
       setForm({
         id: p.id,
         name: p.hotspot_name,
@@ -346,6 +366,10 @@ useEffect(() => {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading || timingSaveLock.current) return;
+    if (hideAdminAccountsHotspotFields && isEdit && !parkingChargeSnapshotReadyRef.current) {
+      toast.error("Hotspot details did not load completely. Refresh before saving to protect parking charges.");
+      return;
+    }
 
     if (!form.locations || form.locations.length === 0) {
       toast.error("Hotspot Location is required");
@@ -356,7 +380,11 @@ useEffect(() => {
 
       let hotspotIdForUpload = savedHotspotIdRef.current;
       if (hotspotIdForUpload === null) {
-        const saved = await hotspotService.saveHotspot(form as any);
+        // Admin/Accounts hides the parking editor; retain existing rows by their real IDs.
+        const saveFormData = hideAdminAccountsHotspotFields
+          ? { ...form, parkingCharges: isEdit ? preservedParkingChargeRowsRef.current : [] }
+          : form;
+        const saved = await hotspotService.saveHotspot(saveFormData as any);
         const newId = Number(form.id ?? saved?.id);
         if (!Number.isSafeInteger(newId) || newId <= 0) {
           throw new Error("Hotspot save did not return a valid ID; check the hotspot list before retrying.");
@@ -600,6 +628,7 @@ function handleDeleteSpecialDate(id: number) {
     DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay,
     handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm,
     setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit,
+    hideAdminAccountsHotspotFields,
   };
   return <HotspotFormView context={hotspotFormViewContext} />;
 }

@@ -2,6 +2,8 @@
 
 import "./helpers/dviLiveRequiredWarnings.css";
 import { useEffect, useState, useRef } from "react";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -77,10 +79,12 @@ type RouteDetailsBlockProps = {
   headerExtra?: React.ReactNode;
   // DVI_TE_TOURS_OPTIMIZE_SAFE_V2
   enableToursOptimization?: boolean;
-  routeOptimizationBusy?: boolean;
-  routeOptimizationMessage?: string;
-  onOptimizeRoute?: () => void;
-  onClearRoute?: () => void;
+ routeOptimizationBusy?: boolean;
+routeOptimizationMessage?: string;
+onOptimizeRoute?: () => void;
+onUndoRoute?: () => void;
+canUndoRoute?: boolean;
+onClearRoute?: () => void;
 };
 
 const LOCATION_NOT_AVAILABLE_MESSAGE =
@@ -130,10 +134,12 @@ export const RouteDetailsBlock = ({
   departureLocation,
   headerExtra,
   enableToursOptimization = false,
-  routeOptimizationBusy = false,
-  routeOptimizationMessage = "",
-  onOptimizeRoute,
-  onClearRoute,
+routeOptimizationBusy = false,
+routeOptimizationMessage = "",
+onOptimizeRoute,
+onUndoRoute,
+canUndoRoute = false,
+onClearRoute,
   hideIntercityKm = false,
   travelExpertCabs = false,
 }: RouteDetailsBlockProps) => {
@@ -340,7 +346,40 @@ const destLocations = data.rows
     return `${dd}/${mm}/${yyyy}`;
   };
 
- const moveFocusToNextDestination = (currentRowIdx: number) => {
+   // DVI_ROUTE_TWO_DAY_PROGRESS_V1: role-scoped navigation only; rows and persistence are unchanged.
+  const dviRouteRole = getAuthenticatedRoleId();
+  const dviAdvanceTwoDayGroups = dviRouteRole === USER_ROLES.ADMIN ||
+    dviRouteRole === USER_ROLES.ACCOUNTS || isTravelExpertUIAccount();
+
+const moveFocusToNextDestination = (currentRowIdx: number, committedDestination: string) => {
+  // DVI_ROUTE_TWO_DAY_PROGRESS_V1: after selecting Day 2, 4, 6... move the next two rows into view.
+  // Run only on user selection, not on initial/loaded/prepopulated itinerary data.
+  const dviFollowingIndex = currentRowIdx + 1;
+  const dviPairCompleted = dviAdvanceTwoDayGroups &&
+    currentRowIdx % 2 === 1 &&
+    Boolean(committedDestination.trim()) &&
+    Boolean(routeDetails[currentRowIdx - 1]?.next?.trim()) &&
+    dviFollowingIndex < routeDetails.length;
+  if (dviPairCompleted) {
+    window.setTimeout(() => {
+      const nextRow = document.getElementById(`next-destination-${dviFollowingIndex}`);
+      if (!nextRow || !nextRow.isConnected) return;
+      // Allow space for DVI's upper navigation while placing next pair near top.
+      nextRow.style.scrollMarginTop = "190px";
+      const reduceMotion = typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      nextRow.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      // Do not focus the last, departure-locked row. Earlier days remain editable.
+      if (dviFollowingIndex < routeDetails.length - 1) {
+        window.setTimeout(() => {
+          const nextControl = nextDestinationRefs.current[dviFollowingIndex];
+          if (nextRow.isConnected) nextControl?.focus();
+        }, reduceMotion ? 60 : 380);
+      }
+    }, 60);
+    return;
+  }
+
   const nextIdx = currentRowIdx + 1;
 
   // Final departure day is locked; do not open it.
@@ -855,7 +894,7 @@ const isAlleppeyHouseboatDestination =
     destinationCity === "alappuzha");
 
 if (!isAlleppeyHouseboatDestination) {
-  moveFocusToNextDestination(idx);
+  moveFocusToNextDestination(idx, chosen);
 }
 
 if (onRefreshRouteDistance) {
@@ -1032,10 +1071,15 @@ if (onRefreshRouteDistance) {
         </Button>
           {enableToursOptimization && (
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onOptimizeRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">
-                {routeOptimizationBusy ? "Optimizing..." : "Optimize Route"}
-              </Button>
-              <Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onClearRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Clear Route</Button>
+         <Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onOptimizeRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">
+  {routeOptimizationBusy ? "Optimizing..." : "Optimize Route"}
+</Button>
+
+{onUndoRoute && (
+  <Button type="button" variant="outline" disabled={routeOptimizationBusy || !canUndoRoute} onClick={onUndoRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Undo Route</Button>
+)}
+
+<Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onClearRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Clear Route</Button>
             </div>
           )}
         </div>

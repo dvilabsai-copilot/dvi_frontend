@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { SimpleOption } from "@/services/itineraryDropdownsMock";
+import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { TravelExpertViaRouteCreator } from "./TravelExpertViaRouteCreator";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -30,6 +32,9 @@ type ActiveRouteInfo = {
 };
 
 type ViaRouteDialogProps = {
+    /* DVI_TE_VIA_450_INLINE_ERROR_V1 */
+  validationError?: string;
+  onRouteSelectionChange?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 
@@ -52,6 +57,7 @@ type ViaRow = {
 };
 
 export const ViaRouteDialog = ({
+  validationError = "", onRouteSelectionChange,
   open,
   onOpenChange,
   routes,
@@ -62,6 +68,20 @@ export const ViaRouteDialog = ({
 }: ViaRouteDialogProps) => {
   // Keep the Via Route UI at 25 rows even if an older parent passes maxRoutes={2}.
   const effectiveMaxRoutes = 25;
+  // DVI_TE_VIA_ROUTE_CREATE_V2: only Travel Expert sees the route-creation form.
+  const isTravelExpert = isTravelExpertUIAccount();
+  const inlineErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isTravelExpert && open && validationError) {
+      inlineErrorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [isTravelExpert, open, validationError]);
+
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [createdOptions, setCreatedOptions] = useState<SimpleOption[]>([]);
+  const availableRoutes = [...routes, ...createdOptions.filter((option) =>
+    !routes.some((existing) => String(existing.id) === String(option.id))
+  )];
 
   // Build initial rows from saved route IDs or names.
   const buildInitialRows = (): ViaRow[] => {
@@ -94,7 +114,7 @@ export const ViaRouteDialog = ({
 
     const mapped = labels
       .map((label, index) => {
-        const option = routes.find(
+        const option = availableRoutes.find(
           (route) => route.label === label
         );
 
@@ -113,6 +133,12 @@ export const ViaRouteDialog = ({
   const [rows, setRows] = useState<ViaRow[]>(buildInitialRows);
 
   const rowsEditedRef = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      setCreatedOptions([]);
+      setCreatorOpen(false);
+    }
+  }, [open]);
   const activeLegRef = useRef<string | null>(null);
 
   // Load saved routes when the dialog opens, or when
@@ -158,6 +184,7 @@ export const ViaRouteDialog = ({
     rowId: number,
     newId: string
   ) => {
+    onRouteSelectionChange?.();
     rowsEditedRef.current = true;
 
     setRows((previous) =>
@@ -194,6 +221,7 @@ export const ViaRouteDialog = ({
   // Delete only the clicked Via Route row.
   // Always keep one empty input when all rows are removed.
   const handleDeleteRow = (rowId: number) => {
+    onRouteSelectionChange?.();
     rowsEditedRef.current = true;
 
     setRows((previous) => {
@@ -210,14 +238,29 @@ export const ViaRouteDialog = ({
   };
 
   // Submit existing selected routes, preserving their order.
-  const handleSubmit = () => {
+    // Add only server-confirmed, stored via-route IDs. Preserve other row selections.
+  const handleCreatedRoute = (option: SimpleOption) => {
+    onRouteSelectionChange?.();
+    rowsEditedRef.current = true;
+    setCreatedOptions((prev) => [...prev.filter((existing) => String(existing.id) !== String(option.id)), option]);
+    setRows((prev) => {
+      const firstEmpty = prev.findIndex((row) => !row.selectedId);
+      if (firstEmpty >= 0) return prev.map((row, i) =>
+        i === firstEmpty ? { ...row, selectedId: String(option.id) } : row
+      );
+      if (prev.length >= effectiveMaxRoutes) return prev;
+      return [...prev, { id: Math.max(0, ...prev.map((row) => row.id)) + 1, selectedId: String(option.id) }];
+    });
+  };
+
+const handleSubmit = () => {
     const seen = new Set<string>();
     const selectedOptions: SimpleOption[] = [];
 
     rows.forEach((row) => {
       if (!row.selectedId) return;
 
-      const option = routes.find(
+      const option = availableRoutes.find(
         (route) =>
           String(route.id) === String(row.selectedId)
       );
@@ -241,7 +284,11 @@ export const ViaRouteDialog = ({
       : "Via Route";
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+    <Dialog open={open} onOpenChange={(nextOpen) => {
+      if (!nextOpen && creatorOpen) return;
+      onOpenChange(nextOpen);
+    }}>
       <DialogContent
         className="z-[10001] w-[calc(100vw-2rem)] min-w-0 sm:max-w-2xl max-h-[90vh] overflow-y-auto"
       >
@@ -278,9 +325,19 @@ export const ViaRouteDialog = ({
 
         {/* Via Route selection */}
         <div className="space-y-3">
-          <Label className="text-sm text-[#4a4260]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label className="text-sm text-[#4a4260]">
             Via Routes
           </Label>
+            {isTravelExpert && (
+              <Button type="button" variant="outline" size="sm"
+                className="border-[#fce7f3] bg-[#fce7f3] text-[#c12987] hover:bg-[#fbd5e9]"
+                disabled={loading || !activeRoute || (rows.length >= effectiveMaxRoutes && rows.every((row) => row.selectedId))}
+                onClick={() => setCreatorOpen(true)} aria-label="Add Via Route">
+                + Add Via Route
+              </Button>
+            )}
+          </div>
 
           {loading && (
             <div className="text-xs text-muted-foreground">
@@ -315,7 +372,7 @@ export const ViaRouteDialog = ({
                       align="start"
                       className="z-[10002] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)]"
                     >
-                      {routes.map((option) => (
+                      {availableRoutes.map((option) => (
                         <SelectItem
                           key={option.id}
                           value={String(option.id)}
@@ -364,6 +421,21 @@ export const ViaRouteDialog = ({
 
         </div>
 
+        {/* DVI_TE_VIA_450_INLINE_ERROR_V1: show rejection at selection instead of obscured bottom-right toast. */}
+        {isTravelExpert && validationError && (
+          <div ref={inlineErrorRef} data-dvi-te-via-distance-error="true" role="alert" aria-live="assertive"
+            className="rounded-lg border-2 border-red-400 bg-red-50 px-4 py-3 text-red-950 shadow-sm">
+            <div className="flex items-start gap-3">
+              <span aria-hidden="true" className="text-xl leading-none">⚠</span>
+              <div className="min-w-0">
+                <p className="font-semibold text-sm">{validationError.includes("450 km") ? "450 km/day limit exceeded" : "Via Route not accepted"}</p>
+                <p className="mt-1 text-sm leading-relaxed">{validationError}</p>
+                <p className="mt-2 text-xs font-medium">Choose a closer Via Route or remove this selection to continue.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
         <DialogFooter className="mt-6 flex justify-end gap-2">
           <Button
             type="button"
@@ -374,7 +446,7 @@ export const ViaRouteDialog = ({
             Cancel
           </Button>
 
-          <Button
+          <Button disabled={isTravelExpert && Boolean(validationError)}
             type="button"
             size="sm"
             onClick={handleSubmit}
@@ -384,5 +456,14 @@ export const ViaRouteDialog = ({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {isTravelExpert && (
+      <TravelExpertViaRouteCreator
+        open={open && creatorOpen}
+        onOpenChange={setCreatorOpen}
+        activeRoute={activeRoute}
+        onCreated={handleCreatedRoute}
+      />
+    )}
+    </>
   );
 };
