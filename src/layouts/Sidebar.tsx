@@ -1,3 +1,5 @@
+// DVI_VENDOR_OWN_CHART_NAV_V4
+import { CalendarDays } from 'lucide-react';
 import { useRef,
   useState,
   useEffect,
@@ -27,6 +29,8 @@ import { Search, X,
 
   Car,
   LucideIcon,
+  UserRound,
+  BusFront,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -352,6 +356,112 @@ const menuItems: MenuItem[] = [
   path: "/profile",
 },
 ];
+// DVI_VENDOR_MENU_SEARCH_V1: searches only the Vendor's visible, permitted navigation.
+// Separate component keeps input focus stable when search state changes.
+const VendorSidebarSearch = ({
+  items,
+  mobileOpen,
+  onMobileToggle,
+}: {
+  items: MenuItem[];
+  mobileOpen: boolean;
+  onMobileToggle: () => void;
+}) => {
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const navigate = useNavigate();
+  const term = query.trim().toLowerCase();
+  const matches = term
+    ? items.flatMap((item) => {
+        if (item.hasSubmenu && item.children?.length) {
+          return item.children
+            .filter((child) => `${item.title} ${child.title}`.toLowerCase().includes(term))
+            .map((child) => ({
+              key: `${item.id}:${child.id}`,
+              title: child.title,
+              parent: item.title,
+              path: child.path,
+              icon: item.icon,
+            }));
+        }
+        return item.title.toLowerCase().includes(term)
+          ? [{ key: item.id, title: item.title, parent: "", path: item.path, icon: item.icon }]
+          : [];
+      })
+    : [];
+  const closeSearch = () => {
+    setExpanded(false);
+    setQuery("");
+  };
+  const openPage = (path: string) => {
+    closeSearch();
+    navigate(path);
+    if (mobileOpen) onMobileToggle();
+  };
+  return (
+    <div data-vendor-menu-search className="border-b border-[#e7e2eb] px-3 py-2">
+      {!expanded ? (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-label="Search Vendor menu"
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-[#e1d8ee] bg-[#faf8fd] px-3 text-left text-xs font-semibold text-[#7955a5] hover:bg-[#f5e8ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
+        >
+          <Search className="h-4 w-4" aria-hidden="true" />
+          Search menu
+        </button>
+      ) : (
+        <div role="search" className="flex h-9 items-center gap-2 rounded-lg border border-violet-300 bg-white px-2 focus-within:ring-2 focus-within:ring-violet-200">
+          <Search className="h-4 w-4 shrink-0 text-violet-600" aria-hidden="true" />
+          <input
+            autoFocus
+            type="search"
+            aria-label="Search Vendor sidebar pages"
+            autoComplete="off"
+            placeholder="Search menu..."
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") closeSearch();
+              if (event.key === "Enter" && matches.length) {
+                event.preventDefault();
+                openPage(matches[0].path);
+              }
+            }}
+            className="h-7 min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none"
+          />
+          <button type="button" onClick={closeSearch} aria-label="Close Vendor menu search" className="rounded p-1 text-slate-500 hover:bg-violet-50">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {expanded && term && (
+        <div role="region" aria-label="Vendor sidebar search results" className="mt-2 max-h-52 overflow-y-auto rounded-lg border border-[#e7e2eb] bg-white p-1 shadow-sm">
+          <p aria-live="polite" className="px-2 py-1 text-[11px] text-slate-500">
+            {matches.length ? `${matches.length} matching ${matches.length === 1 ? "page" : "pages"}` : "No matching menu pages"}
+          </p>
+          {matches.map((match) => {
+            const Icon = match.icon;
+            return (
+              <button
+                key={match.key}
+                type="button"
+                onClick={() => openPage(match.path)}
+                className="flex w-full items-start gap-2 rounded-md px-2 py-2 text-left hover:bg-[#f7ebff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
+              >
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-xs font-medium text-slate-800">{match.title}</span>
+                  {match.parent && <span className="block truncate text-[10px] text-slate-500">{match.parent}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 // DVI_SUPER_ADMIN_MENU_SEARCH_V1: isolated sidebar menu search for Super Admin only.
 // Local state stays in this standalone component so typing never remounts the input.
 const SuperAdminSidebarSearch = ({
@@ -735,8 +845,36 @@ const agentSidebarBrandText = String(
 ).trim();
 const [agentSidebarLogoError, setAgentSidebarLogoError] = useState<string | null>(null);
 
-const profileName = String(
-  isAccountsPanel
+// DVI_VENDOR_SIDEBAR_COMPANY_NAME_V1: Vendor role only. Resolve company name from this session's linked vendor ID.
+const dviVendorSessionId = Number((user as (typeof user & { vendorId?: number | string; vendor_id?: number | string }))?.vendorId ?? (user as (typeof user & { vendor_id?: number | string }))?.vendor_id ?? 0);
+const [dviVendorCompanyName, setDviVendorCompanyName] = useState("");
+useEffect(() => {
+  let cancelled = false;
+  setDviVendorCompanyName("");
+  if (!isVendor || !Number.isSafeInteger(dviVendorSessionId) || dviVendorSessionId <= 0) return;
+  void api(`/vendors/${dviVendorSessionId}`, { redirectOnForbidden: false })
+    .then((result: unknown) => {
+      const response = result as { vendor?: { vendor_id?: number | string; vendor_name?: string } };
+      const vendor = response?.vendor;
+      if (!cancelled && vendor && Number(vendor.vendor_id) === dviVendorSessionId) {
+        setDviVendorCompanyName(String(vendor.vendor_name ?? "").trim());
+      }
+    })
+    .catch(() => { if (!cancelled) setDviVendorCompanyName(""); });
+  return () => { cancelled = true; };
+}, [isVendor, dviVendorSessionId]);
+const dviVendorLabel = dviVendorCompanyName ||
+  [user?.companyName, user?.name, user?.fullName]
+    .map((value) => String(value ?? "").trim())
+    .find((value) => value.length > 0 && !value.includes("@")) || "Vendor";
+
+const profileName = (isVendor ? dviVendorLabel : (String(
+  /* DVI_VENDOR_LOGIN_PROFILE_NAME_V1: Vendor only, no AdminDvi fallback. */
+  isVendor
+    ? ([user?.name, user?.fullName, String(user?.email ?? "").split("@")[0]]
+        .map((value) => String(value ?? "").trim())
+        .find(Boolean) || "Vendor")
+    : isAccountsPanel
     ? accountsLoginName
     : role === USER_ROLES.VEHICLE_AGENT
     ? "DVI Demo Itinerary Agent"
@@ -753,7 +891,7 @@ const profileName = String(
               ? "Staff"
               : "AdminDvi"
         ),
-);
+)));
 
 const profileRoleLabel =
   isAccountsPanel
@@ -1014,16 +1152,12 @@ if (isAccountsPanel) {
 }
 
 if (isVendor) {
+  // DVI_VENDOR_NAV_CLEAN_V1: hide only the five vendor sidebar entries requested.
   return [
     "dashboard",
-    "download-packages",
     "confirmed-itinerary",
     "accounts",
-    "vendor-dashboard",
-    "my-bank-details",
     "vendor-management",
-    "hotspot",
-    "locations",
   ].includes(item.id);
 }
 
@@ -1159,6 +1293,20 @@ const vendorScopedMenuItems = isVendor
       )
   : agentScopedMenuItems;
 
+// DVI_VENDOR_DIRECT_NAV_V1: Only Vendor login gets separate buttons.
+const vendorDirectMenuItems: MenuItem[] = isVendor
+  ? vendorScopedMenuItems.flatMap((item) =>
+      item.id === "vendor-management"
+        ? [
+            { id: "vendor", title: "Vendor", icon: Users, path: "/vendor" },
+            { id: "driver", title: "Driver", icon: Car, path: "/driver" },
+
+            { id: "vendor-vehicle-type", title: "Vehicle Type", icon: Car, path: "/settings/vehicle-type" },
+          ]
+        : [item],
+    )
+  : vendorScopedMenuItems;
+
 const accountsScopedMenuItems = isAccountsPanel
   ? vendorScopedMenuItems
       .map((item) => {
@@ -1181,7 +1329,7 @@ const accountsScopedMenuItems = isAccountsPanel
         return item;
       })
       .filter((item) => item.id !== "hotels")
-  : vendorScopedMenuItems;
+  : vendorDirectMenuItems;
 
 const filteredMenuItems =
   filterMenuItemsForStaff(
@@ -1260,10 +1408,18 @@ const SidebarContent = () => (
           onMobileToggle={onMobileToggle}
         />
       )}
+      {isVendor && !collapsed && (
+        <VendorSidebarSearch
+          items={filteredMenuItems}
+          mobileOpen={mobileOpen}
+          onMobileToggle={onMobileToggle}
+        />
+      )}
       <nav data-sidebar-nav className="flex-1 overflow-y-auto py-4">
         <ul className="space-y-1 px-2">
           {filteredMenuItems.map((item) => {
-            const Icon = item.icon;
+            // DVI_VENDOR_MENU_ICONS_V1: Vendor-only icons, others are unchanged.
+            const Icon = isVendor && item.title === "Driver" ? UserRound : isVendor && item.title === "Vehicle Type" ? BusFront : item.icon;
 
             if (item.hasSubmenu && item.children && !collapsed) {
               const isOpen = openParentId === item.id;
@@ -1317,7 +1473,22 @@ const SidebarContent = () => (
               </li>
             );
           })}
-        </ul>
+
+        {/* DVI_VENDOR_OWN_CHART_NAV_V4: Vendor only, separate item after existing buttons. */}
+        {isVendor && (
+          <li data-sidebar-item="vendor-own-vehicle-availability" className="list-none">
+            <NavLink
+              to="/vehicle-availability"
+              className={({ isActive }) => isActive
+                ? "flex w-full items-center gap-3 rounded-lg bg-gradient-to-r from-violet-700 to-pink-500 px-4 py-2 text-sm text-white"
+                : "flex w-full items-center gap-3 rounded-lg px-4 py-2 text-sm text-slate-700 hover:bg-[#f5e8ff]"}
+            >
+              <CalendarDays className="h-5 w-5 shrink-0" />
+              {!collapsed && <span>Vehicle Availability Chart</span>}
+            </NavLink>
+          </li>
+        )}
+      </ul>
       </nav>
 
       {/* AGENT WALLET */}

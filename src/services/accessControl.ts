@@ -1,3 +1,4 @@
+// DVI_VENDOR_OWN_CHART_ACCESS_V4
 import { getImpersonationBrowserUser, getToken, isImpersonationBrowserSession } from "@/lib/api";
 import {
   LEGACY_PERMISSION_ROLES,
@@ -682,6 +683,8 @@ if (role === USER_ROLES.VENDOR) {
     isPath(cleanPath, "/accounts-settings") ||
     isPath(cleanPath, "/vendor") ||
     isPath(cleanPath, "/driver") ||
+    isPath(cleanPath, "/vehicle-availability") ||
+    isPath(cleanPath, "/settings/vehicle-type") ||
     isPath(cleanPath, "/parking-charge-bulk-import") ||
     isPath(cleanPath, "/toll-charge")
   );

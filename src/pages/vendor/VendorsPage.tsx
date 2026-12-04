@@ -7,6 +7,8 @@ import {
   FileText,
 } from "lucide-react";
 import { listVendors } from "@/services/vendors";
+import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import { LoginAsUserButton } from "@/components/auth/LoginAsUserButton";
 import { api } from "@/lib/api";
 import { useNavigate } from "react-router-dom";
@@ -51,10 +53,49 @@ const arrow = (active: boolean, dir: SortDir) =>
 const errorMessage = (error: unknown, fallback: string): string =>
   error instanceof Error && error.message ? error.message : fallback;
 
+// DVI_VENDOR_OWN_RECORD_ONLY_V1: The Vendor role must never fetch the global vendor listing.
+// DVI_VENDOR_OWN_RECORD_TOKEN_FALLBACK_V2: Read vendorId from the signed-in JWT (used for UI scoping).
+// Do not fall back to /vendors: that returns every vendor. Backend must enforce its own access controls.
+async function loadSignedInVendor() {
+  if (getAuthenticatedRoleId() !== USER_ROLES.VENDOR) {
+    throw new Error("Vendor login required.");
+  }
+  const identity = getAuthenticatedUser() as { vendorId?: number | string; vendor_id?: number | string } | null;
+  const vendorId = Number(identity?.vendorId ?? identity?.vendor_id ?? 0);
+  if (!Number.isSafeInteger(vendorId) || vendorId <= 0) {
+    throw new Error("Your login is not linked to a valid vendor account.");
+  }
+
+  const detail = (await api(`/vendors/${vendorId}`)) as {
+    vendor?: {
+      vendor_id?: number;
+      vendor_name?: string | null;
+      vendor_code?: string | null;
+      vendor_primary_mobile_number?: string | null;
+      status?: number | null;
+    };
+    branches?: unknown[];
+  };
+  const vendor = detail?.vendor;
+  if (!vendor || Number(vendor.vendor_id) !== vendorId) {
+    throw new Error("The signed-in vendor record could not be verified.");
+  }
+  return { items: [{
+    id: String(vendorId),
+    name: vendor.vendor_name ?? "",
+    code: vendor.vendor_code ?? "",
+    mobile: vendor.vendor_primary_mobile_number ?? "",
+    email: null,
+    totalBranch: Array.isArray(detail.branches) ? detail.branches.length : 0,
+    isActive: Number(vendor.status) === 1,
+  }] };
+}
+
 /** ================= Page ================= */
 
 const VendorsPage: React.FC = () => {
   const navigate = useNavigate();
+  const isVendorLogin = getAuthenticatedRoleId() === USER_ROLES.VENDOR;
 
   // toolbar / paging
   const [entries, setEntries] = useState(10);
@@ -83,8 +124,11 @@ const VendorsPage: React.FC = () => {
         setLoading(true);
         setError(null);
 
-        // use normalized service
-        const { items } = await listVendors();
+        // Vendor login: fetch only its server-verified own profile.
+        // Admin/Accounts/other allowed roles retain the original full listing.
+        const { items } = isVendorLogin
+          ? await loadSignedInVendor()
+          : await listVendors();
 
         if (aborted) return;
 
@@ -114,7 +158,7 @@ const VendorsPage: React.FC = () => {
     return () => {
         aborted = true;
     };
-    }, []);
+    }, [isVendorLogin]);
 
   /** ===== Filtering, sorting, paging (client-side like DataTables) ===== */
 
@@ -286,6 +330,7 @@ const VendorsPage: React.FC = () => {
         <div className="hotel-card-head">
           <h2 className="hotel-card-title">List of Vendor</h2>
           <div className="hotel-head-actions">
+            {!isVendorLogin && (
             <button
                 className="hotel-add-btn"
                 type="button"
@@ -295,6 +340,7 @@ const VendorsPage: React.FC = () => {
                 >
                 + Add vendor
               </button>
+            )}
           </div>
         </div>
 
@@ -453,7 +499,7 @@ const VendorsPage: React.FC = () => {
                           >
                           <Pencil className="w-4 h-4" />
                         </button>
-                        <LoginAsUserButton entityType="vendor" entityId={row.backendId} displayName={row.name} roleLabel="Vendor" />
+                        {!isVendorLogin && <LoginAsUserButton entityType="vendor" entityId={row.backendId} displayName={row.name} roleLabel="Vendor" />}
                        <button
   className="hotel-action-circle del"
   title="Delete disabled"
@@ -479,7 +525,7 @@ const VendorsPage: React.FC = () => {
                         title={row.isActive ? "Active" : "Inactive"}
                         type="button"
                         onClick={() => handleToggleVendorStatus(row)}
-                        disabled={Boolean(togglingIds[row.backendId])}
+                        disabled={isVendorLogin || Boolean(togglingIds[row.backendId])}
                       >
                         <span className="hotel-toggle-knob" />
                       </button>
