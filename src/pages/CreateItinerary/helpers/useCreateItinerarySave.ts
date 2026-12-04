@@ -4,6 +4,7 @@ import type { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { parseDDMMYYYY, toISOFromDDMMYYYY, toISOFromDDMMYYYYAndTime } from "./itineraryUtils";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { isAddRouteStartValid } from "./addRoutePrefill.utils";
+import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
 
 export function useCreateItinerarySave(context: Record<string, any>) {
   const {
@@ -66,6 +67,15 @@ buildTravellers,
   } = context;
 
   const validateBeforeSave = (): boolean => {
+    if (hasStandbyPreview(routeDetails)) {
+      const error = !isDailyVehicleUsageDraftEnabled() || pendingNewAgent || itineraryPreference === "hotel"
+        ? "No Vehicle requires an enabled vehicle draft with an existing agent."
+        : stationaryNoVehicleDraftError(routeDetails);
+      if (error) {
+        toast({ title: "Check vehicle usage", description: error, variant: "destructive" });
+        return false;
+      }
+    }
     const errors: Record<string, string> = {};
 
   if (isAgentLogin ? !loggedInAgentId : (!pendingNewAgent && !agentId)) {
@@ -298,6 +308,8 @@ if (!firstRoute?.next) errors.firstRouteNext = "Please fill first day To destina
 
 // Ã¢Å“â€¦ REPLACE existing buildPayload with this one
 const buildPayload = () => {
+  const noVehicleError = stationaryNoVehicleDraftError(routeDetails);
+  if (noVehicleError) throw new Error(noVehicleError);
   const { totalAdults, totalChildren, totalInfants, totalExtraBeds, travellerRows } =
     buildTravellers();
 
@@ -484,6 +496,7 @@ const routes = activeRouteDetails.map((r, index) => {
 
     location_name: finalSource,
     next_visiting_location: finalDestination,
+    ...buildDailyVehicleUsageFields({ ...r, source: finalSource, next: finalDestination, date: routeDate }),
     prefer_houseboats: isLastRoute || finalDestination !== r.next ? false : r.preferHouseboats,
 
     itinerary_route_date: routeDate

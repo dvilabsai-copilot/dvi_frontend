@@ -304,7 +304,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
 
       <span className="order-2 flex h-8 w-fit items-center gap-2 whitespace-nowrap rounded-xl bg-[#d546ab] px-5 text-sm font-bold text-white lg:col-start-4 lg:row-start-1 lg:justify-self-end">
         <Route className="h-4 w-4" />
-        {intercityDistance}
+        {day.timelineDistance ?? intercityDistance}
       </span>
     </div>
   </div>

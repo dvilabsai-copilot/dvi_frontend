@@ -37,45 +37,45 @@
 
 /* Seven route columns */
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] col:nth-child(1) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) col[data-dvi-route-column="day"] {
     width: 7% !important;
 }
 
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] col:nth-child(2) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) col[data-dvi-route-column="date"] {
     width: 14% !important;
 }
 
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] col:nth-child(3) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) col[data-dvi-route-column="from"] {
     width: 20% !important;
 }
 
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] col:nth-child(4) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) col[data-dvi-route-column="to"] {
     width: 25% !important;
 }
 
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] col:nth-child(5) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) col[data-dvi-route-column="via"] {
     width: 13% !important;
 }
 
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] col:nth-child(6) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) col[data-dvi-route-column="explore"] {
     width: 17% !important;
 }
 
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] col:nth-child(7) {
+[data-dvi-te-route="true"] table:not([data-dvi-route-layout="compact"]) col[data-dvi-route-column="remove"] {
     width: 4% !important;
 }
 
 /* Full Explore Destination heading */
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] thead th:nth-child(5),
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="via"],
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] thead th:nth-child(6) {
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="explore"] {
     white-space: normal !important;
     overflow-wrap: normal !important;
     text-align: center !important;
@@ -85,9 +85,9 @@
 }
 
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] thead th:nth-child(5) span,
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="via"] span,
 [data-dvi-agent-route-ready="true"]
-[data-dvi-te-route="true"] thead th:nth-child(6) span {
+[data-dvi-te-route="true"] thead th[data-dvi-route-column="explore"] span {
     white-space: normal !important;
     flex-wrap: wrap !important;
     justify-content: center !important;

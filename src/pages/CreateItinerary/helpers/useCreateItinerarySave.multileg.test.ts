@@ -1,0 +1,111 @@
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { useCreateItinerarySave } from './useCreateItinerarySave';
+import { useCreateItineraryRouteSave } from './useCreateItineraryRouteSave';
+import { isTravelExpertUIAccount } from '@/services/accessControl';
+import { ApiError } from '@/lib/api';
+import { confirmDailyVehicleUsage } from './dailyVehicleUsagePreview.utils';
+
+vi.mock('@/services/accessControl', () => ({ isTravelExpertUIAccount: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: {}, ApiError: class ApiError extends Error {} }));
+vi.mock('@/services/auth', () => ({ quickOnboardAgent: vi.fn(), resendPartnerActivation: vi.fn() }));
+vi.mock('@/services/locations', () => ({ locationsApi: { list: vi.fn() } }));
+vi.mock('@/pages/itinerary-details/utils/details-dedupe', () => ({ getDetailsDeduped: vi.fn(), invalidateDetailsDeduped: vi.fn() }));
+vi.mock('@/pages/ItineraryDetails', () => ({ default: () => null }));
+vi.mock('@/lib/dviJourneyEvents', () => ({ startDviJourney: vi.fn(), awaitDviJourneyDetails: vi.fn(), cancelDviJourney: vi.fn(), completeDviJourneyWithoutDetails: vi.fn(), getDviJourneySnapshot: vi.fn() }));
+
+const decision = { previousDayBillingDecisionProvided: false, previousDayBillingConfirmed: false };
+const makeRow = (day: number, date: string, source: string, next: string, km: number) => ({
+  id: day, day, date, source, next, no_of_km: km, via: '', via_routes: [], directVisit: 'No',
+});
+function form(rows: ReturnType<typeof makeRow>[]) {
+  return {
+    agentId: 7, arrivalLocation: rows[0].source, departureLocation: rows[rows.length-1].next,
+    tripStartDate: rows[0].date, tripEndDate: rows[rows.length-1].date,
+    startTime: '12:00', endTime: '14:00', itineraryPreference: 'vehicle', itineraryTypeSelect: '1',
+    routeDetails: rows, noOfDays: rows.length, noOfNights: rows.length - 1,
+    vehicles: [{type: '23', count: 1}], budget: '',
+    buildTravellers: () => ({totalAdults: 2, totalChildren: 0, totalInfants: 0, totalExtraBeds: 0, travellerRows: []}),
+    arrivalPolicyDecision: decision,
+  };
+}
+
+describe('SCRUM-471 Active multi-leg Save & Continue', () => {
+  it.each([[false, 0, false], [true, 0, false], [false, 1, false], [false, 2, false], [true, 1, false], [true, 2, false], [false, 2, true]] as const)('saves valid manual legs / blocks alternatives (Travel Expert=%s, No Vehicle leg=%s, Smart Booking=%s)', async (te, standbyLeg, smartBooking) => {
+    vi.stubEnv('DEV', true);
+    vi.mocked(isTravelExpertUIAccount).mockReturnValue(te);
+    const mainRows = [makeRow(1, '14/12/2030', 'Chennai Airport', 'Mahabalipuram', 60), makeRow(2, '15/12/2030', 'Mahabalipuram', 'Puducherry', 100)];
+    const nextRows = [makeRow(1, '16/12/2030', 'Puducherry', 'Chennai', 160)];
+    if (standbyLeg === 1) mainRows[0] = confirmDailyVehicleUsage(mainRows[0]);
+    if (standbyLeg === 2) nextRows[0] = confirmDailyVehicleUsage(nextRows[0]);
+    const primary = useCreateItinerarySave(form(mainRows));
+    const secondary = useCreateItinerarySave(form(nextRows));
+    const create = vi.fn().mockResolvedValueOnce({planId: 501, quoteId: 'TEST-1'}).mockResolvedValueOnce({planId: 502, quoteId: 'TEST-2'});
+    const setSaveErrorMessage = vi.fn(), navigate = vi.fn();
+    const {result} = renderHook(() => useCreateItineraryRouteSave({
+      buildPayload: primary.buildPayload, getAdditionalLegPayloads: () => [secondary.buildPayload()],
+      routeDetails: mainRows, inlineRouteStarts: [0, 2], itineraryPreference: 'vehicle',
+      arrivalPolicyDecisionRef: {current: decision}, ItineraryService: {create},
+      isDefaultItineraryTypeSelected: () => smartBooking, suggestedDefaultRoutes: smartBooking ? [{ id: 1 }] : [],
+      setIsSaving: vi.fn(), setActiveSaveType: vi.fn(), setEstimatedSaveMs: vi.fn(),
+      startSaveProgress: vi.fn(), getEstimatedSaveMs: () => 1, setSaveProgressPercent: vi.fn(),
+      toast: vi.fn(), setSaveErrorMessage, setShowRouteConfirm: vi.fn(), navigate,
+      stopSaveProgress: vi.fn(), setTransportLoadingMessageIndex: vi.fn(),
+    }));
+    await result.current.handleSaveWithType(standbyLeg ? 'itineary_basic_info_with_optimized_route' : 'itineary_basic_info');
+    if (smartBooking) {
+      expect(create).not.toHaveBeenCalled();
+      expect(setSaveErrorMessage).toHaveBeenCalledWith(expect.stringContaining('Smart Booking'));
+      vi.unstubAllEnvs();
+      return;
+    }
+    expect(create.mock.calls.every(([, type]) => type === 'itineary_basic_info')).toBe(true);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[0][0].routes.map((r: any) => r.location_name)).toEqual(['Chennai Airport', 'Mahabalipuram']);
+    expect(create.mock.calls[1][0].routes[0].location_name).toBe('Puducherry');
+    expect(create.mock.calls[1][0].plan.continue_from_plan_id).toBe(501);
+    for (const [payload] of create.mock.calls) for (const route of payload.routes) {
+      expect(route.location_name).toBeTruthy();
+      expect(route.next_visiting_location).toBeTruthy();
+      expect(route.itinerary_route_date).toBeTruthy();
+      expect(['ACTIVE', 'STANDBY']).toContain(route.vehicle_usage);
+    }
+    expect(create.mock.calls[0][0].routes.map((r: any) => r.vehicle_usage)).toEqual([standbyLeg === 1 ? 'STANDBY' : 'ACTIVE', 'ACTIVE']);
+    expect(create.mock.calls[1][0].routes[0].vehicle_usage).toBe(standbyLeg === 2 ? 'STANDBY' : 'ACTIVE');
+    expect(setSaveErrorMessage.mock.calls.every(([error]) => error === null)).toBe(true);
+    vi.unstubAllEnvs();
+    expect(navigate).toHaveBeenCalledWith('/itinerary-details/TEST-2', expect.anything());
+  });
+});
+
+
+it('recovers the saved first leg after pricing fails without creating further legs or duplicate drafts', async () => {
+  vi.stubEnv('DEV', true);
+  try {
+    vi.mocked(isTravelExpertUIAccount).mockReturnValue(false);
+    const mainRows = [confirmDailyVehicleUsage(makeRow(1, '22/12/2030', 'Pondicherry Airport', 'Pondicherry', 8)), makeRow(2, '23/12/2030', 'Pondicherry', 'Pondicherry', 0)];
+    const nextRows = [makeRow(1, '24/12/2030', 'Pondicherry', 'Chennai', 160)];
+    const primary = useCreateItinerarySave(form(mainRows));
+    const secondary = useCreateItinerarySave(form(nextRows));
+    const partial = { creationStatus: 'PARTIAL', code: 'VEHICLE_BUILD_FAILED', planId: 501, quoteId: 'TEST-1', vehicleBuild: { status: 'FAILED', buildRunId: 'run-1' } };
+    const error = Object.assign(new ApiError('Vehicle pricing failed' as any, 422 as any, partial as any), { status: 422, payload: partial });
+    const create = vi.fn().mockRejectedValue(error);
+    const setSaveErrorMessage = vi.fn(), navigate = vi.fn();
+    const { result } = renderHook(() => useCreateItineraryRouteSave({
+      buildPayload: primary.buildPayload, getAdditionalLegPayloads: () => [secondary.buildPayload()],
+      routeDetails: mainRows, inlineRouteStarts: [0,2], itineraryPreference: 'vehicle',
+      arrivalPolicyDecisionRef: { current: decision }, ItineraryService: { create },
+      isDefaultItineraryTypeSelected: () => false, suggestedDefaultRoutes: [],
+      setIsSaving: vi.fn(), setActiveSaveType: vi.fn(), setEstimatedSaveMs: vi.fn(), startSaveProgress: vi.fn(),
+      getEstimatedSaveMs: () => 1, setSaveProgressPercent: vi.fn(), toast: vi.fn(), setSaveErrorMessage,
+      setShowRouteConfirm: vi.fn(), navigate, stopSaveProgress: vi.fn(), setTransportLoadingMessageIndex: vi.fn(),
+    }));
+    await result.current.handleSaveWithType('itineary_basic_info');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(setSaveErrorMessage).toHaveBeenLastCalledWith(expect.stringContaining('TEST-1 was saved'));
+    await result.current.handleSaveWithType('itineary_basic_info');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/itinerary-details/TEST-1', { replace: true, state: { partialSave: expect.objectContaining({ planId: 501, quoteId: 'TEST-1', vehicleBuild: expect.objectContaining({ status: 'FAILED', buildRunId: 'run-1' }) }) } });
+  } finally { vi.unstubAllEnvs(); }
+});

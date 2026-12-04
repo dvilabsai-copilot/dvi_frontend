@@ -23,7 +23,7 @@ export function DashboardAdminView({ context }: { context: Record<string, any> }
     handleDownloadAgentWiseDashboard,
     handleDownloadLiveVehicleDashboard, confirmedDashboardTabs, liveVehicleStatusTabs, confirmedItineraries, confirmedLoading, confirmedSearch, confirmedEntries, confirmedPage, confirmedTotal, confirmedActiveTab, agentWiseItineraries, agentWiseLoading, agentWiseSearch, agentWiseEntries, agentWisePage, agentWiseTotal, liveVehicleRows, liveVehicleLoading, liveVehicleSearch, liveVehicleEntries, liveVehiclePage, liveVehicleTotal, liveVehicleActiveTab, mostVisitedHotels, mostVisitedHotelsLoading, mostVisitedHotelsYear, starPerformerTab, openDailyMomentQuote, setConfirmedActiveTab, setConfirmedSearch, setConfirmedEntries, setConfirmedPage, setAgentWiseSearch, setAgentWiseEntries, setAgentWisePage, setLiveVehicleActiveTab, setLiveVehicleSearch, setLiveVehicleEntries, setLiveVehiclePage, setMostVisitedHotelsYear, setStarPerformerTab, setOpenDailyMomentQuote, keepCurrentScroll, adminData, confirmedTotalPages, confirmedStartEntry, confirmedEndEntry, agentWiseTotalPages, agentWiseStartEntry, agentWiseEndEntry, liveVehicleTotalPages, liveVehicleStartEntry, liveVehicleEndEntry, dailyMomentRows, toDashboardYmd, formatDashboardDate } = context;
 return (
-    <div className="p-8 space-y-6">
+    <div className="w-full min-w-0 max-w-full px-0 py-8 space-y-6">
       <DashboardAdminOverview adminData={adminData} api={api} setApi={setApi} current={current} />
       {/* Daily Moment and Star Performers */}
 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

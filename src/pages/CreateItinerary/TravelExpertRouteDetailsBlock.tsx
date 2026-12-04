@@ -1,6 +1,9 @@
 // FILE: src/pages/CreateItinerary/RouteDetailsBlock.tsx
 
 import "./helpers/dviLiveRequiredWarnings.css";
+import "./helpers/dviRouteDetailsCompact.css";
+import { useDailyVehicleUsagePreview, VehicleUsagePreviewControl, VehicleUsagePreviewDialog } from "./helpers/DailyVehicleUsagePreview";
+import type { VehicleUsagePreviewRow } from "./helpers/dailyVehicleUsagePreview.utils";
 import { useEffect, useState, useRef } from "react";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { USER_ROLES } from "@/constants/systemRoles";
@@ -33,7 +36,7 @@ type ViaRouteItem = {
   itinerary_via_location_name: string;
 };
 
-type RouteDetailRow = {
+type RouteDetailRow = VehicleUsagePreviewRow & {
   id: number;
   itinerary_route_id?: number;
   day: number;
@@ -148,6 +151,7 @@ const houseboats = useHouseboatPreference(
   itineraryPreference,
   allowCabsHouseboatPreference,
 );
+  const usage = useDailyVehicleUsagePreview(routeDetails, setRouteDetails, itineraryPreference);
   const sanitizeOptions = (options: AutoSuggestOption[]): AutoSuggestOption[] => {
     const seen = new Set<string>();
     return options
@@ -578,6 +582,7 @@ const handleDeleteRouteDay = (deleteIdx: number) => {
       }))
   );
 };
+
   const firstRouteSourceError = validationErrors?.firstRouteSource;
   const firstRouteNextError = validationErrors?.firstRouteNext;
 
@@ -588,40 +593,31 @@ const handleDeleteRouteDay = (deleteIdx: number) => {
           <CardTitle className={travelExpertCabs ? "text-[24px] font-bold text-[#4a4260]" : "text-base font-semibold text-[#4a4260]"}>
             <span data-dvi-route-heading>Route Details</span>
           </CardTitle>
+          {usage.visible && (
+            <Button type="button" size="sm" variant="outline" className="ml-auto h-8 border-violet-300 text-violet-700" onClick={usage.enableAll}>
+              Enable All Vehicles
+            </Button>
+          )}
           {headerExtra}
         </div>
       </CardHeader>
       <CardContent className="pt-0 overflow-visible pb-4">
-<div className={travelExpertCabs
-  ? "w-full overflow-x-auto"
-  : "w-full overflow-x-hidden focus-within:overflow-visible"}>
-  <table className={travelExpertCabs
-    ? `w-full ${hideIntercityKm ? "min-w-[1058px]" : "min-w-[1158px]"} caption-bottom text-[15px] overflow-visible table-fixed`
-    : "w-[960px] caption-bottom text-sm overflow-visible table-fixed"}>
+<div data-dvi-route-table-wrap="true" className="w-full min-w-0">
+  <table
+    data-dvi-route-layout="compact"
+    data-dvi-route-usage={usage.visible ? "preview" : undefined}
+    data-dvi-route-km={hideIntercityKm ? "hidden" : "visible"}
+    className="w-full caption-bottom text-sm table-fixed"
+  >
   <colgroup>
-    {travelExpertCabs ? (
-      <>
-        <col className="w-[72px]" />
-        <col className="w-[145px]" />
-        <col className="w-[215px]" />
-        <col className="w-[260px]" />
-        <col className="w-[136px]" />
-        {!hideIntercityKm && <col className="w-[100px]" />}
-        <col className="w-[182px]" />
-        <col className="w-[48px]" />
-      </>
-    ) : (
-      <>
-        <col className="w-[70px]" />
-        <col className="w-[140px]" />
-        <col className="w-[210px]" />
-        <col className="w-[285px]" />
-        <col className="w-[55px]" />
-        {!hideIntercityKm && <col className="w-[90px]" />}
-        <col className="w-[65px]" />
-        <col className="w-[115px]" />
-      </>
-    )}
+    <col data-dvi-route-column="day" />
+    <col data-dvi-route-column="date" />
+    <col data-dvi-route-column="from" />
+    <col data-dvi-route-column="via" />
+    <col data-dvi-route-column="to" />
+    {usage.visible && <col data-dvi-route-column="usage" />}
+    {!hideIntercityKm && <col data-dvi-route-column="km" />}
+    <col data-dvi-route-column="explore" />
   </colgroup>
 
   <TableHeader>
@@ -638,20 +634,24 @@ const handleDeleteRouteDay = (deleteIdx: number) => {
         From
       </TableHead>
 
-      <TableHead className="px-2 text-xs text-[#4a4260]">
-        To
-      </TableHead>
-
       <TableHead
+        data-dvi-route-column="via"
         className={travelExpertCabs
           ? "px-2 text-center whitespace-nowrap align-middle text-[15px] font-semibold leading-tight text-[#4a4260]"
           : "px-2 text-xs text-[#4a4260] text-center leading-tight"}
-        title="Enroute Visits are sightseeing or stopovers during travel."
+        title="Intermediate locations visited during travel."
       >
         {travelExpertCabs ? (
-          <span className="inline-flex items-center justify-center gap-1">Enroute Visits <span className="cursor-help">ⓘ</span></span>
-        ) : (<>Enroute Visits <span className="cursor-help">ⓘ</span></>)}
+          <span className="inline-flex items-center justify-center gap-1">Via / Enroute <span className="cursor-help">ⓘ</span></span>
+        ) : (<>Via / Enroute <span className="cursor-help">ⓘ</span></>)}
       </TableHead>
+
+      <TableHead className="px-2 text-xs text-[#4a4260]">
+        To
+      </TableHead>
+      {usage.visible && (
+        <TableHead data-dvi-route-column="usage" className="px-1 text-center text-xs text-[#4a4260]">Vehicle Usage</TableHead>
+      )}
 
       {!hideIntercityKm && (
         <TableHead className="px-2 text-xs text-[#4a4260] text-center">
@@ -663,6 +663,7 @@ const handleDeleteRouteDay = (deleteIdx: number) => {
   className={travelExpertCabs
     ? "px-2 text-center whitespace-nowrap align-middle text-[15px] font-semibold leading-tight text-[#4a4260]"
     : "px-0 text-xs text-[#4a4260] text-left leading-tight"}
+  data-dvi-route-column="explore"
   title="Explore Destination means local sightseeing after arriving at the destination."
 >
   {travelExpertCabs ? (
@@ -670,23 +671,23 @@ const handleDeleteRouteDay = (deleteIdx: number) => {
   ) : (<>Explore Destination <span className="cursor-help">ⓘ</span></>)}
 </TableHead>
 
-      <TableHead className="px-1 text-xs text-[#4a4260] text-center">
-        {" "}
-      </TableHead>
     </TableRow>
   </TableHeader>
 
           <TableBody>
             {routeDetails.map((row, idx) => {
 const isFirstRow = idx === 0;
-const isSecondRow = idx === 1;
 const isLastRow = idx === routeDetails.length - 1;
 const shouldLockAsDepartureRow = routeDetails.length > 1 && isLastRow;
 const hasViaRoutes = (row.via_routes?.length ?? 0) > 0 || Boolean(row.via?.trim());
-const viaRouteDisabled = Boolean(isViaRouteDisabled?.(row));
+const standbyPreview = usage.visible && row.vehicleUsagePreview === "STANDBY";
+const viaRouteDisabled = standbyPreview || Boolean(isViaRouteDisabled?.(row));
+const exploreDisabled = standbyPreview || hasViaRoutes;
+const viaLabels = (row.via_routes?.length
+  ? row.via_routes.map((item) => item.itinerary_via_location_name)
+  : String(row.via || "").split(",")).map((label) => label.trim()).filter(Boolean);
+const viaCount = row.via_routes?.length || viaLabels.length;
 
-const canDeleteThisRouteDay =
-  routeDetails.length > 3 && !isFirstRow && !isSecondRow && !isLastRow;
 
               // For last row, if departure location exists, lock to it
               let rowSpecificOptions: AutoSuggestOption[];
@@ -745,12 +746,22 @@ const canDeleteThisRouteDay =
         : routeDetails.length - idx,
   }}
 >
-  <TableCell className="px-2">{`DAY ${row.day}`}</TableCell>
+  <TableCell data-dvi-route-column="day" className="px-2 whitespace-nowrap">
+    <div className="flex flex-col items-start gap-0.5">
+      <span>{`DAY ${row.day}`}</span>
+      {routeDetails.length > 3 && idx > 1 && idx < routeDetails.length - 1 && (
+        <button type="button" onClick={() => handleDeleteRouteDay(idx)}
+          className="inline-flex h-6 w-6 items-center justify-center rounded text-lg leading-none text-red-600 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-500"
+          title={`Delete Day ${row.day}`} aria-label={`Delete Day ${row.day}`}>×</button>
+      )}
+    </div>
+  </TableCell>
 
-  <TableCell className="px-2">
+  <TableCell data-dvi-route-column="date" className="px-2">
     <Input
       tabIndex={-1}
       readOnly
+      title={row.date || undefined}
       placeholder="DD/MM/YYYY"
       value={row.date}
       className="h-8 rounded-md border-[#e5d7f6] bg-[#f9f4ff] cursor-not-allowed text-xs"
@@ -758,6 +769,8 @@ const canDeleteThisRouteDay =
   </TableCell>
 
   <TableCell
+  data-dvi-route-column="from"
+  title={row.source || undefined}
   data-field={isFirstRow ? "firstRouteSource" : undefined}
   className={`px-2 ${isFirstRow && firstRouteSourceError ? "align-top" : ""}`}
 >
@@ -783,7 +796,34 @@ const canDeleteThisRouteDay =
     )}
   </TableCell>
 
+ <TableCell data-dvi-route-column="via" className={travelExpertCabs ? "px-2 text-center" : "pl-0 pr-1 text-left"}>
+  <button
+    type="button"
+    disabled={viaRouteDisabled}
+    aria-disabled={viaRouteDisabled}
+    aria-label={`Day ${row.day}: ${viaCount > 0 ? `${viaCount} Via` : "Add Via Route"}` }
+    onClick={() => {
+      if (viaRouteDisabled) return;
+      onOpenViaRoutes?.(row);
+    }}
+    className={`btn btn-outline-primary btn-sm max-w-full whitespace-nowrap ${
+      viaRouteDisabled ? "opacity-50 cursor-not-allowed" : ""
+    }`}
+    title={
+      standbyPreview ? "No Vehicle (preview)" : viaRouteDisabled
+        ? "Enroute Visits are unavailable on Day 1 for an early-morning arrival when travelling to a different destination."
+        : viaLabels.join(" → ") || "Add intermediate locations"
+    }
+  >
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <i className="ti ti-route" aria-hidden="true" />
+      {viaCount > 0 ? `${viaCount} Via` : "+ Via"}
+    </span>
+  </button>
+</TableCell>
+
   <TableCell
+  data-dvi-route-column="to"
   data-field={isFirstRow ? "firstRouteNext" : undefined}
   className={`px-2 relative overflow-visible ${
     isFirstRow && firstRouteNextError ? "align-top" : ""
@@ -791,6 +831,7 @@ const canDeleteThisRouteDay =
 >
     <div
       id={`next-destination-${idx}`}
+      title={row.next || undefined}
       className={`flex w-full min-w-0 items-center gap-2 ${
         isFirstRow && firstRouteNextError
           ? "border border-red-500 rounded-md p-1"
@@ -939,49 +980,33 @@ if (onRefreshRouteDistance) {
     )}
   </TableCell>
 
- <TableCell className={travelExpertCabs ? "px-2 text-center" : "pl-0 pr-1 text-left"}>
-  <button
-    type="button"
-    disabled={viaRouteDisabled}
-    aria-disabled={viaRouteDisabled}
-    onClick={() => {
-      if (viaRouteDisabled) return;
-      onOpenViaRoutes?.(row);
-    }}
-    className={`btn btn-outline-primary btn-sm ${
-      viaRouteDisabled ? "opacity-50 cursor-not-allowed" : ""
-    }`}
-    title={
-      viaRouteDisabled
-        ? "Enroute Visits are unavailable on Day 1 for an early-morning arrival when travelling to a different destination."
-        : "Enroute Visits are sightseeing or stopovers during travel."
-    }
-  >
-    <i className="ti ti-route ti-tada-hover"></i>
-  </button>
-</TableCell>
 
+{usage.visible && (
+  <TableCell data-dvi-route-column="usage" className="px-1 text-center">
+    <VehicleUsagePreviewControl row={row} onClick={() => usage.toggle(row)} disabled={itineraryPreference === "hotel" && !standbyPreview} />
+  </TableCell>
+)}
 {!hideIntercityKm && (
-  <TableCell className="px-2 text-center">
+  <TableCell data-dvi-route-column="km" className="px-2 text-center">
   <Input
     tabIndex={-1}
     readOnly
     placeholder="KM"
     value={row.no_of_km ?? 0}
-    className="h-8 w-[85px] mx-auto rounded-md border-[#e5d7f6] bg-[#f9f4ff] cursor-not-allowed text-xs text-center"
+    className="h-8 w-full max-w-[85px] mx-auto rounded-md border-[#e5d7f6] bg-[#f9f4ff] cursor-not-allowed text-xs text-center"
   />
 </TableCell>
 )}
 
-<TableCell className={travelExpertCabs ? "px-2 text-center" : "px-0 text-left"}>
+<TableCell data-dvi-route-column="explore" className="px-2 text-center">
 <TooltipProvider delayDuration={100}>
   <Tooltip>
     <TooltipTrigger asChild>
     <span
   className={`inline-flex items-center ${
-    hasViaRoutes ? "cursor-not-allowed" : ""
+    exploreDisabled ? "cursor-not-allowed" : ""
   }`}
-  tabIndex={hasViaRoutes ? 0 : undefined}
+  tabIndex={exploreDisabled ? 0 : undefined}
   onMouseEnter={() => setHoveredDirectRouteRow(idx)}
   onMouseLeave={() => setHoveredDirectRouteRow(null)}
   onBlur={() => setHoveredDirectRouteRow(null)}
@@ -989,19 +1014,20 @@ if (onRefreshRouteDistance) {
 >
         <button
           type="button"
-          aria-pressed={row.directVisit === "Yes"}
-          aria-disabled={hasViaRoutes}
-          disabled={hasViaRoutes}
+          aria-label={`Day ${row.day}: Explore Destination`}
+          aria-pressed={!standbyPreview && row.directVisit === "Yes"}
+          aria-disabled={exploreDisabled}
+          disabled={exploreDisabled}
           className={`hotel-toggle ${
-            row.directVisit === "Yes" ? "active" : ""
-          } ${hasViaRoutes ? "pointer-events-none opacity-50" : ""}`}
+            !standbyPreview && row.directVisit === "Yes" ? "active" : ""
+          } ${exploreDisabled ? "pointer-events-none opacity-50" : ""}`}
           title={
-            !hasViaRoutes
+            standbyPreview ? "No Vehicle (preview)" : !hasViaRoutes
               ? "Explore Destination: Include local sightseeing and attractions after arriving at this destination."
               : undefined
           }
           onClick={() => {
-            if (hasViaRoutes) return;
+            if (exploreDisabled) return;
 
             setRouteDetails((prev) =>
               prev.map((r, i) =>
@@ -1021,7 +1047,7 @@ if (onRefreshRouteDistance) {
       </span>
     </TooltipTrigger>
 
-    {hasViaRoutes && (
+    {exploreDisabled && (
       <TooltipContent
         side="top"
         align="center"
@@ -1029,10 +1055,10 @@ if (onRefreshRouteDistance) {
         className="z-[1000] max-w-[240px] rounded-md border border-amber-200 bg-white px-3 py-2 text-left text-xs text-gray-700 shadow-lg"
       >
         <p className="font-semibold text-amber-700">
-          Via Route already selected
+          {standbyPreview ? "No Vehicle (preview)" : "Via Route already selected"}
         </p>
         <p className="mt-1">
-          Remove the Via Route for Day {row.day} before enabling Direct Route.
+          {standbyPreview ? "Reactivate the vehicle to restore your existing selection." : `Remove the Via Route for Day ${row.day} before enabling Explore Destination.`}
         </p>
       </TooltipContent>
     )}
@@ -1040,19 +1066,6 @@ if (onRefreshRouteDistance) {
 </TooltipProvider>
 </TableCell>
 
-<TableCell className="pl-0 pr-0 text-left">
-  {canDeleteThisRouteDay && (
-    <button
-      type="button"
-      onClick={() => handleDeleteRouteDay(idx)}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-xl font-semibold leading-none text-red-500 hover:bg-red-50 hover:text-red-700"
-      title={`Delete Day ${row.day}`}
-      aria-label={`Delete Day ${row.day}`}
-    >
-      ×
-    </button>
-  )}
-</TableCell>
 </TableRow>
               );
             })}
@@ -1071,15 +1084,15 @@ if (onRefreshRouteDistance) {
         </Button>
           {enableToursOptimization && (
             <div className="ml-auto flex flex-wrap items-center gap-2">
-         <Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onOptimizeRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">
+         <Button type="button" variant="outline" disabled={routeOptimizationBusy || usage.hasStandby} onClick={onOptimizeRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">
   {routeOptimizationBusy ? "Optimizing..." : "Optimize Route"}
 </Button>
 
 {onUndoRoute && (
-  <Button type="button" variant="outline" disabled={routeOptimizationBusy || !canUndoRoute} onClick={onUndoRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Undo Route</Button>
+  <Button type="button" variant="outline" disabled={routeOptimizationBusy || usage.hasStandby || !canUndoRoute} onClick={onUndoRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Undo Route</Button>
 )}
 
-<Button type="button" variant="outline" disabled={routeOptimizationBusy} onClick={onClearRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Clear Route</Button>
+<Button type="button" variant="outline" disabled={routeOptimizationBusy || usage.hasStandby} onClick={onClearRoute} className="border-violet-300 font-semibold text-violet-700 hover:bg-violet-50">Clear Route</Button>
             </div>
           )}
         </div>
@@ -1089,6 +1102,7 @@ if (onRefreshRouteDistance) {
 
       </CardContent>
       {houseboats.dialog}
+      {usage.visible && <VehicleUsagePreviewDialog pending={usage.pending} onCancel={usage.cancel} onConfirm={usage.confirm} />}
     </Card>
   );
 };

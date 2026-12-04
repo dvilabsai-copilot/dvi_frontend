@@ -94,7 +94,7 @@
 }
 [data-dvi-route-date-missing="true"] > td:nth-child(2),
 [data-dvi-route-source-missing="true"] > td:nth-child(3),
-[data-dvi-route-next-missing="true"] > td:nth-child(4) {
+[data-dvi-route-next-missing="true"] > td[data-dvi-route-column="to"] {
   outline: 2px solid #dc2626;
   outline-offset: -2px;
   background: #fff7f7 !important;
@@ -102,12 +102,12 @@
 }
 [data-dvi-route-date-missing="true"] > td:nth-child(2) :is(input,button),
 [data-dvi-route-source-missing="true"] > td:nth-child(3) :is(input,button),
-[data-dvi-route-next-missing="true"] > td:nth-child(4) :is(input,button) {
+[data-dvi-route-next-missing="true"] > td[data-dvi-route-column="to"] :is(input,button) {
   border-color: #ef4444 !important;
 }
 [data-dvi-route-date-missing="true"] > td:nth-child(2)::after,
 [data-dvi-route-source-missing="true"] > td:nth-child(3)::after,
-[data-dvi-route-next-missing="true"] > td:nth-child(4)::after {
+[data-dvi-route-next-missing="true"] > td[data-dvi-route-column="to"]::after {
   content: "⚠ Required";
   display: block;
   color: #b91c1c;
@@ -197,7 +197,7 @@
    creates a visible 14px gap, even when the input columns sit side by side. */
 [data-dvi-route-date-missing="true"] > td:nth-child(2),
 [data-dvi-route-source-missing="true"] > td:nth-child(3),
-[data-dvi-route-next-missing="true"] > td:nth-child(4) {
+[data-dvi-route-next-missing="true"] > td[data-dvi-route-column="to"] {
   outline-offset: -7px !important;
   background: transparent !important;
   border-radius: 8px;
@@ -233,7 +233,7 @@
    Preserve red borders on the actual date/from/to controls and their Required text. */
 [data-dvi-route-date-missing="true"] > td:nth-child(2),
 [data-dvi-route-source-missing="true"] > td:nth-child(3),
-[data-dvi-route-next-missing="true"] > td:nth-child(4) {
+[data-dvi-route-next-missing="true"] > td[data-dvi-route-column="to"] {
   outline: none !important;
   outline-offset: 0 !important;
   background: transparent !important;
