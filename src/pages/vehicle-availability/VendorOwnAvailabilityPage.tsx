@@ -14,6 +14,7 @@ type OwnChart = {
   rows: VehicleAvailabilityRow[];
   periods: TransportAvailabilityPeriod[];
   vendorName: string;
+  restrictionsVerified?: boolean;
 };
 
 function monthWindow() {
@@ -167,12 +168,14 @@ export default function VendorOwnAvailabilityPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-3 px-3 py-2 text-xs text-slate-600">
-          <span><span className="mr-1 text-emerald-500">●</span>Availability not verified — restrictions data unavailable</span>
           <span><span className="mr-1 text-blue-500">●</span>Confirmed booking</span>
-          <span><span className="mr-1 text-slate-500">●</span>Maintenance</span>
-          <span><span className="mr-1 text-amber-500">●</span>Reserved / registration conflict</span>
-          <span><span className="mr-1 text-red-500">●</span>Blocked</span>
-          {driverLeaveCount > 0 && <span><span className="mr-1 text-violet-500">●</span>Driver leave: {driverLeaveCount}</span>}
+          {chart?.restrictionsVerified ? (
+            <>
+              <span>Maintenance</span><span>Reserved</span><span>Blocked</span><span>Driver leave</span>
+            </>
+          ) : (
+            <span>Maintenance, blocks and driver leave cannot be verified on this server. Other dates are not confirmed available.</span>
+          )}
         </div>
         {error && <div role="alert" className="mx-3 mb-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
         <div className="max-h-[68vh] overflow-auto">

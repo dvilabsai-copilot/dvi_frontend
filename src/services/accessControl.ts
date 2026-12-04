@@ -684,9 +684,7 @@ if (role === USER_ROLES.VENDOR) {
     isPath(cleanPath, "/vendor") ||
     isPath(cleanPath, "/driver") ||
     isPath(cleanPath, "/vehicle-availability") ||
-    isPath(cleanPath, "/settings/vehicle-type") ||
-    isPath(cleanPath, "/parking-charge-bulk-import") ||
-    isPath(cleanPath, "/toll-charge")
+    isPath(cleanPath, "/settings/vehicle-type")
   );
 }
 
