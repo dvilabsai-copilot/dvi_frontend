@@ -1213,6 +1213,48 @@ const routeDate = String(
                 // all requested rooms; only hotel-card "starting from" values
                 // use the per-room display helper.
                 const rowTotal = aggregateRowTotal;
+                const apiRouteSelection = (hotelSelectionState || [])
+  .find((group: any) =>
+    Number(group.groupType) === rowGroupType
+  )
+  ?.routes?.find((route: any) =>
+    Number(route.routeId) === rowRouteId &&
+    String(route.routeDate || '').slice(0, 10) === routeDate &&
+    route.selectionStatus === 'SELECTED'
+  )?.selected;
+
+const apiSelectionMatchesRow =
+  apiRouteSelection &&
+  !readOnly &&
+  !selectedPriceSnapshot.pendingAvailabilityChange &&
+  ['tbo', 'vsr'].includes(
+    String(apiRouteSelection.provider || '').toLowerCase()
+  ) &&
+  isSameHotelPropertyIdentity(
+    authoritativeRow,
+    apiRouteSelection
+  ) &&
+  Boolean(apiRouteSelection.rateOptionId) &&
+  apiRouteSelection.rateOptionId ===
+    (authoritativeRow as any).rateOptionId &&
+  Math.round(Number(apiRouteSelection.totalPrice) * 100) ===
+    Math.round(rowTotal * 100) &&
+  apiRouteSelection.hotelMarginAmount != null &&
+  Number.isFinite(Number(apiRouteSelection.hotelMarginAmount));
+
+const tooltipHotel = apiSelectionMatchesRow
+  ? {
+      ...authoritativeRow,
+      hotelMarginAmount:
+        apiRouteSelection.hotelMarginAmount,
+      hotelMarginTotalAmount:
+        apiRouteSelection.hotelMarginAmount,
+      hotelMarginBaseAmount:
+        apiRouteSelection.hotelMarginBaseAmount,
+      hotelMarginPercentage:
+        apiRouteSelection.hotelMarginPercentage,
+    }
+  : authoritativeRow;
                 // The row's automatic hotel may have any supplier meal plan
                 // when the itinerary has no global meal-plan preference. That
                 // automatic choice must not become the visible user filter;
@@ -2410,7 +2452,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                               {hotel.earlyCheckIn ? (
                                 <>
                                   <div className="font-bold text-[#303238]">
-                                    <HotelRowPriceTooltip hotel={pricedRow || hotel} grandTotal={aggregateRowTotal} routeDate={routeDate} roomCount={Number(contextRoomCount || roomCount || 1)} extraBedCount={Number(contextExtraBedCount)} childWithBedCount={Number(contextChildWithBedCount)} childWithoutBedCount={Number(contextChildWithoutBedCount)} hotelMarginPercentage={contextHotelMarginPercentage}>
+                                    <HotelRowPriceTooltip hotel={tooltipHotel} grandTotal={aggregateRowTotal} routeDate={routeDate} roomCount={Number(contextRoomCount || roomCount || 1)} extraBedCount={Number(contextExtraBedCount)} childWithBedCount={Number(contextChildWithBedCount)} childWithoutBedCount={Number(contextChildWithoutBedCount)} hotelMarginPercentage={contextHotelMarginPercentage}>
                                       {formatCurrency(aggregateRowTotal)}
                                     </HotelRowPriceTooltip>
                                     {showHotelMargins && getHotelBaseAmountPerRoom(pricedRow || hotel, effectiveRooms) > 0 && (
@@ -2707,7 +2749,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                       </td>
                       {showRates && (
                         <td data-testid="hotel-row-total" className={`${tableCellClass} whitespace-nowrap font-bold text-[#303238] ${isActiveHold ? "border-y border-orange-300" : ""}`}>
-                          <HotelRowPriceTooltip hotel={pricedRow || hotel} grandTotal={aggregateRowTotal} routeDate={routeDate} roomCount={Number(contextRoomCount || roomCount || 1)} extraBedCount={Number(contextExtraBedCount)} childWithBedCount={Number(contextChildWithBedCount)} childWithoutBedCount={Number(contextChildWithoutBedCount)} hotelMarginPercentage={contextHotelMarginPercentage}>
+                          <HotelRowPriceTooltip hotel={tooltipHotel} grandTotal={aggregateRowTotal} routeDate={routeDate} roomCount={Number(contextRoomCount || roomCount || 1)} extraBedCount={Number(contextExtraBedCount)} childWithBedCount={Number(contextChildWithBedCount)} childWithoutBedCount={Number(contextChildWithoutBedCount)} hotelMarginPercentage={contextHotelMarginPercentage}>
                             {rowTotal > 0 ? formatCurrency(rowTotal) : '—'}
                           </HotelRowPriceTooltip>
                           {showHotelMargins && getHotelBaseAmountPerRoom(pricedRow || hotel, effectiveRooms) > 0 && (
