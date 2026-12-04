@@ -1,3 +1,5 @@
+import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useRef } from "react";
@@ -392,7 +394,7 @@ if (isSavingRef.current) return; // sync guard prevents double-fire before setSt
 /* DVI_TE_DAILY_450KM_RESOLVE_MISSING_DIRECT_V6: measured road km before saving; never skip a travelled segment. */
 isSavingRef.current = true; // Guard double-clicks BEFORE awaiting the distance API.
 verifiedTravelExpertKmRef.current.clear();
-if (isTravelExpertUIAccount()) {
+if (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN) {
   const teRows: any[] = Array.isArray(routeDetails) ? [...routeDetails] : [];
   let validationError = "";
   try {

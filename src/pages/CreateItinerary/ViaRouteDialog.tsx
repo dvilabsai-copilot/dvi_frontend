@@ -1,6 +1,8 @@
 
 // FILE: src/pages/CreateItinerary/ViaRouteDialog.tsx
 
+import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
@@ -70,12 +72,14 @@ export const ViaRouteDialog = ({
   const effectiveMaxRoutes = 25;
   // DVI_TE_VIA_ROUTE_CREATE_V2: only Travel Expert sees the route-creation form.
   const isTravelExpert = isTravelExpertUIAccount();
+  /* DVI_SA_VIA_450_UI_PARITY_V4: enable the existing 450 km alert and Add Via Route creator for Super Admin. */
+  const canUseDailyVia450 = isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN;
   const inlineErrorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (isTravelExpert && open && validationError) {
+    if (canUseDailyVia450 && open && validationError) {
       inlineErrorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
-  }, [isTravelExpert, open, validationError]);
+  }, [canUseDailyVia450, open, validationError]);
 
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [createdOptions, setCreatedOptions] = useState<SimpleOption[]>([]);
@@ -329,7 +333,7 @@ const handleSubmit = () => {
             <Label className="text-sm text-[#4a4260]">
             Via Routes
           </Label>
-            {isTravelExpert && (
+            {canUseDailyVia450 && (
               <Button type="button" variant="outline" size="sm"
                 className="border-[#fce7f3] bg-[#fce7f3] text-[#c12987] hover:bg-[#fbd5e9]"
                 disabled={loading || !activeRoute || (rows.length >= effectiveMaxRoutes && rows.every((row) => row.selectedId))}
@@ -338,6 +342,12 @@ const handleSubmit = () => {
               </Button>
             )}
           </div>
+
+          {canUseDailyVia450 && (
+            <p data-dvi-sa-via-450-hint="true" className="text-xs text-muted-foreground">
+              Maximum travel distance: 450 km per day. Via Routes are checked when you submit.
+            </p>
+          )}
 
           {loading && (
             <div className="text-xs text-muted-foreground">
@@ -422,7 +432,7 @@ const handleSubmit = () => {
         </div>
 
         {/* DVI_TE_VIA_450_INLINE_ERROR_V1: show rejection at selection instead of obscured bottom-right toast. */}
-        {isTravelExpert && validationError && (
+        {canUseDailyVia450 && validationError && (
           <div ref={inlineErrorRef} data-dvi-te-via-distance-error="true" role="alert" aria-live="assertive"
             className="rounded-lg border-2 border-red-400 bg-red-50 px-4 py-3 text-red-950 shadow-sm">
             <div className="flex items-start gap-3">
@@ -446,7 +456,7 @@ const handleSubmit = () => {
             Cancel
           </Button>
 
-          <Button disabled={isTravelExpert && Boolean(validationError)}
+          <Button disabled={canUseDailyVia450 && Boolean(validationError)}
             type="button"
             size="sm"
             onClick={handleSubmit}
@@ -456,7 +466,7 @@ const handleSubmit = () => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    {isTravelExpert && (
+    {canUseDailyVia450 && (
       <TravelExpertViaRouteCreator
         open={open && creatorOpen}
         onOpenChange={setCreatorOpen}
