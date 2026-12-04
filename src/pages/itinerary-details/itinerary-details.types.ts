@@ -168,6 +168,7 @@ export type ItineraryDay = {
   id: number;
   dayNumber: number;
   preferHouseboats?: boolean;
+  hillStationLongJourney?: boolean;
   date: string; // ISO
   departure: string | null;
   arrival: string | null;
