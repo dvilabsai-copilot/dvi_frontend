@@ -25,8 +25,7 @@ export const readApiNumber = (source: Record<string, unknown>, ...keys: string[]
 
 /**
  * The API owns hotel pricing. This component deliberately only renders the
- * already-calculated row breakdown. It must never multiply counts, calculate
- * margin, reverse-calculate a base, or reconcile competing totals in React.
+ * already-calculated row breakdown. The payable amount is owned by the API.
  */
 export const HotelRowPriceTooltip: React.FC<{
   hotel: ItineraryHotelRow;
@@ -166,15 +165,6 @@ export const HotelRowPriceTooltip: React.FC<{
         (!requestedNight || String(item.date || '').slice(0, 10) === requestedNight)
       ))
     : [];
-  const hasTboRoomNightBreakdown = tboRoomNightBreakdown.length > 0 &&
-    tboRoomNightBreakdown.every((item) => readApiNumber(item, 'allInAmount') !== null);
-  const hasTboFallbackRoomAmounts = tboMapFallbackApplied && hasTboRoomNightBreakdown &&
-    tboRoomNightBreakdown.every((item) => readApiNumber(item, 'payableAmount') !== null);
-  const hasEqualRatesForDifferentOccupancies = hasTboRoomNightBreakdown &&
-    new Set(tboRoomNightBreakdown.map((item) => JSON.stringify([
-      item.adults, item.children, item.childrenAges || [],
-    ]))).size > 1 &&
-    new Set(tboRoomNightBreakdown.map((item) => readApiNumber(item, 'allInAmount'))).size === 1;
   const groupedRoomTypes = Array.from(roomTypeBreakdown.reduce((groups, item) => {
     const name = String(item.roomType || item.roomTypeName || '').trim() || 'Room type';
     const group = groups.get(name) || {
@@ -271,7 +261,6 @@ export const HotelRowPriceTooltip: React.FC<{
         nightlyMealSubtotal: offlineMealSummary.subtotal,
       })
     : null;
-  const displaySubtotal = nightlySubtotal ?? subtotal;
   // The table has already resolved the authoritative API-backed amount for
   // this exact row and passes it as grandTotal. Keep that value for ordinary
   // rows; a selected nightly meal snapshot is the one exception because the
@@ -283,6 +272,41 @@ export const HotelRowPriceTooltip: React.FC<{
     ? rowGrandTotal
     : readFinancial("totalHotelCost", "total_hotel_cost", "totalPrice", "total_price", "selectedTotalPrice", "selected_total_price") ?? rowGrandTotal ?? 0;
 
+  const hasTboRoomNightAmounts = tboRoomNightBreakdown.length > 0 &&
+    tboRoomNightBreakdown.every((item) => (readApiNumber(item, 'allInAmount') ?? -1) >= 0);
+  const hasTboFallbackAmounts = tboMapFallbackApplied && hasTboRoomNightAmounts &&
+    tboRoomNightBreakdown.every((item) => (readApiNumber(item, 'payableAmount') ?? -1) >= 0);
+  const supplierNightSubtotal = hasTboRoomNightAmounts
+    ? tboRoomNightBreakdown.reduce((sum, item) => sum + Number(hasTboFallbackAmounts ? item.payableAmount : item.allInAmount), 0)
+    : null;
+  const matchesPayable = (base: number | null, additionalTax = 0) => base !== null && base > 0 &&
+    Math.abs(Math.round((base + (marginAmount ?? 0) + additionalTax) * 100) - Math.round(payable * 100)) <= 1;
+  const hasTboRoomNightBreakdown = matchesPayable(supplierNightSubtotal) || matchesPayable(supplierNightSubtotal, tax ?? 0);
+  const hasTboFallbackRoomAmounts = hasTboRoomNightBreakdown && hasTboFallbackAmounts;
+  const hasEqualRatesForDifferentOccupancies = hasTboRoomNightBreakdown &&
+    new Set(tboRoomNightBreakdown.map((item) => JSON.stringify([
+      item.adults, item.children, item.childrenAges || [],
+    ]))).size > 1 &&
+    new Set(tboRoomNightBreakdown.map((item) => readApiNumber(item, 'allInAmount'))).size === 1;
+
+  // The supplier allocation can survive a change to the selected nightly price.
+  // Use the selected API's pricing fields when that allocation no longer adds up.
+  const hasConflictingVsrBreakdown = tboRoomNightBreakdown.length > 0 && !hasTboRoomNightBreakdown;
+  const selectedVsrSubtotal = [subtotal, roomCost].find((amount) =>
+    matchesPayable(amount) || matchesPayable(amount, tax ?? 0),
+  ) ?? null;
+  const displaySubtotal = hasTboRoomNightBreakdown ? supplierNightSubtotal
+    : hasConflictingVsrBreakdown ? selectedVsrSubtotal : nightlySubtotal ?? subtotal;
+  const displayRoomCost = hasConflictingVsrBreakdown
+    ? !batchMeals && !tboMapFallbackApplied ? selectedVsrSubtotal : null
+    : roomCost;
+  const displayMargin = !hasConflictingVsrBreakdown || displaySubtotal !== null;
+  const displayTax = tax !== null && tax > 0 && (
+    hasTboRoomNightBreakdown || hasConflictingVsrBreakdown
+      ? !matchesPayable(displaySubtotal) && matchesPayable(displaySubtotal, tax)
+      : true
+  );
+
   const count = (apiKeys: string[], fallback: number) => read(...apiKeys) ?? fallback;
   // The row's noOfRooms can be stale after a room/category edit. The count
   // supplied by the itinerary header is the current occupancy requirement.
@@ -293,8 +317,8 @@ export const HotelRowPriceTooltip: React.FC<{
   // aggregate value. totalRoomCost is the authoritative aggregate for the
   // selected rooms, so derive only the display unit from it to keep the
   // equation mathematically consistent without changing payable amounts.
-  const displayRoomRate = roomCost !== null
-    ? roomCost / rooms
+  const displayRoomRate = displayRoomCost !== null
+    ? displayRoomCost / rooms
     : roomRate;
   const extraBeds = count(["extraBedCount", "extra_bed_count"], extraBedCount);
   const childrenWithBed = count(["childWithBedCount", "child_with_bed_count"], childWithBedCount);
@@ -366,7 +390,7 @@ export const HotelRowPriceTooltip: React.FC<{
                  </div>
                );
              })}
-             {!hasTboRoomNightBreakdown && groupedRoomTypes.length > 0 && groupedRoomTypes.map((group) => (
+             {!hasTboRoomNightBreakdown && !hasConflictingVsrBreakdown && groupedRoomTypes.map((group) => (
                <div key={group.name} className="space-y-1 border-t border-gray-100 pt-2 first:border-t-0 first:pt-0">
                  <div className="flex justify-between font-semibold"><span>{group.name}</span><span>{group.rooms} {group.rooms === 1 ? 'room' : 'rooms'}</span></div>
                  <div className="flex justify-between"><span>Room Cost</span><span>{group.rooms} x {money(group.roomCost / Math.max(group.rooms, 1))} = {money(group.roomCost)}</span></div>
@@ -376,8 +400,8 @@ export const HotelRowPriceTooltip: React.FC<{
                  <div className="flex justify-between font-medium"><span>Subtotal</span><span>{money(group.subtotal)}</span></div>
                </div>
              ))}
-             {!hasTboRoomNightBreakdown && groupedRoomTypes.length === 0 && <>
-            {roomCost !== null && <div className="flex justify-between"><span>Room Cost</span><span>{rooms} × {money(displayRoomRate ?? 0)} = {money(roomCost)}</span></div>}
+             {!hasTboRoomNightBreakdown && (hasConflictingVsrBreakdown || groupedRoomTypes.length === 0) && <>
+            {displayRoomCost !== null && <div className="flex justify-between"><span>Room Cost</span><span>{rooms} × {money(displayRoomRate ?? 0)} = {money(displayRoomCost)}</span></div>}
             {showOccupancyLine(extraBeds, extraBedCost) && <div className="flex justify-between"><span>Extra Bed Cost</span><span>{extraBeds} × {money(extraBedRate ?? 0)} = {money(extraBedCost)}</span></div>}
             {showOccupancyLine(childrenWithBed, childWithBedCost) && <div className="flex justify-between"><span>With Bed Cost</span><span>{childrenWithBed} × {money(childWithBedRate ?? 0)} = {money(childWithBedCost)}</span></div>}
             {showOccupancyLine(childrenWithoutBed, childWithoutBedCost) && <div className="flex justify-between"><span>Without Bed Cost</span><span>{childrenWithoutBed} × {money(childWithoutBedRate ?? 0)} = {money(childWithoutBedCost)}</span></div>}
@@ -424,16 +448,9 @@ export const HotelRowPriceTooltip: React.FC<{
                  <span className="shrink-0 text-right tabular-nums">{mealSummary.included ? 'Included' : money(mealSummary.subtotal)}</span>
                </div>
              </div>}
-             {hasTboRoomNightBreakdown ? (
-               <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold">
-                 <span>Total</span>
-                 <span className="shrink-0 text-right tabular-nums">{money(hasTboFallbackRoomAmounts
-                   ? tboRoomNightBreakdown.reduce((sum, item) => sum + (readApiNumber(item, 'payableAmount') ?? 0), 0)
-                   : tboRoomNightBreakdown[0].nightTotal)}</span>
-               </div>
-             ) : displaySubtotal !== null && <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold"><span>Total</span><span className="shrink-0 text-right tabular-nums">{money(displaySubtotal)}</span></div>}
-            {marginAmount !== null && <div className="flex justify-between gap-4"><span>Hotel Margin ({marginPercentage}%)</span><span className="shrink-0 text-right tabular-nums">{money(marginAmount)}</span></div>}
-            {!hasTboRoomNightBreakdown && tax !== null && tax > 0 && <div className="flex justify-between gap-4"><span>Service Tax</span><span className="shrink-0 text-right tabular-nums">{money(tax)}</span></div>}
+             {displaySubtotal !== null && <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold"><span>Total</span><span className="shrink-0 text-right tabular-nums">{money(displaySubtotal)}</span></div>}
+            {displayMargin && marginAmount !== null && <div className="flex justify-between gap-4"><span>Hotel Margin ({marginPercentage}%)</span><span className="shrink-0 text-right tabular-nums">{money(marginAmount)}</span></div>}
+            {displayTax && <div className="flex justify-between gap-4"><span>Service Tax</span><span className="shrink-0 text-right tabular-nums">{money(tax)}</span></div>}
             <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 font-semibold text-[#d546ab]"><span>Grand Total</span><span className="shrink-0 text-right tabular-nums">{money(payable)}</span></div>
           </div>
         </FloatingHoverTooltip>
