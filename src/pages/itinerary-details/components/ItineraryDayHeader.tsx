@@ -9,6 +9,7 @@ import { TimePickerPopover } from "@/components/itinerary/TimePickerPopover";
 import { formatHeaderDate } from "../utils/timeline.utils";
 import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay";
 import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
+import { AutomaticHotspotPreview } from "./AutomaticHotspotPreview";
 export interface ItineraryDayHeaderProps { context: Record<string, any>; }
 
 const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
@@ -186,6 +187,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
         </div>
 
         <div className="order-5 flex flex-wrap items-center gap-3 lg:col-start-4 lg:row-start-2 lg:justify-self-end">
+        {!readOnly && <AutomaticHotspotPreview quoteId={String(itinerary?.quoteId || "")} day={day.dayNumber} />}
         {!canShowGuideActionButton && (<Button
           size="sm"
           variant="outline"
