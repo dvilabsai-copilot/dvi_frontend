@@ -6,7 +6,7 @@ export function isInspectionDeterrentEnabled(
   production: boolean,
   explicitOptIn: boolean,
 ): boolean {
-  return explicitOptIn || (production && /^(www\.)?dvi\.travel$/i.test(hostname));
+  return explicitOptIn || (production && /^(www\.|staging\.)?dvi\.travel$/i.test(hostname));
 }
 
 export function canUseInspectionShortcuts(
