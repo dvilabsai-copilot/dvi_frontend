@@ -61,12 +61,24 @@ export type VendorConfirmedItineraryDetail = {
   bookingId: string;
   vendorName: string;
   primaryCustomer: string;
+  // DVI_VENDOR_FULL_SAFE_DETAILS_V14 - Vendor-safe operational fields only.
+  arrivalLocation: string;
+  departureLocation: string;
+  arrivalAt: string | null;
+  departureAt: string | null;
+  arrivalTransport: string;
+  departureTransport: string;
+  travellers: { adults: number; children: number; infants: number };
+  totalDays: number;
+  totalNights: number;
+  specialInstructions: string;
   startDate: string;
   endDate: string;
   days: Array<{
     day: number; routeId: number; date: string | null; from: string; to: string;
-    stops: Array<{ id: number; order: number; type: number; name: string; time: string | null; endTime: string | null }>;
-    hotels: Array<{ name: string; location: string }>;
+    routeStartTime: string | null; routeEndTime: string | null; distanceKm: string | null;
+    stops: Array<{ id: number; order: number; type: number; name: string; time: string | null; endTime: string | null; viaLocation: string | null; distanceKm: string | null }>;
+    hotels: Array<{ name: string; location: string; checkIn: string | null; checkOut: string | null; rooms: number }>;
   }>;
 };
 
