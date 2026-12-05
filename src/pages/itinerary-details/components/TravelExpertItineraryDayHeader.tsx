@@ -1,4 +1,9 @@
+// DVI_TE_INTERNATIONAL_UI_V2
 import React from "react";
+import { useLocation } from "react-router-dom";
+import { LatestItineraryViaRouteButton } from "./LatestItineraryViaRouteButton";
+import { shouldDisableEarlyMorningViaRoutes } from "@/pages/CreateItinerary/helpers/transportEarlyArrival";
+import { parseDisplayTimeToHms } from "../utils/timeline.utils";
 import { ArrowRight, Calendar, Clock, Edit, FileText, Loader2, MapPin, Plus, RefreshCw, Route, Trash2, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -63,19 +68,37 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     0,
   );
   const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
+  const location = useLocation();
+  const premiumLatest = location.pathname.toLowerCase().startsWith("/itinerary-details/") &&
+    (new URLSearchParams(location.search).get("dviFrom") ?? "latest") === "latest" && !itinerary?.isConfirmed;
+  const canEditViaRoutes =
+    location.pathname.toLowerCase().startsWith("/itinerary-details/") &&
+    (new URLSearchParams(location.search).get("dviFrom") ?? "latest") === "latest" &&
+    !readOnly && !isRebuilding &&
+    itinerary?.isConfirmed !== true &&
+    Number(itinerary?.confirmed_itinerary_plan_ID || 0) === 0 &&
+    [2, 3].includes(itineraryPreference) &&
+    Number(itinerary?.planId) > 0 && Number(day.id) > 0 &&
+    Boolean(day.departure && day.arrival) &&
+    !shouldDisableEarlyMorningViaRoutes({
+      day: Number(day.dayNumber),
+      startTime: parseDisplayTimeToHms(String(day.startTime || "")),
+      source: String(day.departure || ""),
+      next: String(day.arrival || ""),
+    });
 
   return (
-<div
+<div data-dvi-premium-day={premiumLatest ? "true" : undefined} data-dvi-premium-plan={premiumLatest ? String(itinerary.planId) : undefined} data-dvi-premium-route-id={premiumLatest ? String(day.id) : undefined}
   id={`${context.anchorPrefix || ""}itinerary-day-${day.dayNumber}`}
   data-day-number={day.dayNumber}
   className="pointer-events-none sticky z-20 mx-0 mb-3 mt-1 max-w-full rounded-xl border border-[#e5e7eb] bg-[#fff0fc] px-4 py-2 shadow-sm sm:pl-5 sm:pr-2 xl:w-full"
   style={{ top: `${Math.max(summaryStickyHeight + 4, 4)}px` }}
 >
-  <div className="pointer-events-auto grid w-full min-w-0 grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_auto] xl:w-full xl:max-w-full xl:grid-cols-[max-content_minmax(0,1fr)_max-content_max-content_max-content] xl:items-center xl:gap-x-2">
+  <div className="pointer-events-auto grid w-full min-w-0 grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_auto] xl:w-full xl:max-w-full xl:grid-cols-[max-content_minmax(0,1fr)_max-content_max-content_max-content] xl:items-center xl:gap-x-2 dvi-premium-day-grid">
     {/* Row 1: day/date and centered route; row 2 actions are placed below via grid */}
     <div className="contents">
-      <div className="order-1 flex flex-wrap items-center gap-x-3 gap-y-2 text-[#242133] xl:col-start-1 xl:row-start-1 xl:flex-nowrap xl:gap-x-2">
-        <div className="flex items-center gap-3">
+      <div className="order-1 flex flex-wrap items-center gap-x-3 gap-y-2 text-[#242133] xl:col-start-1 xl:row-start-1 xl:flex-nowrap xl:gap-x-2 dvi-day-meta">
+        <div className="flex items-center gap-3 dvi-day-label">
           <Calendar className="h-6 w-6 shrink-0 text-[#d546ab]" />
         <h3 className="whitespace-nowrap text-base font-bold">
   DAY {Number(day.dayNumber) + Number(dayDisplayOffset)}
@@ -110,7 +133,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
       </div>
 
       <div className="contents">
-        <div className="order-3 flex min-h-8 w-fit flex-wrap items-center gap-1.5 rounded-full border border-[#e5d9f2] bg-white px-2 shadow-sm xl:col-start-3 xl:row-start-1 xl:justify-self-center">
+        <div className="order-3 flex min-h-8 w-fit flex-wrap items-center gap-1.5 rounded-full border border-[#e5d9f2] bg-white px-2 shadow-sm xl:col-start-3 xl:row-start-1 xl:justify-self-center dvi-day-times">
           <Clock className="h-5 w-5 shrink-0 text-[#d546ab]" />
           <Popover>
             <PopoverTrigger asChild>
@@ -181,7 +204,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
 
         </div>
 
-        <div className="order-4 flex shrink-0 flex-wrap items-center gap-2 xl:col-start-4 xl:row-start-1 xl:justify-self-end xl:flex-nowrap xl:gap-1.5">
+        <div className="order-4 flex shrink-0 flex-wrap items-center gap-2 xl:col-start-4 xl:row-start-1 xl:justify-self-end xl:flex-nowrap xl:gap-1.5 dvi-day-actions">
         {!canShowGuideActionButton && (<Button
           size="sm"
           variant="outline"
@@ -253,14 +276,14 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
             size="sm"
             variant="outline"
             onClick={() => void openSourcePreview(day.dayNumber)}
-            className="order-6 h-8 w-fit rounded-xl border-slate-200 bg-slate-50 px-4 font-semibold text-[#242133] hover:bg-slate-100 xl:col-start-2 xl:row-start-2 xl:justify-self-start"
+            className="order-6 h-8 w-fit rounded-xl border-slate-200 bg-slate-50 px-4 font-semibold text-[#242133] hover:bg-slate-100 xl:col-start-2 xl:row-start-2 xl:justify-self-start dvi-day-learn"
           >
             <FileText className="mr-2 h-4 w-4" />
                 Learn
           </Button>
         )}
 
-        <div className="order-2 flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-[#242133] xl:col-start-2 xl:row-start-1 xl:w-full xl:flex-nowrap xl:justify-start xl:overflow-hidden xl:whitespace-nowrap">
+                <div className={`dvi-day-route order-2 flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-[#242133] xl:col-start-2 xl:row-start-1 xl:w-full xl:justify-start ${canEditViaRoutes ? "xl:flex-wrap" : "xl:flex-nowrap xl:overflow-hidden xl:whitespace-nowrap"}`}>
         <span className="flex min-w-0 items-center gap-1.5 font-semibold" title={String(day.departure ?? "")}>
           <MapPin className="h-5 w-5 shrink-0 text-[#d546ab]" />
           <span className="min-w-0 truncate">{day.departure}</span>
@@ -268,7 +291,16 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
 
         <ArrowRight className="h-4 w-4 shrink-0 text-[#d546ab]" />
 
-        {day.viaRoutes && day.viaRoutes.length > 0 && (
+        {premiumLatest ? (
+          canEditViaRoutes ? (
+            <><div className={day.viaRoutes?.length ? "dvi-premium-via-chip" : "inline-flex min-w-0 max-w-full"}>
+              {day.viaRoutes?.length > 0 && <span title={day.viaRoutes.map((v: {name:string}) => v.name).join(", ")}>{day.viaRoutes.map((v: {name:string}) => v.name).join(" → ")}</span>}
+              <LatestItineraryViaRouteButton key={`${itinerary.planId}:${day.id}`} planId={Number(itinerary.planId)} day={day} />
+            </div><ArrowRight className="h-4 w-4 shrink-0 text-[#d546ab]" /></>
+          ) : day.viaRoutes?.length > 0 ? (
+            <><span className="min-w-0 font-medium text-[#4a4260]" title={day.viaRoutes.map((v: {name:string}) => v.name).join(", ")}>{day.viaRoutes.map((v: {name:string}) => v.name).join(" → ")}</span><ArrowRight className="h-4 w-4 shrink-0 text-[#d546ab]" /></>
+          ) : null
+        ) : (<>{day.viaRoutes && day.viaRoutes.length > 0 && (
           <>
             <span
               className="min-w-0 truncate text-[#4a4260]"
@@ -280,13 +312,24 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
           </>
         )}
 
-        {day.viaRoutes && day.viaRoutes.length > 0 && (
+        {!canEditViaRoutes && day.viaRoutes && day.viaRoutes.length > 0 && (
           <span className="hidden h-6 w-px bg-[#e1dfe6] sm:block" aria-hidden="true" />
         )}
+        {canEditViaRoutes && (
+          <>
+            <LatestItineraryViaRouteButton
+              key={`${itinerary.planId}:${day.id}`}
+              planId={Number(itinerary.planId)}
+              day={day}
+            />
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#d546ab]" />
+          </>
+        )}
+        </>)}
         <span className="min-w-0 max-w-[125px] truncate font-medium" title={String(day.arrival ?? "")}>{day.arrival}</span>
       </div>
 
-      <div className="order-5 flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap xl:col-start-5 xl:row-start-1 xl:justify-self-end">
+      <div className="order-5 flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap xl:col-start-5 xl:row-start-1 xl:justify-self-end dvi-day-metrics">
         <span className="flex h-8 items-center gap-2 rounded-xl bg-[#d546ab] px-2.5 text-sm font-bold text-white">
           <Route className="h-4 w-4 shrink-0" />
           {day.timelineDistance ?? intercityDistance}
@@ -303,7 +346,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
       </div>
       {hotelCheckinDisplay && (
         <span
-          className="order-7 flex items-center whitespace-nowrap text-xs font-medium text-[#625a70] xl:col-start-3 xl:row-start-2 xl:justify-self-start"
+          className="order-7 flex items-center whitespace-nowrap text-xs font-medium text-[#625a70] xl:col-start-3 xl:row-start-2 xl:justify-self-start dvi-day-checkin"
           title="Scheduled hotel check-in"
         >
           Hotel check-in: {hotelCheckinDisplay.time}

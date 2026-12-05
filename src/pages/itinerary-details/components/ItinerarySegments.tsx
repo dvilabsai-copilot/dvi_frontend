@@ -1,3 +1,5 @@
+// DVI_TE_INTERNATIONAL_UI_V2
+import { useLocation as useDviPremiumLocation } from "react-router-dom";
 import React from "react";
 import { AlertTriangle, Bell, Building2, Car, Clock, Coffee, Edit, MapPin, Plus, Ticket, Timer, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -98,6 +100,10 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
     ...(Array.isArray(day.segments) ? day.segments : []),
   ];
   const isTravelExpertLayout = isTravelExpertUIAccount();
+  const premiumLocation = useDviPremiumLocation();
+  const premiumLatest = isTravelExpertLayout && !itinerary?.isConfirmed &&
+    premiumLocation.pathname.toLowerCase().startsWith("/itinerary-details/") &&
+    new URLSearchParams(premiumLocation.search).get("dviFrom") === "latest";
 
   const hasSightseeing = displaySegments.some(
     (segment) => segment.type === "attraction",
@@ -120,7 +126,8 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
     !hasAutomaticSightseeing;
 
   return (
-                <div className="space-y-0">
+                <div className="space-y-0" data-dvi-premium-timeline={premiumLatest ? "true" : undefined}>
+                  {premiumLatest && <div className="dvi-timeline-heading"><Clock className="h-3.5 w-3.5" aria-hidden="true" /> Daily timeline</div>}
                 {displaySegments.map((segment, idx) => {
   const guideAssignmentForSegment =
     segment.type === "attraction" &&
@@ -141,12 +148,12 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
       : "before the next scheduled movement";
 
   return (
-  <div key={idx}>
+  <div key={idx} data-dvi-timeline-row={premiumLatest && ["start", "travel", "break", "attraction", "checkin", "return"].includes(segment.type) ? "true" : undefined} data-dvi-segment-type={premiumLatest ? segment.type : undefined} data-dvi-timeline-last={premiumLatest && idx === displaySegments.length - 1 ? "true" : undefined}>
                       {/* Connector dots — only between real segments, never around hotspot CTAs */}
                       {idx > 0 &&
                         segment.type !== 'hotspot' &&
                         displaySegments[idx - 1]?.type !== 'hotspot' && (
-                          <div className="flex justify-start ml-5 my-0.5">
+                          <div className="flex justify-start ml-5 my-0.5 dvi-timeline-connector">
                             <div className="flex flex-col items-center gap-[2px]">
                               <span className="block w-[3px] h-[3px] rounded-full bg-[#c0c0c0]"></span>
                               <span className="block w-[3px] h-[3px] rounded-full bg-[#c0c0c0]"></span>
@@ -154,7 +161,13 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
                             </div>
                           </div>
                         )}
-                      <div className="mx-4">
+                      {premiumLatest && ["start", "travel", "break", "attraction", "checkin", "return"].includes(segment.type) && (() => {
+        const rawTime = String(segment.timeRange || segment.visitTime || segment.time || segment.startTime || "");
+        const timeLabel = rawTime.match(/\b\d{1,2}:\d{2}(?:\s*[AP]M)?\b/i)?.[0] || "";
+        const TimelineIcon = segment.type === "travel" || segment.type === "start" ? Car : segment.type === "checkin" ? Building2 : segment.type === "break" ? Coffee : segment.type === "attraction" ? MapPin : Clock;
+        return <div className="dvi-timeline-rail" aria-hidden="true">{timeLabel && <span>{timeLabel}</span>}<span className="dvi-timeline-dot"><TimelineIcon /></span></div>;
+      })()}
+      <div className="mx-4 dvi-timeline-content">
                         {segment.type === "start" && (
                           isTravelExpertLayout ? (
                             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-1 text-sm text-[#6c6c6c]">
@@ -564,10 +577,19 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                         {segment.type === "break" && (
                           <div className="bg-[#fff3cd] rounded-lg p-3 mb-3 border border-[#ffc107]">
                             <div className="flex items-center gap-3">
-                              <Clock className="h-5 w-5 text-[#856404]" />
+                              {segment.location === "Lunch Break" ? (
+                                <Coffee className="h-5 w-5 shrink-0 text-[#856404]" />
+                              ) : (
+                                <Clock className="h-5 w-5 text-[#856404]" />
+                              )}
                               <div className="flex-1">
                                 <p className="text-sm text-[#4a4260]">
-                                  {segment.location === "Leisure / Shopping Time" ? (
+                                  {segment.location === "Lunch Break" ? (
+                                    <>
+                                      <span className="font-semibold text-[#856404]">Lunch Break</span>{" "}
+                                      <span className="font-medium">— Time reserved for lunch and relaxation</span>
+                                    </>
+                                  ) : segment.location === "Leisure / Shopping Time" ? (
                                     <>
                                       <span className="font-semibold text-[#d546ab]">
                                         Leisure / Shopping Time

@@ -384,6 +384,7 @@ export async function fetchViaRouteForm(args: {
   next: string;
   date?: string;
   itineraryPlanId?: number | null;
+  itineraryRouteId?: number | null;
 }): Promise<ViaRouteFormResult> {
   const params = new URLSearchParams();
 
@@ -406,6 +407,10 @@ export async function fetchViaRouteForm(args: {
   // Only send itinerary_plan_ID when editing an existing itinerary
   if (args.itineraryPlanId != null) {
     params.set("itinerary_plan_ID", String(args.itineraryPlanId));
+  }
+
+  if (args.itineraryRouteId != null && Number.isSafeInteger(args.itineraryRouteId) && args.itineraryRouteId > 0) {
+    params.set("itinerary_route_ID", String(args.itineraryRouteId));
   }
 
   const res = await api(

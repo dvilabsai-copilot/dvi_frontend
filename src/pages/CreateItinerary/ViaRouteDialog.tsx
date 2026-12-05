@@ -36,6 +36,8 @@ type ViaRouteDialogProps = {
     /* DVI_TE_VIA_450_INLINE_ERROR_V1 */
   validationError?: string;
   onRouteSelectionChange?: () => void;
+  submitting?: boolean;
+  submitLabel?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 
@@ -59,6 +61,8 @@ type ViaRow = {
 
 export const ViaRouteDialog = ({
   validationError = "", onRouteSelectionChange,
+  submitting = false,
+  submitLabel = "Submit",
   open,
   onOpenChange,
   routes,
@@ -271,6 +275,7 @@ export const ViaRouteDialog = ({
   };
 
 const handleSubmit = () => {
+    if (submitting) return;
     const seen = new Set<string>();
     const selectedOptions: SimpleOption[] = [];
 
@@ -303,7 +308,7 @@ const handleSubmit = () => {
   return (
     <>
     <Dialog open={open} onOpenChange={(nextOpen) => {
-      if (!nextOpen && creatorOpen) return;
+      if (!nextOpen && (creatorOpen || submitting)) return;
       onOpenChange(nextOpen);
     }}>
       <DialogContent
@@ -358,7 +363,7 @@ const handleSubmit = () => {
 
           {loading && (
             <div className="text-xs text-muted-foreground">
-              Loading routes...
+            {submitting ? "Saving Via Routes..." : "Loading routes..."}
             </div>
           )}
 
@@ -479,22 +484,23 @@ const handleSubmit = () => {
           </div>
         )}
 
-        <DialogFooter className="mt-6 flex justify-end gap-2">
+          <DialogFooter className="mt-6 flex justify-end gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
+            disabled={submitting}
             onClick={() => onOpenChange(false)}
           >
             Cancel
           </Button>
 
-          <Button disabled={isTravelExpert && Boolean(validationError)}
+          <Button disabled={submitting || (isTravelExpert && Boolean(validationError))}
             type="button"
             size="sm"
             onClick={handleSubmit}
           >
-            Submit
+            {submitting ? "Saving..." : submitLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
