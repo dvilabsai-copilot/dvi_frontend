@@ -1479,6 +1479,8 @@ const hasValidVehicleSelection =
       Number.isInteger(Number(vehicle.count)) &&
       Number(vehicle.count) >= 1,
   );
+const hasSelectedHotelCategory =
+  Array.isArray(selectedHotelCategoryIds) && selectedHotelCategoryIds.length > 0;
 /* DVI_AGENT_ROUTE_READY_V1 */
 const agentRouteBookingReady = Boolean(
   String(arrivalLocation || "").trim() &&
@@ -1492,8 +1494,7 @@ const agentRouteBookingReady = Boolean(
       String(nationality || "").trim() &&
       Array.isArray(rooms) &&
       rooms.length > 0 &&
-      Array.isArray(selectedHotelCategoryIds) &&
-      selectedHotelCategoryIds.length > 0 &&
+      hasSelectedHotelCategory &&
       String(mealPlanCode || "").trim() &&
       String(foodPreference || "").trim() &&
       String(entryTicketRequired || "").trim() &&
@@ -2551,6 +2552,12 @@ enableToursOptimization={
  {!context.hideInlineSaveActions &&
   context.handleAddInlineRoute &&
   context.pageMode === "create-itinerary" && (
+    <>
+      {!context.itineraryPlanId && routeLocked && itineraryPreference === "both" && !hasSelectedHotelCategory && (
+        <p role="status" className="basis-full text-center text-sm font-medium text-red-700">
+          Select at least one hotel category to show Route Details and enable Add Route.
+        </p>
+      )}
       <Button
         type="button"
         variant="outline"
@@ -2559,6 +2566,7 @@ enableToursOptimization={
       >
         + Add Route
       </Button>
+    </>
     )}
 
  {!context.hideInlineSaveActions && (
