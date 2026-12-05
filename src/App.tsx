@@ -1,3 +1,5 @@
+// DVI_VENDOR_OWN_CHART_ROUTE_V4
+import VendorOwnAvailabilityPage from './pages/vehicle-availability/VendorOwnAvailabilityPage';
 // FILE: src/App.tsx
 
 import { useEffect, useState } from "react";
@@ -15,12 +17,16 @@ import {
   Outlet,
 } from "react-router-dom";
 
+import { InspectionDeterrent } from "@/components/security/InspectionDeterrent";
 import DynamicMeta from "@/components/DynamicMeta";
 import { DviJourneyOverlay } from "@/components/create-itinerary/DviJourneyOverlay";
 import { getToken } from "@/lib/api";
 import {
   canCurrentUserAccessRoute,
+  getAuthenticatedRoleId,
+  getAuthenticatedUser,
 } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 
 import { MainLayout } from "./layouts/MainLayout";
 import Dashboard from "./pages/Dashboard";
@@ -153,6 +159,24 @@ const PreviewRedirect = () => {
   return <Navigate to={`/hotels/${id}/edit?tab=preview`} replace />;
 };
 
+// DVI_VENDOR_WIZARD_LANDING_V1: Only Vendor users see their own existing six-step wizard.
+const VendorWizardLanding = () => {
+  if (getAuthenticatedRoleId() !== USER_ROLES.VENDOR) return <VendorsPage />;
+  const identity = getAuthenticatedUser() as {
+    vendorId?: string | number;
+    vendor_id?: string | number;
+  } | null;
+  const vendorId = Number(identity?.vendorId ?? identity?.vendor_id ?? 0);
+  if (!Number.isSafeInteger(vendorId) || vendorId <= 0) {
+    return (
+      <div role="alert" className="m-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+        Your Vendor login has no valid linked vendor ID. Sign out and log in using the active linked Vendor account. No other vendors will be loaded.
+      </div>
+    );
+  }
+  return <VendorFormPage ownVendorId={vendorId} />;
+};
+
 /**
  * Auth guard: blocks all protected routes when no token is present.
  */
@@ -268,6 +292,7 @@ const App = () => (
           v7_relativeSplatPath: true,
         }}
       >
+        <InspectionDeterrent />
         <DynamicMeta />
         <DviJourneyOverlay />
 
@@ -661,7 +686,7 @@ const App = () => (
             <Route path="/hotels/:id/reviews" element={<ReviewsRedirect />} />
             <Route path="/hotels/:id/preview" element={<PreviewRedirect />} />
 
-           
+
             {/* Vendor */}
             <Route
               path="/my-bank-details"
@@ -677,7 +702,7 @@ const App = () => (
 
               element={
                 <MainLayout>
-                  <VendorsPage />
+                  <VendorWizardLanding />
                 </MainLayout>
               }
             />
@@ -793,7 +818,7 @@ const App = () => (
               path="/vehicle-availability"
               element={
                 <MainLayout>
-                  <VehicleAvailabilityPage />
+                  {getAuthenticatedRoleId() === USER_ROLES.VENDOR ? <VendorOwnAvailabilityPage /> : <VehicleAvailabilityPage />}
                 </MainLayout>
               }
             />

@@ -42,6 +42,7 @@ import {
   getRoomOccupancyValidationError,
   roomToTemplate,
 } from "./useRoomsAndTravellers";
+import { restoreDailyVehicleUsage } from "./dailyVehicleUsagePreview.utils";
 
 export function useCreateItineraryEffects(context: Record<string, any>) {
   const {
@@ -434,6 +435,9 @@ setTransportEarlyArrivalRestMinutes(
         ? Number(r.no_of_km)
         : 0,
     directVisit: r.direct_to_next_visiting_place === 1 ? "Yes" : "No",
+    ...restoreDailyVehicleUsage(r, r.itinerary_route_date
+      ? safeDateFromISO(r.itinerary_route_date)
+      : "", r.location_name ?? "", r.next_visiting_location ?? ""),
   }))
 );
               

@@ -56,6 +56,8 @@ const [
 );
 
 const getPageTitle = () => {
+    // DVI_VENDOR_DRIVER_HEADER_V1: /driver heading applies only to Vendor login.
+    if (role === USER_ROLES.VENDOR && /^\/driver\/?$/.test(path)) return "List of Driver";
     if (path.includes("/transport-allocation")) return "Transport Allocation";
     if (path.includes("/smart-booking")) return "Smart Booking";
     if (path.includes("/create-itinerary")) return "Create Itinerary";
@@ -411,7 +413,7 @@ return (
             onClick={() => navigate("/")}
             className="font-medium text-primary hover:underline"
           >
-            Dashboard 
+            Dashboard
           </button>
         </li>
       </ol>

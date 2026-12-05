@@ -154,7 +154,7 @@ const [tableExporting, setTableExporting] =
     setLoading(true);
     try {
       const start = (currentPage - 1) * pageSize;
-      
+
       const response = await ItineraryService.getConfirmedItineraries({
         draw: currentPage,
         start,
@@ -796,7 +796,8 @@ const totalPages =
     <div className="w-full max-w-full space-y-6 pb-8">
       {/* Header */}
       {/* DVI_TE_CONFIRMED_HIDE_HEADING_V1 */}
-      {!isTravelExpertUIAccount() && (
+      {/* DVI_VENDOR_CONFIRMED_HIDE_PAGE_HEADER_V1 */}
+      {!isVendor && !isTravelExpertUIAccount() && (
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-semibold text-[#4a4260]">Confirmed Itineraries</h1>
       </div>
@@ -806,7 +807,7 @@ const totalPages =
       <Card className="border-none shadow-sm">
         <CardContent className="pt-6">
           <h2 className="text-lg font-semibold text-[#4a4260] mb-4">FILTER</h2>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
             <div>
               <Label className="text-sm font-medium text-[#6c6c6c] mb-1 block">Start Date</Label>

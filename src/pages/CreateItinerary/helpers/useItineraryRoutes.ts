@@ -20,6 +20,8 @@ export type ViaRouteItem = {
 };
 
 export type RouteRow = {
+  vehicleUsagePreview?: "STANDBY";
+  ownTransportConfirmedFor?: string;
   id: number;
   itinerary_route_id?: number;
   day: number;
@@ -307,6 +309,8 @@ const routeChanged =
         source: nextSource,
         next: nextDestination,
         preferHouseboats: previousNext === nextDestination ? existing?.preferHouseboats : undefined,
+        vehicleUsagePreview: !routeChanged && existing?.date === toDDMMYYYY(currentDate) ? existing.vehicleUsagePreview : undefined,
+        ownTransportConfirmedFor: !routeChanged && existing?.date === toDDMMYYYY(currentDate) ? existing.ownTransportConfirmedFor : undefined,
 
         // Via-route and distance information also belong to the old
         // source/destination pair. Clear them only for a genuine route change.
@@ -341,6 +345,10 @@ const routeChanged =
   // ----------------- handlers: Via Route popup -----------------
 
   const openViaRoutes = async (row: RouteRow) => {
+    if (row.vehicleUsagePreview === "STANDBY") {
+      toast({ title: "No Vehicle (preview)", description: "Reactivate the vehicle to select Via Routes.", variant: "destructive" });
+      return;
+    }
     if (!row.source || !row.next) {
       toast({
         title: "Select locations first",
@@ -430,6 +438,12 @@ const routeChanged =
     routeDetails.find((row) => row.id === activeViaRouteRow.id) ??
     activeViaRouteRow;
 
+  if (currentActiveRoute.vehicleUsagePreview === "STANDBY") {
+    setViaDialogOpen(false);
+    setActiveViaRouteRow(null);
+    setActiveViaRouteIds([]);
+    return;
+  }
   if (isViaRouteDisabled(currentActiveRoute)) {
     setViaDialogOpen(false);
     setActiveViaRouteRow(null);

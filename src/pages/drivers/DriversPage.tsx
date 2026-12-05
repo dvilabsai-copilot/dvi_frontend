@@ -1,6 +1,8 @@
 // REPLACE-WHOLE-FILE: src/pages/drivers/DriversPage.tsx
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { getAuthenticatedRoleId as getDviDriverRoleId } from "@/services/accessControl";
+import { USER_ROLES as DviDriverRoles } from "@/constants/systemRoles";
 import {
   Eye,
   Pencil,
@@ -26,6 +28,8 @@ const PAGE_SIZE = 10;
 export const DriversPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  // DVI_VENDOR_DRIVER_UI_V1: show the page name in the shared topbar for Vendor only.
+  const dviVendorDriverMode = getDviDriverRoleId() === DviDriverRoles.VENDOR;
 
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [loading, setLoading] = useState(false);
@@ -237,14 +241,16 @@ export const DriversPage: React.FC = () => {
   // ---------- Render ----------
 
   return (
-    <div className="p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
+    <div className={dviVendorDriverMode ? "px-6 pb-4 pt-2" : "p-6"}>
+      <div className={dviVendorDriverMode ? "mb-2 flex items-center justify-end" : "mb-4 flex items-center justify-between"}>
+        {!dviVendorDriverMode && (
+          <div>
           <h1 className="text-2xl font-semibold text-slate-800">
             List of Driver
           </h1>
           <p className="text-sm text-slate-500 mt-1">List of Drivers</p>
         </div>
+        )}
 
         <Button
           className="bg-purple-500 hover:bg-purple-600 text-white rounded-full px-5 py-2 text-sm"

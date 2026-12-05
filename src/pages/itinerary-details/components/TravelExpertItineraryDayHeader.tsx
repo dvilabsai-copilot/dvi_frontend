@@ -289,7 +289,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
       <div className="order-5 flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap xl:col-start-5 xl:row-start-1 xl:justify-self-end">
         <span className="flex h-8 items-center gap-2 rounded-xl bg-[#d546ab] px-2.5 text-sm font-bold text-white">
           <Route className="h-4 w-4 shrink-0" />
-          {intercityDistance}
+          {day.timelineDistance ?? intercityDistance}
         </span>
         {shouldShowFoodPreference && Boolean(compactFoodPreferenceLabel) && (
           <span
