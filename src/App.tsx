@@ -34,6 +34,8 @@ import { ErrorBoundary } from "@/pages/itinerary-details/components/ErrorBoundar
 import { RoleScopedCreateItinerary } from "./pages/CreateItinerary/RoleScopedCreateItinerary";
 import { LatestItinerary } from "./pages/LatestItinerary";
 import { ConfirmedItineraries } from "./pages/ConfirmedItineraries";
+// DVI_VENDOR_CONFIRMED_DETAIL_V4
+import { VendorConfirmedItineraryView } from './pages/vendor/VendorConfirmedItineraryView';
 import BookActivitiesPage from "./pages/book-activities/BookActivitiesPage";
 import { CancelledItineraries } from "./pages/CancelledItineraries";
 import { AccountsManager } from "./pages/accounts/AccountsManager";
@@ -408,7 +410,7 @@ const App = () => (
               path="/confirmed-itinerary/:id"
               element={
                 <MainLayout>
-                  <ItineraryDetailsRouter />
+                  {getAuthenticatedRoleId(getAuthenticatedUser()) === USER_ROLES.VENDOR ? <VendorConfirmedItineraryView /> : <ItineraryDetailsRouter />}
                 </MainLayout>
               }
             />
