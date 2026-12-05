@@ -17,6 +17,7 @@ import {
   Outlet,
 } from "react-router-dom";
 
+import { InspectionDeterrent } from "@/components/security/InspectionDeterrent";
 import DynamicMeta from "@/components/DynamicMeta";
 import { DviJourneyOverlay } from "@/components/create-itinerary/DviJourneyOverlay";
 import { getToken } from "@/lib/api";
@@ -291,6 +292,7 @@ const App = () => (
           v7_relativeSplatPath: true,
         }}
       >
+        <InspectionDeterrent />
         <DynamicMeta />
         <DviJourneyOverlay />
 
