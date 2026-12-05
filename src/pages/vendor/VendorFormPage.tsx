@@ -4,6 +4,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "@/lib/api";
+import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import { BasicInfoForm, BranchForm, Option } from "./vendorFormTypes";
 import { VendorStepBasicInfo } from "./steps/VendorStepBasicInfo";
 import { VendorStepBranch } from "./steps/VendorStepBranch";
@@ -86,13 +88,24 @@ const sortOptionsAlphabetically = (options: Option[]) =>
     })
   );
 
-export default function VendorFormPage() {
+export default function VendorFormPage({ ownVendorId }: { ownVendorId?: number } = {}) {
   const navigate = useNavigate();
   const params = useParams<{ id?: string }>();
-  const editingId = params.id ? Number(params.id) : undefined;
+  // DVI_VENDOR_OWN_WIZARD_V1: A Vendor can only open the ID of its own linked account.
+  const isVendorLogin = getAuthenticatedRoleId() === USER_ROLES.VENDOR;
+  const identity = getAuthenticatedUser() as {
+    vendorId?: string | number;
+    vendor_id?: string | number;
+  } | null;
+  const linkedVendorId = Number(identity?.vendorId ?? identity?.vendor_id ?? 0);
+  const hasValidVendorId = Number.isSafeInteger(linkedVendorId) && linkedVendorId > 0;
+  const editingId = isVendorLogin
+    ? (hasValidVendorId ? linkedVendorId : undefined)
+    : (ownVendorId ?? (params.id ? Number(params.id) : undefined));
 
   const [activeStep, setActiveStep] = useState<number>(1);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(Boolean(editingId));
+  const [vendorLoadError, setVendorLoadError] = useState("");
   const [saving, setSaving] = useState<boolean>(false);
 
   const [vendorId, setVendorId] = useState<number | undefined>(editingId);
@@ -230,6 +243,7 @@ export default function VendorFormPage() {
 
     const loadVendor = async () => {
       setLoading(true);
+      if (isVendorLogin) setVendorLoadError("");
       try {
         const data = (await api(
           `/vendors/${editingId}`
@@ -343,6 +357,7 @@ export default function VendorFormPage() {
         setBranches(mappedBranches.length ? mappedBranches : [emptyBranch]);
       } catch (e) {
         console.error("Failed to load vendor", e);
+        if (isVendorLogin) setVendorLoadError("Unable to load your Vendor account from the API. Check your Vendor login and local backend.");
       } finally {
         setLoading(false);
       }
@@ -504,7 +519,7 @@ const res = (await api(path, {
         body: JSON.stringify(payload),
       })) as VendorDetailResponse;
 
-     
+
       const newVendorId = res.vendor.vendor_id as number;
       setVendorId(newVendorId);
 
@@ -701,6 +716,13 @@ const res = (await api(path, {
       />
     );
   };
+
+  if (isVendorLogin && !hasValidVendorId) {
+    return <div role="alert" className="m-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">The current Vendor login has no linked vendor ID. Sign out and sign in with the active Vendor account.</div>;
+  }
+  if (isVendorLogin && vendorLoadError) {
+    return <div role="alert" className="m-6 rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">{vendorLoadError}</div>;
+  }
 
   return (
     <div className="space-y-6 p-4 md:p-6">
