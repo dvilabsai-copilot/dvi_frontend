@@ -66,7 +66,7 @@ export default function SightseeingTemplates() {
   const [selected, setSelected] = useState<Version | null>(null);
   const [order, setOrder] = useState<Stop[]>([]);
   const [check, setCheck] = useState<CurrentCheck | null>(null);
-  const [reference, setReference] = useState<Reference>({ quote: "", day: 1, date: "" });
+  const [dragged, setDragged] = useState<number | null>(null);
   const [addId, setAddId] = useState("");
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
@@ -89,7 +89,6 @@ export default function SightseeingTemplates() {
   function choose(version: Version) {
     setSelected(version);
     setOrder(version.stops);
-    setReference(version.reference);
     setCheck(null);
     setAddId("");
   }
@@ -217,12 +216,28 @@ export default function SightseeingTemplates() {
           </div>
           {selected.status === "needs-review" && <p className="text-sm text-amber-900">A hotspot’s timing, location or admission data has changed. Check the current data and approve a new version.</p>}
           <ol aria-label="Ordered hotspots" className="divide-y rounded-lg border">
-            {order.map((stop, i) => <li key={stop.id} onDragOver={event => { if (editable) event.preventDefault(); }}
-              onDrop={event => { event.preventDefault(); if (editable && drag.current !== null) move(drag.current, i); drag.current = null; }}
-              className="grid items-start gap-x-2 gap-y-2 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-              <button type="button" draggable={editable && !working} disabled={!editable || working} title={`Drag ${stop.name}`} aria-label={`Drag ${stop.name}`}
-                onDragStart={event => { drag.current = i; event.dataTransfer.setData("text/plain", String(stop.id)); event.dataTransfer.effectAllowed = "move"; }}
-                onDragEnd={() => { drag.current = null; }} className="hidden cursor-grab rounded p-2 text-slate-600 focus-visible:ring-2 sm:block"><GripVertical size={16} /></button>
+            {order.map((stop, i) => <li key={stop.id} onDragOver={event => {
+              if (!editable || working || drag.current === null) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+            }} onDrop={event => {
+              if (!editable || working || drag.current === null) return;
+              event.preventDefault();
+              const from = order.findIndex(item => item.id === drag.current);
+              drag.current = null;
+              setDragged(null);
+              move(from, i);
+            }} className={`grid items-start gap-x-2 gap-y-2 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] ${dragged === stop.id ? "opacity-60" : ""}`}>
+              <span aria-hidden="true" title={`Drag ${stop.name}`} draggable={editable && !working}
+                onDragStart={event => {
+                  drag.current = stop.id;
+                  event.dataTransfer.setData("text/plain", String(stop.id));
+                  event.dataTransfer.effectAllowed = "move";
+                  setDragged(stop.id);
+                }} onDragEnd={() => { drag.current = null; setDragged(null); }}
+                className="hidden h-8 w-8 cursor-grab items-center justify-center text-slate-600 active:cursor-grabbing sm:flex">
+                <GripVertical className="pointer-events-none h-4 w-4" />
+              </span>
               <div className="min-w-0">
                 <p className="text-sm font-medium text-slate-950">{i + 1}. {stop.name}</p>
                 <div className="mt-1 flex flex-wrap gap-2">
@@ -273,13 +288,15 @@ export default function SightseeingTemplates() {
           </div>
           <details className="rounded-lg border px-4 py-3 text-sm">
             <summary className="cursor-pointer font-medium">Check against another quotation</summary>
-            <form className="mt-3 grid items-end gap-2 sm:grid-cols-4" onSubmit={event => {
-              event.preventDefault(); void run(async () => setCheck(await perform(`${selected.id}/check`, reference) as CurrentCheck));
+            <form key={selected.id} aria-label="Cross-quotation validation" className="mt-3 grid items-end gap-2 sm:grid-cols-4" onSubmit={event => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              const reference = { quote: String(form.get("quote") ?? "").trim(), day: Number(form.get("day")), date: String(form.get("date") ?? "") };
+              void run(async () => setCheck(await perform(`${selected.id}/check`, reference) as CurrentCheck));
             }}>
-              <label>Quotation<Input className="mt-1" required value={reference.quote} onChange={event => setReference({ ...reference, quote: event.target.value.trim() })} /></label>
-              <label>Day<Input className="mt-1" required type="number" min={1} max={60} value={reference.day}
-                onChange={event => setReference({ ...reference, day: Number(event.target.value) })} /></label>
-              <label>Date<Input className="mt-1" required type="date" value={reference.date} onChange={event => setReference({ ...reference, date: event.target.value })} /></label>
+              <label>Quotation<Input className="mt-1" name="quote" required defaultValue={selected.reference.quote} /></label>
+              <label>Day<Input className="mt-1" name="day" required type="number" min={1} max={60} defaultValue={selected.reference.day} /></label>
+              <label>Date<Input className="mt-1" name="date" required type="date" defaultValue={selected.reference.date} /></label>
               <Button type="submit" variant="outline" disabled={working || dirty}>Check current day</Button>
             </form>
           </details>
