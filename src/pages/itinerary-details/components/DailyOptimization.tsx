@@ -16,6 +16,7 @@ type Draft = {
   rootId: number;
   reused: boolean;
   revision: boolean;
+  recalculated?: boolean;
   source: "ai" | "approved" | "rules";
   apiRequests: number;
   date: string;
@@ -30,24 +31,37 @@ type Draft = {
   via: string[];
   fixed: { id: number; start: number; end: number; name: string }[];
   eligible: { id: number; name: string; priority: number; duration: number; preference: Preference; detourKm: number; detourMinutes: number }[];
-  ineligible: (Reason & { name: string })[];
+  ineligible: (Reason & { name: string; admissionUnconfirmed?: boolean })[];
   recommendation: { sequence: Reason[]; additional: Reason[]; alternatives: (Reason & { insteadOf: number })[] };
   usage: { totalTokens: number; webSearchCalls: number; estimatedCostUsd: number | null } | null;
   autoAdded: number[];
   rejectedSuggestions: Reason[];
   validation: {
-    status: "fits" | "provisional" | "conflict";
+    status: "fits" | "verified" | "provisional" | "tight" | "conflict" | "unavailable";
+    policy?: { target: number; minutes: number };
+    admission?: (Reason & { name: string })[];
+    lunchComparison?: { existingDeparture: number; existingArrival: number; illustrativeArrival: number; reason: string } | null;
     requested: Stop[];
     skipped: Reason[];
     blockers: string[];
     warnings: string[];
-    direct: (Road & { arrival?: number }) | null;
+    direct: (Road & { arrival?: number; bufferedDriveMinutes?: number }) | null;
     saved: { stops: Visit[]; arrival: number | null; road: Road | null;
       scheduledDriveMinutes: number | null; recordedDriveMinutes: number | null; recordedKm: number | null;
       discrepancies: { start: number; end: number; recordedDriveMinutes: number }[] };
     proposed: { arrival: number; stops: (Visit & { id: number | null; fallback: boolean })[];
-      road: Road | null; bufferedDriveMinutes: number } | null;
+      road: Road | null; bufferedDriveMinutes: number; sightseeingMinutes?: number; commitmentMinutes?: number;
+      waitingMinutes?: number; lunchMinutes?: number; freeMinutes?: number; arrivalMarginMinutes?: number } | null;
   };
+};
+
+const scheduleStatus: Record<Draft["validation"]["status"], string> = {
+  fits: "Fits DVi schedule",
+  verified: "Verified feasible",
+  provisional: "Provisionally feasible",
+  tight: "Tight schedule",
+  conflict: "Schedule conflict",
+  unavailable: "Validation unavailable",
 };
 
 const formatDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
@@ -162,7 +176,7 @@ function DraftEditor({ draft, busy, change }: { draft: Draft; busy: boolean; cha
               {visit ? `${time(visit.start)} – ${time(visit.end)}` : "Unscheduled"}
               {candidate?.duration && ` · ${minutes(candidate.duration)} visit`}
               {visit?.fallback && " · Alternate time"}
-              {draft.autoAdded.includes(stop.id) && " · Added by validation"}
+              {draft.autoAdded.includes(stop.id) && " · Added by DVi"}
             </p>
             {skipped && <p className="mt-1 text-xs text-amber-900">{skipped.reason}</p>}
             {reasons.has(stop.id) && !draft.revision && <p className="mt-1 text-xs text-slate-600">AI reason · {reasons.get(stop.id)}</p>}
@@ -200,7 +214,7 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
   const [open, setOpen] = useState(false);
   const [previewDate, setPreviewDate] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState<"generate" | "revise" | null>(null);
+  const [busy, setBusy] = useState<"generate" | "revise" | "saved" | null>(null);
   const [error, setError] = useState("");
   const running = useRef(false);
   const dateInput = useRef<HTMLInputElement>(null);
@@ -209,19 +223,24 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
   const path = `itineraries/${encodeURIComponent(quoteId)}/daily-optimization/${day}`;
   const options = { cache: "no-store", redirectOnForbidden: false } as const;
 
-  async function save(action: "generate" | "revise", target: string, body: object) {
+  async function save(action: "generate" | "revise" | "saved", target: string, body?: object) {
     if (running.current) return;
     running.current = true;
     setBusy(action);
     setError("");
     try {
-      setDraft(await api(target, { ...options, method: "POST", body }) as Draft);
+      setDraft(await api(target, body === undefined ? options : { ...options, method: "POST", body }) as Draft);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The daily draft could not be calculated.");
     } finally {
       running.current = false;
       setBusy(null);
     }
+  }
+  function openSaved() {
+    const date = dateInput.current?.value ?? previewDate;
+    setPreviewDate(date);
+    void save("saved", date ? `${path}?${new URLSearchParams({ previewDate: date })}` : path);
   }
 
   async function download() {
@@ -262,11 +281,15 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
               className="mt-1 h-9 w-44 bg-white" />
           </label>
           <Button size="sm" disabled={busy !== null} onClick={() => generate()}>Generate or reuse draft</Button>
+          {!visible && <Button size="sm" variant="outline" disabled={busy !== null} onClick={openSaved}>Open saved draft</Button>}
+          {visible && <Button size="sm" variant="outline" disabled={busy !== null}
+            onClick={() => void save("revise", `${path}/drafts/${visible.id}/recalculate`, {})}>Recalculate with DVi</Button>}
           {visible && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => generate(true)}>Regenerate with AI</Button>}
           {!previewDate && <span className="pb-2 text-xs text-slate-600">Uses the saved travel date</span>}
         </div>
         {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
-        {busy && <p role="status" className="text-sm text-slate-700">{busy === "generate" ? "Checking the route and building the draft…" : "Recalculating the draft…"}</p>}
+        {busy && <p role="status" className="text-sm text-slate-700">{busy === "generate" ? "Checking the route and building the draft…" :
+          busy === "saved" ? "Opening the saved draft…" : "Recalculating the draft…"}</p>}
         {visible && validation && <>
           <section className="rounded-lg border border-slate-200 bg-white px-4 py-3" aria-label="Saved day commitments">
             <h2 className="text-base font-semibold">{visible.origin} → {visible.destination}</h2>
@@ -276,6 +299,8 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
               <div><dt className="text-slate-600">Available to leave</dt><dd className="font-semibold">{time(visible.start)}</dd></div>
               <div><dt className="text-slate-600">{visible.departureKind === "flight" ? "Airport report by" : visible.departureKind ? "Final cutoff" : "Hotel cutoff"}</dt>
                 <dd className="font-semibold">{time(visible.deadline)}</dd></div>
+              {validation.policy && <div><dt className="text-slate-600">Target with margin</dt>
+                <dd className="font-semibold">{time(validation.policy.target)} · {minutes(validation.policy.minutes)} reserved</dd></div>}
               {visible.departure !== null && <div><dt className="text-slate-600">{visible.departureKind === "flight" ? "Flight departure" : "Trip departure"}</dt>
                 <dd className="font-semibold">{time(visible.departure)}</dd></div>}
               {visible.lunch && <div><dt className="text-slate-600">Fixed lunch</dt><dd className="font-semibold">1:00 PM – 1:45 PM</dd></div>}
@@ -284,10 +309,10 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
             {visible.fixed.map((item, i) => <p key={`${item.id}-${i}`} className="mt-1 text-xs text-slate-700">{item.name} · {time(item.start)} – {time(item.end)} · Fixed</p>)}
           </section>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700">
-            <strong className={validation.status === "fits" ? "text-emerald-800" : "text-amber-900"}>
-              {validation.status === "fits" ? "Fits DVi schedule" : validation.status === "provisional" ? "Endpoint confirmation needed" : "Schedule conflicts"}
+            <strong className={validation.status === "fits" || validation.status === "verified" ? "text-emerald-800" : "text-amber-900"}>
+              {scheduleStatus[validation.status]}
             </strong>
-            <span>{visible.reused ? "Saved draft reused" : visible.revision ? "Draft revision saved" :
+            <span>{visible.recalculated ? "Recalculated from saved draft" : visible.reused ? "Saved draft reused" : visible.revision ? "Draft revision saved" :
               visible.source === "approved" ? "Approved order reused" : visible.source === "ai" ? "Generated with AI" : "Checked by DVi"}</span>
             <span>{visible.apiRequests} new API {visible.apiRequests === 1 ? "request" : "requests"}</span>
             {visible.usage && <span>{formatNumber.format(visible.usage.totalTokens)} tokens · {visible.usage.webSearchCalls} searches
@@ -305,6 +330,29 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
             </div>
           </div>
           <TravelComparison validation={validation} />
+          {validation.policy && validation.proposed && <dl aria-label="Draft time breakdown"
+            className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm sm:grid-cols-4">
+            {([
+              ["Sightseeing", validation.proposed.sightseeingMinutes], ["Buffered travel", validation.proposed.bufferedDriveMinutes],
+              ["Waiting", validation.proposed.waitingMinutes], ["Lunch reserved", validation.proposed.lunchMinutes],
+              ["Free time incl. waiting", validation.proposed.freeMinutes], ["Arrival margin", validation.proposed.arrivalMarginMinutes],
+              ["Fixed commitments", validation.proposed.commitmentMinutes],
+            ] as const).filter(([, value]) => value !== undefined).map(([label, value]) => <div key={label}>
+              <dt className="text-xs text-slate-600">{label}</dt><dd className="font-semibold tabular-nums">{minutes(value ?? null)}</dd>
+            </div>)}
+          </dl>}
+          {Boolean(validation.admission?.length) && <details className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+            <summary className="cursor-pointer font-medium text-amber-900">Unconfirmed admission · {validation.admission?.length}</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">
+              {validation.admission?.map(item => <li key={item.id}>{item.name} · {item.reason}</li>)}
+            </ul>
+          </details>}
+          {validation.lunchComparison && <section className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
+            <h3 className="font-semibold">En-route lunch scenario · unvalidated</h3>
+            <p className="mt-1">DVi leaves at {time(validation.lunchComparison.existingDeparture)} and arrives at {time(validation.lunchComparison.existingArrival)}.
+              {` An en-route stop would give an illustrative arrival of ${time(validation.lunchComparison.illustrativeArrival)}.`}</p>
+            <p className="mt-1 text-slate-600">{validation.lunchComparison.reason}</p>
+          </section>}
           {(validation.warnings.length > 0 || visible.rejectedSuggestions.length > 0 || visible.ineligible.length > 0 ||
             visible.recommendation.alternatives.length > 0) && <details className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
             <summary className="cursor-pointer font-medium">Warnings, skipped stops and alternatives</summary>
@@ -312,7 +360,7 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
               {validation.warnings.map(item => <li key={item}>{item}</li>)}
               {visible.rejectedSuggestions.map((item, i) => <li key={`rejected-${i}`}>{labels.get(item.id) ?? `Hotspot ${item.id}`} · {item.reason}</li>)}
               {visible.recommendation.alternatives.map((item, i) => <li key={`alternate-${i}`}>{labels.get(item.id)} instead of {labels.get(item.insteadOf)} · {item.reason}</li>)}
-              {visible.ineligible.map(item => <li key={`ineligible-${item.id}`}>{item.name} · {item.reason}</li>)}
+              {visible.ineligible.filter(item => !item.admissionUnconfirmed || !validation.admission).map(item => <li key={`ineligible-${item.id}`}>{item.name} · {item.reason}</li>)}
             </ul>
           </details>}
         </>}

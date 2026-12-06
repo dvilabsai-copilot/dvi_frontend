@@ -55,4 +55,18 @@ describe("Daily optimization editor", () => {
     expect(await screen.findByText(/21 Dec 2026.*Alternate date preview/)).toBeVisible();
     expect(vi.mocked(api).mock.calls[0][1]?.body).toEqual({ regenerate: false, previewDate: "2026-12-21" });
   });
+
+  it("opens a saved draft and recalculates with DVi without requesting AI generation", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ ...result([1], "2026-12-16"), reused: true, apiRequests: 0 })
+      .mockResolvedValueOnce({ ...result([1, 2], "2026-12-16", true), recalculated: true });
+    render(<DailyOptimization quoteId="DVI-TEST" day={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Optimize Day with AI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open saved draft" }));
+    expect(await screen.findByText("Saved draft reused")).toBeVisible();
+    expect(vi.mocked(api).mock.calls[0][1]?.method).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Recalculate with DVi" }));
+    expect(await screen.findByText("Recalculated from saved draft")).toBeVisible();
+    expect(screen.getByText("0 new API requests")).toBeVisible();
+    expect(vi.mocked(api).mock.calls[1][0]).toContain("/drafts/1/recalculate");
+  });
 });
