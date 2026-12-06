@@ -101,7 +101,7 @@ export function VendorConfirmedActions({ open, onOpenChange, planId, bookingId, 
     setWaitlistOpen(false);
   }, [selectedResponse?.eligibleId, selectedResponse?.waitlistReason]);
 
-  // DVI_VENDOR_CONFIRMED_DOCUMENT_BUNDLE_V11: one archive avoids Chrome blocking multiple automatic downloads.
+  // DVI_VENDOR_ONE_COMBINED_PDF_V15: original PDF pages merged into one file (no ZIP).
   const downloadAndToast = async () => {
     if (!planId || !confirmedPlanId || downloadingDocuments) {
       if (!confirmedPlanId) setError('The confirmed itinerary ID is missing. Refresh the list before downloading.');
@@ -117,7 +117,7 @@ export function VendorConfirmedActions({ open, onOpenChange, planId, bookingId, 
         throw new Error('Vendor confirmation has not been saved. Confirm the booking first.');
       }
       const file = await downloadVendorConfirmedDocuments(planId, confirmedPlanId, bookingId);
-      toast.success('Four documents downloaded in ' + file);
+      toast.success('One combined PDF downloaded: ' + file);
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : 'Please retry the document download.';
       setError(reason);
@@ -350,18 +350,18 @@ export function VendorConfirmedActions({ open, onOpenChange, planId, bookingId, 
                   <p className="mt-2 rounded-md bg-amber-50 p-2 text-amber-900">Waitlist reason: {selectedResponse.waitlistReason}</p>}
                 {!selectedResponse.voucherId && <p className="mt-2 text-xs text-slate-500">No voucher issued yet. Your response will create a Vendor voucher for this existing assigned booking.</p>}
                 {selectedResponse.error && <p role="alert" className="mt-2 text-red-700">{selectedResponse.error}</p>}
-                {selectedResponse.bookingStatus === 4 && <p className="mt-2 font-medium text-emerald-700">This booking is already confirmed. You can download its documents below.</p>}
+                {selectedResponse.bookingStatus === 4 && <p className="mt-2 font-medium text-emerald-700">This booking is already confirmed. Download one PDF containing all four documents below.</p>}
               </div>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <button type="button" disabled={saving || downloadingDocuments || !selectedResponse || !selectedResponse.canRespond || ![0, 1, 2, 3, 4].includes(selectedResponse.bookingStatus)}
                   onClick={() => {
                     if (selectedResponse?.bookingStatus === 4) { void downloadAndToast(); return; }
-                    if (!window.confirm(`Confirm Vendor booking ${bookingId}? This will update its booking status to Vendor Confirmed and download four PDFs.`)) return;
+                    if (!window.confirm(`Confirm Vendor booking ${bookingId}? This will confirm the booking and download one combined PDF.`)) return;
                     void submitBookingResponse('confirmed');
                   }}
                   className="flex min-h-[94px] flex-col items-start justify-center rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-left text-emerald-900 transition hover:bg-emerald-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">
-                  <span className="inline-flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5" />{selectedResponse?.bookingStatus === 4 ? 'Download documents' : 'Confirm'}</span>
-                  <span className="mt-1 text-xs">{selectedResponse?.bookingStatus === 4 ? 'Download the 4 PDF documents again.' : 'Confirm this booking and download 4 PDFs.'}</span>
+                  <span className="inline-flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5" />{selectedResponse?.bookingStatus === 4 ? 'Download combined PDF' : 'Confirm'}</span>
+                  <span className="mt-1 text-xs">{selectedResponse?.bookingStatus === 4 ? 'Download all four documents in one PDF.' : 'Confirm and download one PDF with all four documents.'}</span>
                 </button>
                 <button type="button" disabled={saving || !selectedResponse || !selectedResponse.canRespond || ![0, 1, 2, 3].includes(selectedResponse.bookingStatus)}
                   onClick={() => setWaitlistOpen(true)}
@@ -370,7 +370,7 @@ export function VendorConfirmedActions({ open, onOpenChange, planId, bookingId, 
                   <span className="mt-1 text-xs">Give a reason and move this Vendor booking to Waitlist.</span>
                 </button>
               </div>
-              {downloadingDocuments && <p role="status" className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-800">Preparing Pluck Card, Itinerary, Hotel Voucher and Vehicle Voucher as one ZIP download…</p>}
+              {downloadingDocuments && <p role="status" className="rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-800">Combining Pluck Card, Itinerary, Hotel Voucher and Vehicle Voucher into one PDF…</p>}
               {waitlistOpen && selectedResponse && selectedResponse.bookingStatus !== 4 && <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
                 <Label htmlFor="vendor-waitlist-reason">Reason for Waitlist *</Label>
                 <textarea id="vendor-waitlist-reason" value={waitlistReason}
