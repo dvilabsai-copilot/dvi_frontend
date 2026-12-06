@@ -13,6 +13,7 @@ import { ArrowLeft, Calendar, CreditCard, FileText, Plus, Receipt, Trash2 } from
 import type { ItineraryDetailsResponse, ItineraryPlanRouteOption } from "../itinerary-details.types";
 import { isItineraryDateExpired } from "../utils/itineraryDateStatus.utils";
 import { TripAdvisor } from "./TripAdvisor";
+import { DestinationStay } from "./DestinationStay";
 
 const formatHeaderDate = (value: string) => {
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -313,6 +314,7 @@ return (
               </h1>
               <div className="flex flex-wrap gap-2">
                 {!props.embeddedLeg && !isAgentLogin && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
+                {!props.embeddedLeg && !isAgentLogin && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"

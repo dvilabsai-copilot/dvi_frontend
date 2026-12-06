@@ -78,6 +78,7 @@ import TransportAllocationPage from "./pages/transport-allocation/TransportAlloc
 import { ItineraryDetailsRouter } from "./pages/ItineraryDetailsRouter";
 import HotspotList from "./pages/hotspot/HotspotList";
 import SightseeingTemplates from "./pages/hotspot/SightseeingTemplates";
+import DestinationIntelligence from "./pages/hotspot/DestinationIntelligence";
 import HotspotForm from "./pages/hotspot/HotspotForm";
 import HotspotPreview from "./pages/hotspot/HotspotPreview";
 import ParkingChargeBulkImport from "./pages/hotspot/ParkingChargeBulkImport";
@@ -838,6 +839,7 @@ const App = () => (
 
             {/* Hotspots */}
             <Route path="/sightseeing-templates" element={<MainLayout><SightseeingTemplates /></MainLayout>} />
+            <Route path="/destination-intelligence" element={<MainLayout><DestinationIntelligence /></MainLayout>} />
             <Route
               path="/hotspots"
               element={

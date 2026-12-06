@@ -643,7 +643,7 @@ const cleanPath =
 if (isPath(cleanPath, "/settings/advertisements")) {
   return role === USER_ROLES.ADMIN;
 }
-if (isPath(cleanPath, "/sightseeing-templates")) {
+if (isPath(cleanPath, "/sightseeing-templates") || isPath(cleanPath, "/destination-intelligence")) {
   return role === USER_ROLES.ADMIN && !isImpersonationBrowserSession() &&
     (window.location.hostname === "staging.dvi.travel" || import.meta.env.DEV);
 }
