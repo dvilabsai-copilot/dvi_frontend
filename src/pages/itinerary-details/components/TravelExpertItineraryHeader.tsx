@@ -1,3 +1,8 @@
+// DVI_TE_INTERNATIONAL_UI_V2
+import { useEffect as useDviPremiumEffect } from "react";
+import { useLocation as useDviPremiumLocation } from "react-router-dom";
+import { Map as PremiumMap, CarFront as PremiumCar, Hotel as PremiumHotel, Wallet as PremiumWallet, BedDouble as PremiumBed, CalendarDays as PremiumCalendar } from "lucide-react";
+import "./travelExpertPremiumItinerary.css";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -83,6 +88,98 @@ setVoucherModal: (open: boolean) => void;
 }
 
 export function ItineraryHeader(props: ItineraryHeaderProps) {
+  const premiumLocation = useDviPremiumLocation();
+  const premiumLatest = premiumLocation.pathname.toLowerCase().startsWith("/itinerary-details/") &&
+    (new URLSearchParams(premiumLocation.search).get("dviFrom") ?? "latest") === "latest" &&
+    !props.itinerary.isConfirmed;
+  const [premiumCompact, setPremiumCompact] = useState(false);
+  const [premiumRailsFit, setPremiumRailsFit] = useState(false);
+  const premiumCostRailRef = React.useRef<HTMLDivElement>(null);
+  const premiumBookingRailRef = React.useRef<HTMLDivElement>(null);
+  const premiumSideRails = premiumLatest && premiumCompact && premiumRailsFit &&
+    !props.embeddedLeg && !props.hideCurrentSummary;
+  useDviPremiumEffect(() => {
+    if (!premiumLatest || props.embeddedLeg || props.hideCurrentSummary) {
+      setPremiumCompact(false);
+      setPremiumRailsFit(false);
+      return;
+    }
+    // DVI_EDGE_RAILS_SCROLL_V8: independent rails; measure natural height, never scroll a rail.
+    let frame = 0;
+    let measuredPage: HTMLElement | null = null;
+    const edgeProperties = ["--dvi-edge-left", "--dvi-edge-right"];
+    const clearEdges = () => {
+      if (measuredPage) edgeProperties.forEach(key => measuredPage?.style.removeProperty(key));
+      measuredPage = null;
+    };
+    const update = () => {
+      frame = 0;
+      const summary = props.summaryStickyRef.current;
+      let offset = Math.max(0, window.scrollY, document.scrollingElement?.scrollTop ?? 0);
+      let clipLeft = 0;
+      let clipRight = document.documentElement.clientWidth;
+      let clipBottom = document.documentElement.clientHeight;
+      for (let parent = summary?.parentElement; parent; parent = parent.parentElement) {
+        const style = window.getComputedStyle(parent);
+        const rect = parent.getBoundingClientRect();
+        if (/^(auto|scroll|overlay|hidden|clip)$/.test(style.overflowX)) {
+          clipLeft = Math.max(clipLeft, rect.left + parent.clientLeft);
+          clipRight = Math.min(clipRight, rect.left + parent.clientLeft + parent.clientWidth);
+        }
+        if (/^(auto|scroll|overlay|hidden|clip)$/.test(style.overflowY)) {
+          clipBottom = Math.min(clipBottom, rect.top + parent.clientTop + parent.clientHeight);
+        }
+        if (/^(auto|scroll|overlay)$/.test(style.overflowY)) {
+          offset = Math.max(offset, parent.scrollTop);
+        }
+      }
+      const page = summary?.parentElement;
+      let railsFit = false;
+      if (summary && page?.matches(".w-full.max-w-full.space-y-1.pb-8")) {
+        if (measuredPage !== page) { clearEdges(); measuredPage = page; }
+        const rect = page.getBoundingClientRect();
+        const values = [Math.floor(rect.left - clipLeft - 4), Math.floor(clipRight - rect.right - 4)];
+        const costRail = premiumCostRailRef.current;
+        const bookingRail = premiumBookingRailRef.current;
+        const summaryTop = summary.getBoundingClientRect().top;
+        const availableHeight = Math.floor(clipBottom - summaryTop - 12);
+        const railWidth = Math.max(costRail?.offsetWidth ?? 50, bookingRail?.offsetWidth ?? 50);
+        const remainingWidth = rect.width - Math.max(0, railWidth + 6 - values[0]) -
+          Math.max(0, railWidth + 6 - values[1]);
+        // Preserve the full value on shorter screens/longer IDs: fall back to the horizontal summary.
+        // Leave space at the bottom right for the existing scroll-to-top control.
+        railsFit = window.matchMedia("(min-width: 1000px) and (min-height: 480px)").matches &&
+          remainingWidth >= 780 && !!costRail && !!bookingRail &&
+          costRail.offsetHeight > 0 && bookingRail.offsetHeight > 0 &&
+          costRail.offsetHeight <= availableHeight && bookingRail.offsetHeight <= availableHeight - 64;
+        edgeProperties.forEach((key, index) => {
+          const value = `${values[index]}px`;
+          if (page.style.getPropertyValue(key) !== value) page.style.setProperty(key, value);
+        });
+      } else { clearEdges(); }
+      setPremiumRailsFit(railsFit);
+      setPremiumCompact(previous => offset > (previous ? 65 : 160));
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    const page = props.summaryStickyRef.current?.parentElement;
+    if (page) observer?.observe(page);
+    if (props.summaryStickyRef.current) observer?.observe(props.summaryStickyRef.current);
+    if (premiumCostRailRef.current) observer?.observe(premiumCostRailRef.current);
+    if (premiumBookingRailRef.current) observer?.observe(premiumBookingRailRef.current);
+    window.addEventListener("scroll", schedule, { capture: true, passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      if (frame) window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      clearEdges();
+    };
+  }, [premiumLatest, props.embeddedLeg, props.hideCurrentSummary, props.summaryStickyRef]);
  const {
   summaryStickyRef,
   itineraryRouteOptions,
@@ -198,7 +295,8 @@ return (
     readOnly={hotelReadOnly}
   />
 )}
-    <div
+    <div data-dvi-premium-summary={premiumLatest ? "true" : undefined} data-dvi-compact={premiumLatest && premiumCompact ? "true" : undefined}
+      data-dvi-side-rails-v8={premiumSideRails ? "true" : undefined}
       hidden={props.hideCurrentSummary === true}
       ref={summaryStickyRef}
       className="sticky top-0 md:top-[76px] z-40 bg-white/95 backdrop-blur-sm"
@@ -242,6 +340,45 @@ return (
   )}
   <div data-dvi-te-confirmed-head-row="true" className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
               <h1 className="text-xl font-semibold text-[#4a4260] flex flex-wrap items-center gap-1">
+{premiumLatest ? <><span className="dvi-premium-title-icon"><PremiumMap className="h-5 w-5" aria-hidden="true" /></span><span>Tour Itinerary Plan</span><span className="dvi-premium-inclusions">{itineraryPreference === 2 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={scrollToVehicleList}
+                      className="text-[#6c6c6c] hover:text-[#d546ab] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d546ab]/40 rounded disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-[#6c6c6c] disabled:no-underline"
+                    title="Go to Transportation"
+><PremiumCar aria-hidden="true" /> Transportation</button>
+                <span className="text-[#6c6c6c]">Only</span>
+                  </>
+                )}
+{itineraryPreference === 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={scrollToHotelList}
+                      className="text-[#6c6c6c] hover:text-[#d546ab] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d546ab]/40 rounded"
+                      title="Go to Hotel List"
+                    ><PremiumHotel aria-hidden="true" /> Hotel</button>
+                    <span className="text-[#6c6c6c]">Only</span>
+                  </>
+                )}
+{itineraryPreference !== 1 && itineraryPreference !== 2 && (
+                  <>
+                    <button
+  type="button"
+  onClick={scrollToVehicleList}
+  className="text-[#6c6c6c] hover:text-[#d546ab] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d546ab]/40 rounded disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-[#6c6c6c] disabled:no-underline"
+  title="Go to Transportation"
+><PremiumCar aria-hidden="true" /> Transportation</button>
+                    <span className="text-[#6c6c6c]">+</span>
+                    <button
+                      type="button"
+                      onClick={scrollToHotelList}
+                      className="text-[#6c6c6c] hover:text-[#d546ab] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d546ab]/40 rounded"
+                      title="Go to Hotel List"
+                    ><PremiumHotel aria-hidden="true" /> Hotel</button>
+                  </>
+                )}</span></> : <>
                 <span>Tour Itinerary Plan</span>
                 <span className="text-[#6c6c6c]">(</span>
                 {itineraryPreference === 2 && (
@@ -292,7 +429,8 @@ return (
                   </>
                 )}
                 <span className="text-[#6c6c6c]">)</span>
-              </h1>
+              </>}
+</h1>
               <div data-dvi-te-confirmed-actions="true" className="flex flex-wrap gap-2">
                 <a href={backToListHref}>
                   <Button
@@ -377,7 +515,75 @@ return (
             </div>
 
             {/* Responsive two-row trip summary */}
-            <div
+            {premiumLatest ? (<div className="dvi-premium-cards" aria-label="Trip summary" style={itineraryPreference === 2 ? ({ "--dvi-summary-columns": 2 } as React.CSSProperties) : undefined}>
+      <section className="dvi-premium-card dvi-premium-trip"><div className="dvi-premium-label"><PremiumCalendar aria-hidden="true" /> Trip overview</div><div className="dvi-premium-trip-values">
+                <span className="shrink-0 text-lg font-bold text-[#d546ab] sm:text-xl">
+  {displayJourneyQuoteId}
+</span>
+
+                  <span className="hidden h-6 w-px shrink-0 bg-[#e1dfe6] sm:block" aria-hidden="true" />
+
+     <span className="flex min-w-0 items-center gap-2 font-semibold text-[#4a4260]">
+  <Calendar className="h-5 w-5 shrink-0 text-[#6c6c6c]" />
+  <span>{formatHeaderDateRange(itinerary.dateRange)}</span>
+</span>
+
+{(itinerary.nightCount !== undefined || itinerary.dayCount !== undefined) && (
+  <span className="shrink-0 font-semibold text-[#4a4260]">
+    ({itinerary.nightCount ?? 0} N, {itinerary.dayCount ?? 0} D)
+  </span>
+)}
+
+
+
+</div></section>
+      <section className="dvi-premium-card dvi-premium-price"><div className="dvi-premium-label"><PremiumWallet aria-hidden="true" /> Overall trip cost</div><div className="dvi-premium-cost-value"><div className="flex min-w-0 flex-wrap items-center gap-3 xl:justify-self-center">
+  <span className="shrink-0 whitespace-nowrap text-left text-base font-medium text-[#4a4260] xl:text-center">
+    Overall Trip Cost :{" "}
+    <span data-testid={premiumSideRails ? undefined : "overall-trip-cost"} className="text-xl font-bold text-[#d546ab] sm:text-2xl">
+      ₹ {overallTripCostWithHotels}
+    </span>
+  </span>
+
+
+</div></div><div className="dvi-premium-guests"><div className="flex flex-wrap items-center gap-x-3 gap-y-2 xl:justify-self-end">
+                  <span className="flex items-center gap-2">
+                    Adults
+                    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-white px-2 font-semibold text-[#4a4260]">
+                      {itinerary.adults}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    Child
+                    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-white px-2 font-semibold text-[#4a4260]">
+                      {itinerary.children}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    Infants
+                    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-white px-2 font-semibold text-[#4a4260]">
+                      {itinerary.infants}
+                    </span>
+                  </span>
+                </div></div></section>
+      {itineraryPreference !== 2 && <section className="dvi-premium-card dvi-premium-rooms"><div className="dvi-premium-label"><PremiumBed aria-hidden="true" /> Rooms &amp; beds</div><div className="dvi-premium-rooms-values">{itineraryPreference !== 2 && (
+  <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 xl:col-span-3">
+    {[
+      ["Room Count", itinerary.roomCount],
+      ["Extra Bed", itinerary.extraBed],
+      ["Child with bed", itinerary.childWithBed],
+      ["Child without bed", itinerary.childWithoutBed],
+    ].map(([label, value]) => (
+      <span key={String(label)} className="flex items-center gap-2">
+        {label}
+        <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-white px-2 font-semibold text-[#4a4260]">
+          {value}
+        </span>
+      </span>
+    ))}
+  </div>
+)}</div></section>}
+    </div>) : (<div
               className="-mx-6 -mt-2 rounded-lg bg-[#eaf4ff]"
               aria-label="Trip summary"
             >
@@ -456,7 +662,56 @@ return (
 
 
               </div>
-            </div>
+            </div>)}
+    {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && (
+      <div className="dvi-v8-rails" aria-hidden={!premiumSideRails}>
+        <div ref={premiumCostRailRef} className="dvi-v8-rail dvi-v8-rail--cost" aria-label="Overall trip cost">
+          <span className="dvi-v8-rail-text">
+            Overall Trip Cost : <strong data-testid={premiumSideRails ? "overall-trip-cost" : undefined}>₹ {overallTripCostWithHotels}</strong>
+          </span>
+        </div>
+        <div ref={premiumBookingRailRef} className="dvi-v8-rail dvi-v8-rail--booking" aria-label="Booking ID">
+          <span className="dvi-v8-rail-text">{displayJourneyQuoteId}</span>
+        </div>
+      </div>
+    )}
+    {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && (
+    <div className="dvi-v8-jump-row">
+    {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && !hasPreviousLeg && (itinerary.days?.length ?? 0) > 1 && (
+      <nav className="dvi-premium-day-nav" aria-label="Jump to itinerary day">
+        <span>Jump to day</span>
+        <div className="dvi-premium-day-nav-items">
+          {itinerary.days.map((routeDay) => (
+            <button key={routeDay.id} type="button" onClick={() => {
+              const target = Array.from(document.querySelectorAll<HTMLElement>("[data-dvi-premium-day=true]")).find((element) =>
+                element.dataset.dviPremiumPlan === String(itinerary.planId) && element.dataset.dviPremiumRouteId === String(routeDay.id));
+              if (!target) return;
+              const section = target.closest("section") || target;
+              const offset = props.summaryStickyRef.current?.getBoundingClientRect().bottom ?? 0;
+              const top = section.getBoundingClientRect().top + window.scrollY - Math.max(0, offset) - 10;
+              window.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+            }} aria-label={"Jump to Day " + routeDay.dayNumber}>Day {routeDay.dayNumber}</button>
+          ))}
+        </div>
+      </nav>
+    )}
+    {premiumSideRails && itineraryPreference !== 2 && (
+      <div className="dvi-v8-room-inline" aria-label="Rooms and beds summary">
+        {[
+          ["Room Count", itinerary.roomCount],
+          ["Extra Bed", itinerary.extraBed],
+          ["Child with bed", itinerary.childWithBed],
+          ["Child without bed", itinerary.childWithoutBed],
+        ].map(([label, value]) => (
+          <span className="dvi-v8-room-chip" key={String(label)}>
+            <span className="dvi-v8-room-label">{label}</span>
+            <strong className="dvi-v8-room-value">{value}</strong>
+          </span>
+        ))}
+      </div>
+    )}
+    </div>
+    )}
 
             {isExpiredItinerary && (
               <div className="mb-3 rounded-lg border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-800" role="status">
