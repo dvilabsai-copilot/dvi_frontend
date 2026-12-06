@@ -10,6 +10,7 @@ import { formatHeaderDate } from "../utils/timeline.utils";
 import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay";
 import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
 import { AutomaticHotspotPreview } from "./AutomaticHotspotPreview";
+import { DailyOptimization } from "./DailyOptimization";
 export interface ItineraryDayHeaderProps { context: Record<string, any>; }
 
 const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
@@ -188,6 +189,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
 
         <div className="order-5 flex flex-wrap items-center gap-3 lg:col-start-4 lg:row-start-2 lg:justify-self-end">
         {!readOnly && <AutomaticHotspotPreview quoteId={String(itinerary?.quoteId || "")} day={day.dayNumber} />}
+        {!readOnly && <DailyOptimization key={`${itinerary?.quoteId}-${day.dayNumber}`} quoteId={String(itinerary?.quoteId || "")} day={day.dayNumber} />}
         {!canShowGuideActionButton && (<Button
           size="sm"
           variant="outline"
