@@ -41,7 +41,7 @@ type Draft = {
     skipped: Reason[];
     blockers: string[];
     warnings: string[];
-    direct: Road | null;
+    direct: (Road & { arrival?: number }) | null;
     saved: { stops: Visit[]; arrival: number | null; road: Road | null;
       scheduledDriveMinutes: number | null; recordedDriveMinutes: number | null; recordedKm: number | null;
       discrepancies: { start: number; end: number; recordedDriveMinutes: number }[] };
@@ -57,7 +57,7 @@ const roadText = (value: Road | null) => value === null ? "Unavailable" : `${min
 const time = (value: number | null) => {
   if (value === null) return "Unavailable";
   const hour = Math.floor(value / 60) % 24;
-  return `${hour % 12 || 12}:${String(value % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+  return `${hour % 12 || 12}:${String(value % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}${value >= 1440 ? " next day" : ""}`;
 };
 
 function TravelComparison({ validation }: { validation: Draft["validation"] }) {
@@ -82,6 +82,7 @@ function TravelComparison({ validation }: { validation: Draft["validation"] }) {
       </table>
     </div>
     <p className="mt-2 text-xs text-slate-600">OSRM uses each route’s own stop order without live traffic. Proposed driving includes DVi buffers.</p>
+    {direct?.arrival != null && <p className="mt-1 text-xs text-slate-700">Buffered direct-transfer arrival · {time(direct.arrival)} · Excludes timed visits</p>}
     {saved.discrepancies.length > 0 && <details className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-700">
       <summary className="cursor-pointer font-medium">Saved drive-duration differences</summary>
       <ul className="mt-2 space-y-1">{saved.discrepancies.map((leg, index) =>
@@ -143,7 +144,7 @@ function DraftEditor({ draft, busy, change }: { draft: Draft; busy: boolean; cha
               {draft.autoAdded.includes(stop.id) && " · Added by validation"}
             </p>
             {skipped && <p className="mt-1 text-xs text-amber-900">{skipped.reason}</p>}
-            {reasons.has(stop.id) && <p className="mt-1 text-xs text-slate-600">{reasons.get(stop.id)}</p>}
+            {reasons.has(stop.id) && !draft.revision && <p className="mt-1 text-xs text-slate-600">AI reason · {reasons.get(stop.id)}</p>}
             <label className="mt-2 inline-flex items-center gap-2 text-xs text-slate-700">Preference
               <select aria-label={`Visit preference for ${name}`} disabled={busy} value={stop.preference ?? ""}
                 onChange={event => change(stops.map(item => item.id === stop.id ? { ...item, preference: (event.target.value || null) as Preference } : item))}
@@ -181,6 +182,7 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
   const [busy, setBusy] = useState<"generate" | "revise" | null>(null);
   const [error, setError] = useState("");
   const running = useRef(false);
+  const dateInput = useRef<HTMLInputElement>(null);
   if (!quoteId || !day || isImpersonationBrowserSession() || getAuthenticatedRoleId() !== 1 ||
       (window.location.hostname !== "staging.dvi.travel" && !import.meta.env.DEV)) return null;
   const path = `itineraries/${encodeURIComponent(quoteId)}/daily-optimization/${day}`;
@@ -217,7 +219,9 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
   }
 
   function generate(regenerate = false) {
-    void save("generate", path, { regenerate, ...(previewDate ? { previewDate } : {}) });
+    const date = dateInput.current?.value ?? previewDate;
+    setPreviewDate(date);
+    void save("generate", path, { regenerate, ...(date ? { previewDate: date } : {}) });
   }
   const visible = draft && (previewDate ? draft.date === previewDate : draft.date === draft.savedDate) ? draft : null;
   const validation = visible?.validation;
@@ -233,7 +237,7 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/60 p-4 sm:p-5">
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-sm font-medium">Preview date
-            <Input type="date" disabled={busy !== null} value={previewDate} onChange={event => { setPreviewDate(event.target.value); setError(""); }}
+            <Input ref={dateInput} type="date" disabled={busy !== null} value={previewDate} onChange={event => { setPreviewDate(event.target.value); setError(""); }}
               className="mt-1 h-9 w-44 bg-white" />
           </label>
           <Button size="sm" disabled={busy !== null} onClick={() => generate()}>Generate or reuse draft</Button>
