@@ -305,6 +305,8 @@ const menuItems: MenuItem[] = [
     hasSubmenu: true,
     children: [
       { id: "new-hotspot", title: "New Hotspot", path: "/hotspots" },
+      ...(window.location.hostname === "staging.dvi.travel" || import.meta.env.DEV
+        ? [{ id: "sightseeing-templates", title: "Reusable Sightseeing Plans", path: "/sightseeing-templates" }] : []),
       { id: "parking-charge", title: "Parking Charge", path: "/parking-charge-bulk-import" },
     ],
   },

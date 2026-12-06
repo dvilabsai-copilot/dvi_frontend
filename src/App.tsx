@@ -77,6 +77,7 @@ import VehicleAvailabilityPage from "./pages/vehicle-availability/VehicleAvailab
 import TransportAllocationPage from "./pages/transport-allocation/TransportAllocationPage";
 import { ItineraryDetailsRouter } from "./pages/ItineraryDetailsRouter";
 import HotspotList from "./pages/hotspot/HotspotList";
+import SightseeingTemplates from "./pages/hotspot/SightseeingTemplates";
 import HotspotForm from "./pages/hotspot/HotspotForm";
 import HotspotPreview from "./pages/hotspot/HotspotPreview";
 import ParkingChargeBulkImport from "./pages/hotspot/ParkingChargeBulkImport";
@@ -836,6 +837,7 @@ const App = () => (
             />
 
             {/* Hotspots */}
+            <Route path="/sightseeing-templates" element={<MainLayout><SightseeingTemplates /></MainLayout>} />
             <Route
               path="/hotspots"
               element={

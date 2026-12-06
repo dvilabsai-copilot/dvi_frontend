@@ -1,0 +1,301 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowDown, ArrowUp, GripVertical, Search, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
+
+type Stop = { id: number; name: string; preference?: "morning" | "evening"; alternateId?: number; alternateName?: string | null };
+type Reference = { quote: string; day: number; date: string };
+type CurrentCheck = { orderFits: boolean; checkedAt: string; quote: string; day: number; date: string;
+  eligible: Pick<Stop, "id" | "name">[];
+  validation: { status: string; policy: { target: number; minutes: number }; blockers: string[]; warnings: string[];
+    skipped: { id: number; reason: string }[]; proposed: { arrival: number; arrivalMarginMinutes: number;
+      stops: { ref: string; name: string; start: number; end: number; kind: string; fallback: boolean }[] } | null } };
+type Version = { id: number; version: number; templateKey: string; status: keyof typeof statusLabels; active: boolean;
+  definition: { start: number; end: number; profile: { from: { name: string }; to: { name: string }; weekday: number;
+    dayType: string; vehicle: string; exploreDestination: boolean; vias: { name: string }[] } };
+  reference: Reference & { draft: number | null }; stops: Stop[]; approvedAt: string | null; approvedBy: number | null;
+  verification: CurrentCheck | null; reuseCount: number; cacheHits: number; aiCallsAvoided: number; estimatedSavingsUsd: number | null };
+type Library = { items: { latest: Version; approved: Version | null }[]; next: number | null };
+
+const options = { cache: "no-store", redirectOnForbidden: false } as const;
+const statusLabels = { draft: "Draft", approved: "Approved", "needs-review": "Needs review", disabled: "Disabled", superseded: "Superseded" };
+const feasibility = { verified: "Verified feasible", provisional: "Provisionally feasible", conflict: "Schedule conflict", tight: "Tight schedule", unavailable: "Validation unavailable" };
+const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const time = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+const toMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
+const route = (version: Version) => `${version.definition.profile.from.name} → ${version.definition.profile.to.name}`;
+const subtitle = (version: Version) => `${weekday[version.definition.profile.weekday]} · ${time(version.definition.start)}–${time(version.definition.end)}`;
+const failure = (error: unknown) => error instanceof Error ? error.message : "The request could not be completed.";
+
+function Status({ status }: { status: keyof typeof statusLabels }) {
+  return <span className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium ${status === "needs-review" ? "bg-amber-100 text-amber-900" :
+    status === "approved" ? "bg-emerald-50 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{statusLabels[status]}</span>;
+}
+
+function CheckResult({ check }: { check: CurrentCheck }) {
+  const validation = check.validation;
+  return <section aria-label="Current-data validation" className="min-w-0 rounded-lg border px-4 py-3 text-sm">
+    <h3 className="font-semibold">Current-data validation</h3>
+    <p className="mt-1 text-slate-700">{check.quote} · Day {check.day} · {check.date} · {feasibility[validation.status as keyof typeof feasibility] ?? validation.status}</p>
+    {!check.orderFits && <p className="mt-2 text-amber-900">The approved order needs changes for this day.</p>}
+    {validation.proposed && <>
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-slate-800">
+        <span>Arrival <strong className="tabular-nums">{time(validation.proposed.arrival)}</strong></span>
+        <span>Margin <strong className="tabular-nums">{validation.proposed.arrivalMarginMinutes} min</strong></span>
+        <span>Protected target <strong className="tabular-nums">{time(validation.policy.target)}</strong></span>
+      </div>
+      <ol className="mt-2 divide-y">
+        {validation.proposed.stops.map((stop, i) => <li key={`${stop.ref}-${i}`} className="flex justify-between gap-3 py-2">
+          <span>{stop.name}{stop.fallback && <span className="text-slate-600"> · preferred-time fallback</span>}</span>
+          <span className="shrink-0 tabular-nums">{stop.start === stop.end ? time(stop.start) : `${time(stop.start)}–${time(stop.end)}`}</span>
+        </li>)}
+      </ol>
+    </>}
+    {[...validation.blockers, ...validation.warnings, ...validation.skipped.map(stop => `Hotspot ${stop.id} · ${stop.reason}`)].map((reason, index) =>
+      <p key={index} className="mt-2 text-slate-700">{reason}</p>)}
+  </section>;
+}
+
+export default function SightseeingTemplates() {
+  const [library, setLibrary] = useState<Library | null>(null);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [history, setHistory] = useState<Version[]>([]);
+  const [selected, setSelected] = useState<Version | null>(null);
+  const [order, setOrder] = useState<Stop[]>([]);
+  const [check, setCheck] = useState<CurrentCheck | null>(null);
+  const [reference, setReference] = useState<Reference>({ quote: "", day: 1, date: "" });
+  const [addId, setAddId] = useState("");
+  const [working, setWorking] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const drag = useRef<number | null>(null);
+
+  async function loadLibrary(term: string, before?: number) {
+    const params = new URLSearchParams(term ? { search: term } : {});
+    if (before != null) params.set("before", String(before));
+    const result = await api(`sightseeing-templates?${params}`, options) as Library;
+    setLibrary(result);
+  }
+  async function loadVersion(id: number) {
+    const versions = await api(`sightseeing-templates/${id}/versions`, options) as Version[];
+    const version = versions.find(item => item.id === id);
+    if (!version) throw new Error("Version not found.");
+    setHistory(versions);
+    choose(version);
+  }
+  function choose(version: Version) {
+    setSelected(version);
+    setOrder(version.stops);
+    setReference(version.reference);
+    setCheck(null);
+    setAddId("");
+  }
+  async function run(action: () => Promise<void>, success = "") {
+    setWorking(true);
+    setError("");
+    setMessage("");
+    try {
+      await action();
+      setMessage(success);
+    } catch (reason) {
+      setError(failure(reason));
+    } finally {
+      setWorking(false);
+    }
+  }
+  useEffect(() => {
+    void run(async () => {
+      const id = Number(new URLSearchParams(window.location.search).get("version"));
+      await loadLibrary("");
+      if (Number.isSafeInteger(id) && id > 0) await loadVersion(id);
+    });
+  }, []);
+
+  function move(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return;
+    const next = [...order];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    setOrder(next);
+  }
+  function update(index: number, patch: Partial<Stop>) {
+    setOrder(order.map((stop, i) => i === index ? { ...stop, ...patch } : stop));
+  }
+  async function importDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const quote = String(form.get("quote") ?? "").trim();
+    const day = Number(form.get("day"));
+    const draftId = Number(form.get("draft"));
+    const date = String(form.get("date") ?? "");
+    const start = String(form.get("start") ?? "");
+    const end = String(form.get("end") ?? "");
+    if (Boolean(start) !== Boolean(end)) { setError("Enter both window times or leave both blank."); return; }
+    await run(async () => {
+      const result = await api("sightseeing-templates/from-draft", { ...options, method: "POST", body: { quote, day, draftId,
+        ...(date ? { date } : {}), ...(start ? { start: toMinutes(start), end: toMinutes(end) } : {}) } }) as { id: number };
+      await loadLibrary(search);
+      await loadVersion(result.id);
+    }, "Draft version created. Run current-data validation before approval.");
+  }
+
+  const editable = selected?.id === history[0]?.id;
+  const dirty = Boolean(selected && JSON.stringify(order) !== JSON.stringify(selected.stops));
+  const previousOrder = history.find(version => version.version === (selected?.version ?? 0) - 1)?.stops;
+  const candidates = [...new Map([...(check?.eligible ?? selected?.verification?.eligible ?? []), ...order,
+    ...order.flatMap(stop => stop.alternateId ? [{ id: stop.alternateId, name: stop.alternateName || `Hotspot ${stop.alternateId}` }] : [])]
+    .map(stop => [stop.id, { id: stop.id, name: stop.name }])).values()];
+  const used = new Set(order.flatMap(stop => stop.alternateId ? [stop.id, stop.alternateId] : [stop.id]));
+  const available = candidates.filter(stop => !used.has(stop.id));
+  const eligibleToAdd = available.find(stop => stop.id === Number(addId));
+  const perform = (endpoint: string, body: object = {}) => api(`sightseeing-templates/${endpoint}`, { ...options, method: "POST", body });
+
+  return <main className="mx-auto max-w-[1450px] space-y-4 p-4 sm:p-6">
+    <header>
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-950">Reusable Sightseeing Plans</h1>
+      <p className="mt-1 text-sm text-slate-700">Approve an ordered list for a route and weekday. DVi recalculates the times for each quotation.</p>
+    </header>
+    {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
+    {message && <p role="status" className="text-sm font-medium text-slate-800">{message}</p>}
+    <details className="rounded-xl border bg-white px-4 py-3">
+      <summary className="cursor-pointer text-sm font-medium">Import saved daily draft</summary>
+      <form onSubmit={importDraft} className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <label className="text-sm">Quotation<Input className="mt-1" name="quote" required maxLength={60} /></label>
+        <label className="text-sm">Day<Input className="mt-1" name="day" type="number" min={1} max={60} defaultValue={1} required /></label>
+        <label className="text-sm">Draft ID<Input className="mt-1" name="draft" type="number" min={1} required /></label>
+        <label className="text-sm">Reference date<Input className="mt-1" name="date" type="date" /></label>
+        <label className="text-sm">Window start<Input className="mt-1" name="start" type="time" /></label>
+        <label className="text-sm">Window end<Input className="mt-1" name="end" type="time" /></label>
+        <div className="sm:col-span-3 lg:col-span-6"><Button type="submit" size="sm" disabled={working}>Create template draft</Button></div>
+      </form>
+    </details>
+    <div className="grid overflow-hidden rounded-xl border bg-white lg:grid-cols-[19rem_minmax(0,1fr)]">
+      <section aria-label="Search sightseeing templates" className="min-w-0 border-b p-4 lg:border-b-0 lg:border-r">
+        <form className="flex gap-2" onSubmit={event => { event.preventDefault(); setSearch(query); void run(() => loadLibrary(query)); }}>
+          <Input aria-label="Search by origin or destination" value={query} onChange={event => setQuery(event.target.value)} placeholder="Origin or destination" maxLength={100} />
+          <Button type="submit" variant="outline" size="icon" className="shrink-0" aria-label="Search plans" disabled={working}><Search /></Button>
+        </form>
+        <div className="mt-3 max-h-64 divide-y overflow-y-auto lg:max-h-none">
+          {!library && <p className="py-4 text-sm text-slate-700">Loading plans…</p>}
+          {library?.items.length === 0 && <p className="py-4 text-sm text-slate-700">No matching plans.</p>}
+          {library?.items.map(({ latest, approved }) => <button type="button" key={latest.templateKey}
+            aria-pressed={selected?.templateKey === latest.templateKey} disabled={working} onClick={() => void run(() => loadVersion(latest.id))}
+            className="block w-full px-2.5 py-3 text-left outline-none hover:bg-slate-50 focus-visible:ring-2 aria-pressed:bg-slate-100">
+            <span className="block text-sm font-semibold text-slate-950">{route(latest)}</span>
+            <span className="block py-1 text-xs text-slate-700">{subtitle(latest)}</span>
+            <Status status={approved?.status ?? latest.status} />
+          </button>)}
+        </div>
+        {library?.next && <Button variant="outline" size="sm" className="mt-3" disabled={working}
+          onClick={() => void run(() => loadLibrary(search, library.next ?? undefined))}>Older plans</Button>}
+      </section>
+      <section aria-label="Template version" className="min-w-0 p-4 sm:p-5">
+        {!selected ? <p className="text-sm text-slate-700">Select a plan to review its hotspot order and approval history.</p> : <div className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-950">{route(selected)}</h2>
+              <p className="mt-1 text-sm text-slate-700">{subtitle(selected)} · {selected.definition.profile.dayType} day · {selected.definition.profile.vehicle} vehicle</p>
+              {selected.definition.profile.exploreDestination && <p className="text-sm text-slate-700">Explore Destination</p>}
+              {selected.definition.profile.vias.length > 0 && <p className="text-sm text-slate-700">Via {selected.definition.profile.vias.map(item => item.name).join(" → ")}</p>}
+            </div>
+            <label className="flex items-center gap-2 text-sm">Version
+              <select value={selected.id} disabled={working} onChange={event => { const found = history.find(item => item.id === Number(event.target.value)); if (found) choose(found); }}
+                className="h-9 rounded-md border bg-white px-2">
+                {history.map(version => <option key={version.id} value={version.id}>v{version.version} · {statusLabels[version.status]}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y py-2 text-xs text-slate-700">
+            <Status status={selected.status} />
+            {selected.approvedAt && <span>Approved {dateFormat.format(new Date(selected.approvedAt))} · admin {selected.approvedBy}</span>}
+            <span>{selected.reuseCount} quotation-day reuses</span><span>{selected.cacheHits} cache hits</span>
+            <span>{selected.aiCallsAvoided} estimated AI calls avoided</span>
+            {selected.estimatedSavingsUsd !== null && <span>${selected.estimatedSavingsUsd.toFixed(4)} estimated savings</span>}
+          </div>
+          {selected.status === "needs-review" && <p className="text-sm text-amber-900">A hotspot’s timing, location or admission data has changed. Check the current data and approve a new version.</p>}
+          <ol aria-label="Ordered hotspots" className="divide-y rounded-lg border">
+            {order.map((stop, i) => <li key={stop.id} onDragOver={event => { if (editable) event.preventDefault(); }}
+              onDrop={event => { event.preventDefault(); if (editable && drag.current !== null) move(drag.current, i); drag.current = null; }}
+              className="grid items-start gap-x-2 gap-y-2 px-3 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+              <button type="button" draggable={editable && !working} disabled={!editable || working} title={`Drag ${stop.name}`} aria-label={`Drag ${stop.name}`}
+                onDragStart={event => { drag.current = i; event.dataTransfer.setData("text/plain", String(stop.id)); event.dataTransfer.effectAllowed = "move"; }}
+                onDragEnd={() => { drag.current = null; }} className="hidden cursor-grab rounded p-2 text-slate-600 focus-visible:ring-2 sm:block"><GripVertical size={16} /></button>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-950">{i + 1}. {stop.name}</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  <select aria-label={`Preference for ${stop.name}`} disabled={!editable || working} value={stop.preference ?? ""}
+                    onChange={event => update(i, { preference: (event.target.value || undefined) as Stop["preference"] })} className="h-8 rounded-md border bg-white px-2 text-xs">
+                    <option value="">Any time</option><option value="morning">Morning</option><option value="evening">Evening</option>
+                  </select>
+                  <select aria-label={`Substitute for ${stop.name}`} disabled={!editable || working} value={stop.alternateId ?? ""}
+                    onChange={event => { const item = candidates.find(candidate => candidate.id === Number(event.target.value)); update(i, { alternateId: item?.id, alternateName: item?.name }); }}
+                    className="h-8 max-w-full rounded-md border bg-white px-2 text-xs">
+                    <option value="">No substitute</option>
+                    {candidates.filter(candidate => candidate.id === stop.alternateId || !used.has(candidate.id)).map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              {editable && <div className="flex gap-1">
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Move ${stop.name} up`} disabled={i === 0 || working} onClick={() => move(i, i - 1)}><ArrowUp /></Button>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Move ${stop.name} down`} disabled={i === order.length - 1 || working} onClick={() => move(i, i + 1)}><ArrowDown /></Button>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove ${stop.name}`} disabled={order.length === 1 || working} onClick={() => setOrder(order.filter(item => item.id !== stop.id))}><X /></Button>
+              </div>}
+            </li>)}
+          </ol>
+          {editable && available.length > 0 && <div className="flex flex-wrap gap-2">
+            <select aria-label="Eligible hotspot to add" className="h-9 max-w-full rounded-md border bg-white px-2 text-sm" value={addId} onChange={event => setAddId(event.target.value)}>
+              <option value="">Choose an eligible hotspot</option>{available.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
+            </select>
+            <Button size="sm" variant="outline" disabled={!eligibleToAdd || order.length >= 14 || working}
+              onClick={() => { if (eligibleToAdd) setOrder([...order, eligibleToAdd]); setAddId(""); }}>Add hotspot</Button>
+          </div>}
+          <div className="flex flex-wrap gap-2">
+            {editable && <Button size="sm" variant="outline" disabled={working || (!dirty && selected.status !== "needs-review")} onClick={() => void run(async () => {
+              const result = await perform(`${selected.id}/versions`, { stops: order.map(({ id, alternateId, preference }) => ({ id, alternateId, preference })) }) as { id: number };
+              await loadLibrary(search); await loadVersion(result.id);
+            }, "New version saved.")}>Save new version</Button>}
+            <Button size="sm" variant="outline" disabled={working || dirty} onClick={() => void run(async () => setCheck(await perform(`${selected.id}/check`) as CurrentCheck))}>Recalculate with DVi</Button>
+            {editable && selected.status === "draft" && <Button size="sm" disabled={working || dirty || !check?.orderFits ||
+              check.quote !== selected.reference.quote || check.day !== selected.reference.day || check.date !== selected.reference.date} onClick={() => void run(async () => {
+                const result = await perform(`${selected.id}/approve`) as { validation: CurrentCheck };
+                await loadLibrary(search); await loadVersion(selected.id); setCheck(result.validation);
+              }, "Version approved for reuse.")}>Approve version</Button>}
+            {selected.active && <Button size="sm" variant="outline" disabled={working || dirty} onClick={() => void run(async () => {
+              await perform(`${selected.id}/disable`); await loadLibrary(search); await loadVersion(selected.id);
+            }, "Version disabled.")}>Disable approval</Button>}
+            {editable && <Button size="sm" variant="outline" disabled={working || dirty} onClick={() => void run(async () => {
+              const result = await perform(`${selected.id}/regenerate`) as { id: number };
+              await loadLibrary(search); await loadVersion(result.id);
+            }, "New AI draft version saved.")}>Regenerate with AI</Button>}
+          </div>
+          <details className="rounded-lg border px-4 py-3 text-sm">
+            <summary className="cursor-pointer font-medium">Check against another quotation</summary>
+            <form className="mt-3 grid items-end gap-2 sm:grid-cols-4" onSubmit={event => {
+              event.preventDefault(); void run(async () => setCheck(await perform(`${selected.id}/check`, reference) as CurrentCheck));
+            }}>
+              <label>Quotation<Input className="mt-1" required value={reference.quote} onChange={event => setReference({ ...reference, quote: event.target.value.trim() })} /></label>
+              <label>Day<Input className="mt-1" required type="number" min={1} max={60} value={reference.day}
+                onChange={event => setReference({ ...reference, day: Number(event.target.value) })} /></label>
+              <label>Date<Input className="mt-1" required type="date" value={reference.date} onChange={event => setReference({ ...reference, date: event.target.value })} /></label>
+              <Button type="submit" variant="outline" disabled={working || dirty}>Check current day</Button>
+            </form>
+          </details>
+          {check && <CheckResult check={check} />}
+          {previousOrder && <details className="rounded-lg border px-4 py-3 text-sm">
+            <summary className="cursor-pointer font-medium">Compare with v{selected.version - 1}</summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              {[{ title: `Version ${selected.version - 1}`, stops: previousOrder }, { title: `Version ${selected.version}`, stops: selected.stops }].map(version => <div key={version.title}>
+                <h3 className="font-medium">{version.title}</h3>
+                <ol className="mt-2 list-decimal space-y-1 pl-5">{version.stops.map(stop => <li key={stop.id}>{stop.name} · {stop.preference ?? "any time"}
+                  {stop.alternateName && ` · substitute ${stop.alternateName}`}</li>)}</ol>
+              </div>)}
+            </div>
+          </details>}
+        </div>}
+      </section>
+    </div>
+  </main>;
+}

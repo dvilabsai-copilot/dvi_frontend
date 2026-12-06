@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, GripVertical, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -17,7 +18,9 @@ type Draft = {
   reused: boolean;
   revision: boolean;
   recalculated?: boolean;
-  source: "ai" | "approved" | "rules";
+  source: "ai" | "approved" | "rules" | "template";
+  template?: { versionId: number; version: number; mode: "approved-order" | "adapted" };
+  validationMode?: "current-data" | "stored-evidence";
   apiRequests: number;
   date: string;
   savedDate: string;
@@ -214,7 +217,8 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
   const [open, setOpen] = useState(false);
   const [previewDate, setPreviewDate] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState<"generate" | "revise" | "saved" | null>(null);
+  const [templateDraft, setTemplateDraft] = useState<{ source: number; id: number } | null>(null);
+  const [busy, setBusy] = useState<"generate" | "revise" | "saved" | "template" | null>(null);
   const [error, setError] = useState("");
   const running = useRef(false);
   const dateInput = useRef<HTMLInputElement>(null);
@@ -258,6 +262,22 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
     }
   }
 
+  async function saveTemplate(source: Draft) {
+    if (running.current) return;
+    running.current = true;
+    setBusy("template");
+    setError("");
+    try {
+      const created = await api("sightseeing-templates/from-draft", { ...options, method: "POST", body: { quote: quoteId, day, draftId: source.id } }) as { id: number };
+      setTemplateDraft({ source: source.id, id: created.id });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The template draft could not be created.");
+    } finally {
+      running.current = false;
+      setBusy(null);
+    }
+  }
+
   function generate(regenerate = false) {
     const date = dateInput.current?.value ?? previewDate;
     setPreviewDate(date);
@@ -289,7 +309,7 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
         </div>
         {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
         {busy && <p role="status" className="text-sm text-slate-700">{busy === "generate" ? "Checking the route and building the draft…" :
-          busy === "saved" ? "Opening the saved draft…" : "Recalculating the draft…"}</p>}
+          busy === "saved" ? "Opening the saved draft…" : busy === "template" ? "Saving the template draft…" : "Recalculating the draft…"}</p>}
         {visible && validation && <>
           <section className="rounded-lg border border-slate-200 bg-white px-4 py-3" aria-label="Saved day commitments">
             <h2 className="text-base font-semibold">{visible.origin} → {visible.destination}</h2>
@@ -315,6 +335,10 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
             <span>{visible.recalculated ? "Recalculated from saved draft" : visible.reused ? "Saved draft reused" : visible.revision ? "Draft revision saved" :
               visible.source === "approved" ? "Approved order reused" : visible.source === "ai" ? "Generated with AI" : "Checked by DVi"}</span>
             <span>{visible.apiRequests} new API {visible.apiRequests === 1 ? "request" : "requests"}</span>
+            {visible.validationMode === "stored-evidence" && <span>Historical snapshot · current-data check required for approval</span>}
+            {visible.template && <Link to={`/sightseeing-templates?version=${visible.template.versionId}`} className="font-medium text-slate-900 underline">
+              Plan v{visible.template.version} · {visible.template.mode === "adapted" ? "Adapted by DVi" : "Approved order reused"}
+            </Link>}
             {visible.usage && <span>{formatNumber.format(visible.usage.totalTokens)} tokens · {visible.usage.webSearchCalls} searches
               {visible.usage.estimatedCostUsd !== null && ` · $${visible.usage.estimatedCostUsd.toFixed(4)} estimated`}</span>}
           </div>
@@ -365,7 +389,11 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
           </details>}
         </>}
       </div>
-      {visible && <footer className="flex shrink-0 justify-end border-t px-5 py-3">
+      {visible && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
+        {templateDraft?.source === visible.id ? <Button asChild size="sm" variant="outline">
+          <Link to={`/sightseeing-templates?version=${templateDraft.id}`}>Review template draft</Link>
+        </Button> : validation?.proposed?.stops.some(stop => stop.kind === "visit") && ["fits", "verified", "provisional"].includes(validation.status) &&
+          <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void saveTemplate(visible)}>Save as template</Button>}
         <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void download()}>Download draft audit</Button>
       </footer>}
     </DialogContent>
