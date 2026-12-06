@@ -41,10 +41,10 @@ export function TripAdvisorCommitments({ value, error }: { value: Commitments | 
   const cutoff = overnights[0]?.hotelCutoff;
   const sharedCutoff = cutoff && overnights.every(day => day.hotelCutoff === cutoff);
   const events = value ? [
-    { label: "Arrival", time: value.arrival },
+    { label: "Arrival", time: dateAndTime(value.arrival) },
     ...(overnights.length ? [{ label: "Hotel cutoffs", time: sharedCutoff ? formatTime(cutoff) : "See daily cutoffs" }] : []),
-    { label: deadlineLabel, time: value.reportBy },
-    { label: departureLabel, time: value.departure },
+    { label: deadlineLabel, time: dateAndTime(value.reportBy) },
+    { label: departureLabel, time: dateAndTime(value.departure) },
   ] : [];
 
   const fixedDays = value?.days.filter(day => day.overnightDestination || day.lunch ||
@@ -62,7 +62,7 @@ export function TripAdvisorCommitments({ value, error }: { value: Commitments | 
         {events.map(event => <div key={event.label}>
           <dt className="text-xs text-slate-600">{event.label}</dt>
           <dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-950">
-            {typeof event.time === "string" || event.time === null ? event.time ?? "Unavailable" : dateAndTime(event.time)}
+            {event.time ?? "Unavailable"}
           </dd>
         </div>)}
       </dl>
