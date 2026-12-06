@@ -1,3 +1,5 @@
+import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 // FILE: src/pages/CreateItinerary/useItineraryRoutes.ts
 
@@ -13,6 +15,10 @@ import {
   toDDMMYYYY,
 } from "./itineraryUtils";
 import { shouldDisableEarlyMorningViaRoutes } from "./transportEarlyArrival";
+
+/* DVI_SA_VIA_450_UI_PARITY_V4: share Via Route inline-distance validation with Super Admin only. */
+const canUseDailyVia450 = () =>
+  isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN;
 
 export type ViaRouteItem = {
   itinerary_via_location_ID: number;
@@ -508,7 +514,7 @@ const routeChanged =
     );
 
         /* DVI_TE_DAILY_450KM_V1: Travel Expert only; check this day's whole selected route before accepting a new Via location. */
-    if (isTravelExpertUIAccount()) {
+    if (canUseDailyVia450()) {
       const teKmRaw = checkData?.data?.total_km ?? checkData?.total_km ??
         checkData?.data?.total_distance_km ?? checkData?.total_distance_km ??
         checkData?.data?.distance_km ?? checkData?.distance_km;
@@ -527,7 +533,7 @@ const routeChanged =
         return;
       }
       // Successful server checks must include a measured total; never accept an unmeasured detour.
-      if (checkData?.success && (!Number.isFinite(teNewRouteKm) || teNewRouteKm < 0)) {
+      if (checkData?.success && (!Number.isFinite(teNewRouteKm) || teNewRouteKm <= 0)) {
         setViaValidationError("The Via Route distance is unavailable. This location was not accepted; please retry.");
         return;
       }
@@ -536,7 +542,7 @@ const routeChanged =
 if (!checkData?.success) {
       const msg =
         checkData?.errors?.result_error || "Distance KM Limit Exceeded !!!";
-      if (isTravelExpertUIAccount()) { setViaValidationError(String(msg)); } else { toast({
+      if (canUseDailyVia450()) { setViaValidationError(String(msg)); } else { toast({
         title: "Via Route Limit",
         description: msg,
         variant: "destructive",
@@ -586,7 +592,7 @@ toast({
 });
   } catch (err) {
     console.error("Via route submit failed", err);
-    if (isTravelExpertUIAccount()) { setViaValidationError(String("Something went wrong while saving via route.")); } else { toast({
+    if (canUseDailyVia450()) { setViaValidationError(String("Something went wrong while saving via route.")); } else { toast({
       title: "Via Route Error",
       description: "Something went wrong while saving via route.",
       variant: "destructive",

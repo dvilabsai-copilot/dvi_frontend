@@ -1,0 +1,43 @@
+name: Super Admin Via Route 450 km checks
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'src/pages/CreateItinerary/helpers/useCreateItineraryRouteSave.ts'
+      - 'src/pages/CreateItinerary/helpers/useItineraryRoutes.ts'
+      - 'src/pages/CreateItinerary/ViaRouteDialog.tsx'
+      - 'src/pages/CreateItinerary/CreateItinerary.tsx'
+      - 'src/pages/CreateItinerary/helpers/CreateItineraryView.tsx'
+      - 'src/pages/CreateItinerary/helpers/superAdminVia450Parity.test.ts'
+      - '.github/workflows/super-admin-via-450-pr-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  super-admin-via450:
+    name: Super Admin Via Route parity regression tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Super Admin and Travel Expert 450 km regression tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+        run: >-
+          npx vitest run
+          src/pages/CreateItinerary/helpers/superAdminVia450Parity.test.ts
+          src/pages/CreateItinerary/helpers/travelExpertMeasuredDailyKm.test.ts
+          --maxWorkers=1 --no-file-parallelism
+      - name: Production build
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
+        run: npm run build
