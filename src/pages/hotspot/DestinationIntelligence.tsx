@@ -20,7 +20,7 @@ export async function downloadPlanningAudit(id: number) {
 type Rating = { id: number; rank: number; importance: number; classification: "essential" | "recommended" | "optional";
   preference: "morning" | "evening" | null; family: number; pilgrimage: number; heritage: number; adventure: number;
   categories: string[]; cluster: string; suggestedMinutes: number | null; admission: "unknown" | "walk-in" | "reservation";
-  confidence: number; reason: string; warnings: string[]; evidence?: unknown[] };
+  confidence: number; reason: string; warnings: string[]; evidence?: unknown[]; routingHold?: boolean };
 type Master = { id: number; name: string; type: string; priority: number; rating: number; minutes: number | null; warnings: string[];
   point: { lat: number; lon: number } | null; location: string; destination: string;
   timings: { hotspot_timing_day: number; hotspot_start_time: string | null; hotspot_end_time: string | null; hotspot_closed: number; hotspot_open_all_time: number }[];
@@ -139,6 +139,8 @@ export default function DestinationIntelligence() {
             </div>
             <label className="block text-xs">Experience categories<Input className="mt-1" value={edit.categories.join(",")}
               onChange={event => update("categories", event.target.value.split(",").slice(0, 5))} /></label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={edit.routingHold ?? false}
+              onChange={event => update("routingHold", event.target.checked)} /> Hold from routing until entrance coordinates are verified</label>
             <label className="block text-xs">Planner rationale<Textarea className="mt-1" rows={2} value={edit.reason} maxLength={600} onChange={event => update("reason", event.target.value)} /></label>
             <details className="rounded-md border px-3 py-2 text-xs"><summary className="cursor-pointer text-sm font-medium">Reviewed opening-hour evidence</summary>
               <p className="my-2 text-slate-700">Include source URL, checkedOn date, weekdays (Sunday = 0) or exact date, and windows in minutes since midnight. An empty window list marks a closure.</p>
