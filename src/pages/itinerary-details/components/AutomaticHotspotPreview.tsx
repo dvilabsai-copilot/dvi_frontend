@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -50,7 +50,7 @@ export function AutomaticHotspotPreview({ quoteId, day }: { quoteId: string; day
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<Preview | null>(null);
   const [error, setError] = useState("");
-  const [previewDate, setPreviewDate] = useState("");
+  const previewDateInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<PlanStop[] | null>(null);
   const [savingPlan, setSavingPlan] = useState(false);
   const [approval, setApproval] = useState("");
@@ -58,6 +58,7 @@ export function AutomaticHotspotPreview({ quoteId, day }: { quoteId: string; day
   if (!quoteId || !["staging.dvi.travel", "sb.dvi.travel"].includes(window.location.hostname) && !import.meta.env.DEV) return null;
 
   async function runPreview() {
+    const previewDate = previewDateInput.current?.value;
     setLoading(true);
     setError("");
     try {
@@ -105,7 +106,7 @@ export function AutomaticHotspotPreview({ quoteId, day }: { quoteId: string; day
       </DialogHeader>
       <label className="w-fit text-sm font-medium">
         Preview date
-        <Input type="date" value={previewDate} onChange={event => setPreviewDate(event.target.value)} className="mt-1 w-44" />
+        <Input ref={previewDateInput} type="date" className="mt-1 w-44" />
         <span className="mt-1 block text-xs font-normal text-slate-600">Leave blank to use the saved date.</span>
       </label>
       {result && <>
