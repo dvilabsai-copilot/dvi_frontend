@@ -107,6 +107,7 @@ function DayTimeline({ title, items, arrival }: { title: string; items: Visit[];
 function DraftEditor({ draft, busy, change }: { draft: Draft; busy: boolean; change: (stops: Stop[]) => void }) {
   const [addition, setAddition] = useState("");
   const [dragged, setDragged] = useState<number | null>(null);
+  const activeDrag = useRef<number | null>(null);
   const stops = draft.validation.requested;
   const options = new Map(draft.eligible.map(item => [item.id, item]));
   const placed = new Map(draft.validation.proposed?.stops.filter(item => item.kind === "visit").map(item => [item.id, item]));
@@ -129,12 +130,32 @@ function DraftEditor({ draft, busy, change }: { draft: Draft; busy: boolean; cha
         const candidate = options.get(stop.id), visit = placed.get(stop.id);
         const skipped = draft.validation.skipped.find(item => item.id === stop.id);
         const name = candidate?.name ?? `Hotspot ${stop.id}`;
-        return <li key={stop.id} draggable={!busy}
-          onDragStart={event => { event.dataTransfer.setData("text/plain", String(stop.id)); event.dataTransfer.effectAllowed = "move"; setDragged(stop.id); }}
-          onDragEnd={() => setDragged(null)} onDragOver={event => { if (dragged !== null) event.preventDefault(); }}
-          onDrop={event => { event.preventDefault(); if (dragged !== null) move(stops.findIndex(item => item.id === dragged), index); setDragged(null); }}
+        return <li key={stop.id}
+          onDragOver={event => {
+            if (activeDrag.current === null || busy) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+          }}
+          onDrop={event => {
+            if (activeDrag.current === null || busy) return;
+            event.preventDefault();
+            const from = stops.findIndex(item => item.id === activeDrag.current);
+            activeDrag.current = null;
+            setDragged(null);
+            move(from, index);
+          }}
           className={`flex flex-wrap items-start gap-2 py-3 ${dragged === stop.id ? "opacity-60" : ""}`}>
-          <GripVertical aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 cursor-grab text-slate-400" />
+          <span aria-hidden="true" title={`Drag ${name}`} draggable={!busy}
+            onDragStart={event => {
+              activeDrag.current = stop.id;
+              event.dataTransfer.setData("text/plain", String(stop.id));
+              event.dataTransfer.effectAllowed = "move";
+              setDragged(stop.id);
+            }}
+            onDragEnd={() => { activeDrag.current = null; setDragged(null); }}
+            className="mt-0.5 flex h-6 w-5 shrink-0 cursor-grab items-center justify-center text-slate-500 active:cursor-grabbing">
+            <GripVertical className="pointer-events-none h-4 w-4" />
+          </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{index + 1}. {name}</p>
             <p className="text-xs tabular-nums text-slate-700">
