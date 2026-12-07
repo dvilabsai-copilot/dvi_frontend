@@ -4,7 +4,7 @@ import type { LearnComparison, LearnTimeline } from "@/services/itinerary";
 const clock = (value: number) =>
   `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
 
-function Timeline({ timeline, label, changes = [] }: {
+export function SightseeingDayTimeline({ timeline, label, changes = [] }: {
   timeline: LearnTimeline; label: string; changes?: LearnComparison["days"][number]["changes"];
 }) {
   if (!timeline.stops.length) return <p className="text-sm text-slate-600">No timeline was recorded for this day.</p>;
@@ -42,11 +42,11 @@ export function LearnTimelineComparison({ comparison }: { comparison: LearnCompa
             <p className="text-sm font-medium text-slate-600">Day {day} · {date}</p>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-slate-900">{baselineLabel}</h3>
-              <Timeline timeline={baseline} label={`Day ${day} ${baselineLabel}`} />
+              <SightseeingDayTimeline timeline={baseline} label={`Day ${day} ${baselineLabel}`} />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-slate-900">{reviewedLabel}</h3>
-              <Timeline timeline={reviewed} label={`Day ${day} ${reviewedLabel}`} changes={changes} />
+              <SightseeingDayTimeline timeline={reviewed} label={`Day ${day} ${reviewedLabel}`} changes={changes} />
             </div>
           </section>
         );

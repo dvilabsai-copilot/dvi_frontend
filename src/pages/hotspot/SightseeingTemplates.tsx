@@ -3,14 +3,18 @@ import { ArrowDown, ArrowUp, GripVertical, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { SightseeingDayTimeline } from "@/pages/itinerary-details/components/LearnTimelineComparison";
+import type { LearnTimeline } from "@/services/itinerary";
 
 type Stop = { id: number; name: string; preference?: "morning" | "evening"; alternateId?: number; alternateName?: string | null };
 type Reference = { quote: string; day: number; date: string };
+type CheckedSchedule = { arrival: number; arrivalMarginMinutes: number; road?: LearnTimeline["road"];
+  stops: { id?: number | null; name: string; start: number; end: number; kind: string; fallback: boolean;
+    departPrevious?: number; arrive?: number }[] };
 type CurrentCheck = { source?: "approved-ai-improvement"; orderFits: boolean; checkedAt: string; quote: string; day: number; date: string;
   eligible: Pick<Stop, "id" | "name">[];
   validation: { status: string; policy: { target: number; minutes: number }; blockers: string[]; warnings: string[];
-    skipped: { id: number; reason: string }[]; proposed: { arrival: number; arrivalMarginMinutes: number;
-      stops: { ref: string; name: string; start: number; end: number; kind: string; fallback: boolean }[] } | null } };
+    skipped: { id: number; reason: string }[]; proposed: CheckedSchedule | null } };
 type Version = { id: number; version: number; templateKey: string; status: keyof typeof statusLabels; active: boolean;
   definition: { start: number; end: number; profile: { from: { name: string }; to: { name: string }; weekday: number;
     dayType: string; vehicle: string; exploreDestination: boolean; vias: { name: string }[] } };
@@ -22,12 +26,30 @@ const options = { cache: "no-store", redirectOnForbidden: false } as const;
 const statusLabels = { draft: "Draft", approved: "Approved", "needs-review": "Needs review", disabled: "Disabled", superseded: "Superseded" };
 const feasibility = { verified: "Verified feasible", provisional: "Provisionally feasible", conflict: "Schedule conflict", tight: "Tight schedule", unavailable: "Validation unavailable" };
 const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const cityFields = { from: "From city", to: "To city", via: "Via city" } as const;
+type CityFilters = Record<keyof typeof cityFields, string>;
+const emptyFilters: CityFilters = { from: "", to: "", via: "" };
 const time = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const toMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const route = (version: Version) => `${version.definition.profile.from.name} → ${version.definition.profile.to.name}`;
 const subtitle = (version: Version) => `${weekday[version.definition.profile.weekday]} · ${time(version.definition.start)}–${time(version.definition.end)}`;
 const failure = (error: unknown) => error instanceof Error ? error.message : "The request could not be completed.";
+
+function dayTimeline(stops: Stop[], schedule?: CheckedSchedule | null): LearnTimeline {
+  return {
+    road: schedule?.road ?? null,
+    stops: schedule ? schedule.stops.flatMap(stop => {
+      const { departPrevious, arrive } = stop;
+      const visit = { id: stop.id ?? null, name: stop.name, kind: stop.kind,
+        start: stop.start, end: stop.end, priority: null, fixed: stop.kind === "fixed" };
+      if (departPrevious == null || arrive == null || arrive <= departPrevious) return [visit];
+      return [{ id: null, name: `Travel to ${stop.name}`, kind: "drive",
+        start: departPrevious, end: arrive, priority: null, fixed: false }, visit];
+    }) : stops.map(stop => ({ id: stop.id, name: stop.name, kind: "visit",
+      start: null, end: null, priority: null, fixed: false })),
+  };
+}
 
 function Status({ status }: { status: keyof typeof statusLabels }) {
   return <span className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium ${status === "needs-review" ? "bg-amber-100 text-amber-900" :
@@ -46,12 +68,11 @@ function CheckResult({ check }: { check: CurrentCheck }) {
         <span>Margin <strong className="tabular-nums">{validation.proposed.arrivalMarginMinutes} min</strong></span>
         <span>Protected target <strong className="tabular-nums">{time(validation.policy.target)}</strong></span>
       </div>
-      <ol className="mt-2 divide-y">
-        {validation.proposed.stops.map((stop, i) => <li key={`${stop.ref}-${i}`} className="flex justify-between gap-3 py-2">
-          <span>{stop.name}{stop.fallback && <span className="text-slate-600"> · preferred-time fallback</span>}</span>
-          <span className="shrink-0 tabular-nums">{stop.start === stop.end ? time(stop.start) : `${time(stop.start)}–${time(stop.end)}`}</span>
-        </li>)}
-      </ol>
+      <div className="mt-2">
+        <SightseeingDayTimeline timeline={dayTimeline([], validation.proposed)} label={`Day ${check.day} current-data timeline`} />
+      </div>
+      {validation.proposed.stops.filter(stop => stop.fallback).map((stop, index) =>
+        <p key={index} className="mt-2 text-slate-700">{stop.name} · preferred-time fallback</p>)}
     </>}
     {[...validation.blockers, ...validation.warnings, ...validation.skipped.map(stop => `Hotspot ${stop.id} · ${stop.reason}`)].map((reason, index) =>
       <p key={index} className="mt-2 text-slate-700">{reason}</p>)}
@@ -60,8 +81,8 @@ function CheckResult({ check }: { check: CurrentCheck }) {
 
 export default function SightseeingTemplates() {
   const [library, setLibrary] = useState<Library | null>(null);
-  const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState(emptyFilters);
+  const [search, setSearch] = useState(emptyFilters);
   const [history, setHistory] = useState<Version[]>([]);
   const [selected, setSelected] = useState<Version | null>(null);
   const [order, setOrder] = useState<Stop[]>([]);
@@ -73,11 +94,13 @@ export default function SightseeingTemplates() {
   const [error, setError] = useState("");
   const drag = useRef<number | null>(null);
 
-  async function loadLibrary(term: string, before?: number) {
-    const params = new URLSearchParams(term ? { search: term } : {});
+  async function loadLibrary(cities: CityFilters, before?: number) {
+    const params = new URLSearchParams();
+    for (const [field, value] of Object.entries(cities)) if (value.trim()) params.set(field, value.trim());
     if (before != null) params.set("before", String(before));
     const result = await api(`sightseeing-templates?${params}`, options) as Library;
     setLibrary(result);
+    return result;
   }
   async function loadVersion(id: number) {
     const versions = await api(`sightseeing-templates/${id}/versions`, options) as Version[];
@@ -108,10 +131,22 @@ export default function SightseeingTemplates() {
   useEffect(() => {
     void run(async () => {
       const id = Number(new URLSearchParams(window.location.search).get("version"));
-      await loadLibrary("");
+      await loadLibrary(emptyFilters);
       if (Number.isSafeInteger(id) && id > 0) await loadVersion(id);
     });
   }, []);
+
+  function searchLibrary(cities: CityFilters) {
+    void run(async () => {
+      const result = await loadLibrary(cities);
+      setSearch(cities);
+      if (selected && !dirty && !result.items.some(({ latest }) => latest.templateKey === selected.templateKey)) {
+        setSelected(null);
+        setHistory([]);
+        setCheck(null);
+      }
+    });
+  }
 
   function move(from: number, to: number) {
     if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return;
@@ -171,20 +206,30 @@ export default function SightseeingTemplates() {
         <div className="sm:col-span-3 lg:col-span-6"><Button type="submit" size="sm" disabled={working}>Create template draft</Button></div>
       </form>
     </details>
-    <div className="grid overflow-hidden rounded-xl border bg-white lg:grid-cols-[19rem_minmax(0,1fr)]">
-      <section aria-label="Search sightseeing templates" className="min-w-0 border-b p-4 lg:border-b-0 lg:border-r">
-        <form className="flex gap-2" onSubmit={event => { event.preventDefault(); setSearch(query); void run(() => loadLibrary(query)); }}>
-          <Input aria-label="Search by origin or destination" value={query} onChange={event => setQuery(event.target.value)} placeholder="Origin or destination" maxLength={100} />
-          <Button type="submit" variant="outline" size="icon" className="shrink-0" aria-label="Search plans" disabled={working}><Search /></Button>
-        </form>
-        <div className="mt-3 max-h-64 divide-y overflow-y-auto lg:max-h-none">
+    <div className="grid overflow-hidden rounded-xl border bg-white lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <form aria-label="Search sightseeing templates" className="grid items-end gap-3 border-b p-4 sm:grid-cols-3 lg:col-span-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
+        onSubmit={event => { event.preventDefault(); searchLibrary(filters); }}>
+        {(Object.keys(cityFields) as (keyof CityFilters)[]).map(field => <label key={field} className="text-sm font-medium">
+          {cityFields[field]}
+          <Input className="mt-1" value={filters[field]} maxLength={100}
+            onChange={event => setFilters({ ...filters, [field]: event.target.value })} />
+        </label>)}
+        <div className="flex flex-wrap gap-2 sm:col-span-3 xl:col-span-1">
+          <Button type="submit" disabled={working}><Search /> Search plans</Button>
+          <Button type="button" variant="ghost" disabled={working || (!Object.values(filters).some(Boolean) && !Object.values(search).some(Boolean))}
+            onClick={() => { setFilters(emptyFilters); searchLibrary(emptyFilters); }}>Clear filters</Button>
+        </div>
+      </form>
+      <section aria-label="Matching sightseeing plans" className="min-w-0 border-b p-4 lg:border-b-0 lg:border-r">
+        <div className="max-h-64 divide-y overflow-y-auto lg:max-h-none">
           {!library && <p className="py-4 text-sm text-slate-700">Loading plans…</p>}
           {library?.items.length === 0 && <p className="py-4 text-sm text-slate-700">No matching plans.</p>}
           {library?.items.map(({ latest, approved }) => <button type="button" key={latest.templateKey}
             aria-pressed={selected?.templateKey === latest.templateKey} disabled={working} onClick={() => void run(() => loadVersion(latest.id))}
             className="block w-full px-2.5 py-3 text-left outline-none hover:bg-slate-50 focus-visible:ring-2 aria-pressed:bg-slate-100">
             <span className="block text-sm font-semibold text-slate-950">{route(latest)}</span>
-            <span className="block py-1 text-xs text-slate-700">{subtitle(latest)}</span>
+            <span className="block py-1 text-xs text-slate-700">Day {latest.reference.day} · {subtitle(latest)}</span>
+            {latest.definition.profile.vias.length > 0 && <span className="mb-1 block text-xs text-slate-700">Via {latest.definition.profile.vias.map(city => city.name).join(" → ")}</span>}
             <Status status={approved?.status ?? latest.status} />
           </button>)}
         </div>
@@ -217,6 +262,15 @@ export default function SightseeingTemplates() {
             {selected.estimatedSavingsUsd !== null && <span>${selected.estimatedSavingsUsd.toFixed(4)} estimated savings</span>}
           </div>
           {selected.status === "needs-review" && <p className="text-sm text-amber-900">A hotspot’s timing, location or admission data has changed. Check the current data and approve a new version.</p>}
+          <section aria-label="Saved template timeline" className="min-w-0 rounded-lg border bg-slate-50/50 px-3 py-3 sm:px-4">
+            <h3 className="text-sm font-semibold text-slate-950">Day {selected.reference.day} · {weekday[selected.definition.profile.weekday]}</h3>
+            <p className="mt-1 text-xs text-slate-700">Reference date {dateFormat.format(new Date(selected.reference.date))}</p>
+            {!selected.verification?.validation.proposed && <p className="mt-1 text-xs text-slate-700">Recalculate with DVi to see visit and transfer times.</p>}
+            <div className="mt-2">
+              <SightseeingDayTimeline timeline={dayTimeline(selected.stops, selected.verification?.validation.proposed)}
+                label={`Day ${selected.reference.day} ${weekday[selected.definition.profile.weekday]} template timeline`} />
+            </div>
+          </section>
           <ol aria-label="Ordered hotspots" className="divide-y rounded-lg border">
             {order.map((stop, i) => <li key={stop.id} onDragOver={event => {
               if (!editable || working || drag.current === null) return;

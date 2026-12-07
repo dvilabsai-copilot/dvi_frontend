@@ -26,8 +26,50 @@ async function openMonday() {
 describe("Reusable sightseeing editor", () => {
   beforeEach(() => vi.mocked(api).mockReset());
 
+  it("combines route filters across pages and displays the approved day as a wrapped timeline", async () => {
+    const routed = {
+      ...monday,
+      definition: { ...monday.definition, profile: { ...monday.definition.profile, from: { name: "Trichy" },
+        vias: [{ name: "Pudukkottai" }, { name: "Karaikudi" }] } },
+      verification: { source: "approved-ai-improvement", eligible: [], validation: { proposed: {
+        road: { minutes: 17, km: 4.2 },
+        stops: [{ id: 1, name: "Temple", kind: "visit", departPrevious: 540, arrive: 567, start: 575, end: 635, fallback: false }],
+      } } },
+    };
+    const item = { latest: routed, approved: routed };
+    vi.mocked(api).mockResolvedValueOnce({ items: [], next: null }).mockResolvedValueOnce({ items: [item], next: 31 })
+      .mockResolvedValueOnce([routed]).mockResolvedValueOnce({ items: [], next: null }).mockResolvedValueOnce({ items: [item], next: null });
+    render(<SightseeingTemplates />);
+    const filters = within(screen.getByRole("form", { name: "Search sightseeing templates" }));
+    await screen.findByText("No matching plans.");
+    fireEvent.change(filters.getByLabelText("From city"), { target: { value: " Trichy " } });
+    fireEvent.change(filters.getByLabelText("To city"), { target: { value: "Madurai" } });
+    fireEvent.change(filters.getByLabelText("Via city"), { target: { value: "Karaikudi" } });
+    fireEvent.click(filters.getByRole("button", { name: "Search plans" }));
+    expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi", expect.anything());
+
+    fireEvent.click(await screen.findByRole("button", { name: /Trichy.*Day 2.*Monday.*Pudukkottai.*Karaikudi/ }));
+    const timeline = within(await screen.findByRole("region", { name: "Saved template timeline" }));
+    expect(timeline.getByRole("heading", { name: "Day 2 · Monday" })).toBeVisible();
+    expect(timeline.getByText("Travel to Temple")).toBeVisible();
+    expect(timeline.getByText("09:00–09:27")).toBeVisible();
+    expect(timeline.getByText("09:35–10:35")).toBeVisible();
+    expect(timeline.getByText("17 min driving · 4.2 km")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Older plans" }));
+    expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi&before=31", expect.anything());
+    await screen.findByText("No matching plans.");
+    fireEvent.click(filters.getByRole("button", { name: "Clear filters" }));
+    expect(api).toHaveBeenLastCalledWith("sightseeing-templates?", expect.anything());
+    expect(filters.getByLabelText("Via city")).toHaveValue("");
+    await screen.findByRole("button", { name: /Trichy.*Monday/ });
+  });
+
   it("reorders from a dedicated drag handle and saves a draft version with the approved order intact", async () => {
     await openMonday();
+    const timeline = within(screen.getByRole("region", { name: "Saved template timeline" }));
+    expect(timeline.getByText("Temple")).toBeVisible();
+    expect(timeline.getByText("Recalculate with DVi to see visit and transfer times.")).toBeVisible();
     const rows = within(screen.getByRole("list", { name: "Ordered hotspots" })).getAllByRole("listitem");
     const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
     fireEvent.dragStart(screen.getByTitle("Drag Museum"), { dataTransfer });
