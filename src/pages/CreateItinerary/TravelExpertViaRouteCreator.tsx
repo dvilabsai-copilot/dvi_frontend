@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 
 import { locationsApi, type CreateLocationPayload } from "@/services/locations";
 import { fetchViaRouteForm, type SimpleOption } from "@/services/itineraryDropdownsMock";
+import { evaluateViaPlaceSearch, getPostedViaMasterLocation, rememberPostedViaMasterLocation } from "./travelExpertViaPlaceSafety";
 
 type RouteContext = { source: string; next: string; day?: number; date?: string } | null;
 type ViaRouteDraft = {
@@ -161,6 +162,7 @@ export function TravelExpertViaRouteCreator({ open, onOpenChange, activeRoute, o
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [open, locationId, form.via_route_location]);
 
+  // DVI_PR1209_FOLLOWUP_SEARCH_SAVE_FOCUS_CI_V2: all required checks must pass before showing "not available".
   // Server-backed options only. Never add the raw typed phrase as a fake suggestion.
   // A failed lookup shows Retry, not an incorrect "not available" message.
   useEffect(() => {
@@ -169,6 +171,12 @@ export function TravelExpertViaRouteCreator({ open, onOpenChange, activeRoute, o
       setPlaceResults([]);
       setPlaceBusy(false);
       setPlaceProblem("");
+      return;
+    }
+    if (!locationId) {
+      setPlaceBusy(false);
+      setPlaceResults([]);
+      setPlaceProblem("Route details are not loaded. Check Source and Destination, then retry.");
       return;
     }
     let active = true;
@@ -189,26 +197,12 @@ export function TravelExpertViaRouteCreator({ open, onOpenChange, activeRoute, o
       }
       const responses = await Promise.allSettled(requests);
       if (!active) return;
-      const successes = responses.filter((result): result is PromiseFulfilledResult<string[]> =>
-        result.status === "fulfilled");
-      if (!successes.length || responses[0].status !== "fulfilled") {
-        setPlaceProblem("Locations could not be checked. Please retry.");
+      const outcome = evaluateViaPlaceSearch(phrase, responses);
+      if (outcome.kind === "unavailable") {
+        setPlaceProblem("Locations could not be checked completely. Please retry.");
         setPlaceResults([]);
       } else {
-        const unique = new Map<string, string>();
-        for (const result of successes) {
-          for (const candidate of result.value) {
-            const name = String(candidate ?? "").trim();
-            if (name.toLowerCase().includes(phrase.toLowerCase()) &&
-                !unique.has(name.toLowerCase())) unique.set(name.toLowerCase(), name);
-          }
-        }
-        setPlaceResults(Array.from(unique.values()).sort((a, b) => {
-          const query = phrase.toLowerCase();
-          const left = a.toLowerCase() === query ? 0 : a.toLowerCase().startsWith(query) ? 1 : 2;
-          const right = b.toLowerCase() === query ? 0 : b.toLowerCase().startsWith(query) ? 1 : 2;
-          return left - right || a.localeCompare(b);
-        }).slice(0, 40));
+        setPlaceResults(outcome.names);
         setPlaceHighlight(0);
       }
       setPlaceBusy(false);
@@ -228,8 +222,9 @@ export function TravelExpertViaRouteCreator({ open, onOpenChange, activeRoute, o
   const startAddingPlace = () => {
     const searched = form.via_route_location.trim();
     if (!searched || placeBusy || placeProblem || placeResults.length > 0) return;
-    if (savedMasterNameRef.current.toLowerCase() !== searched.toLowerCase()) savedMasterNameRef.current = "";
-    setMasterDraft({ ...EMPTY_MASTER_LOCATION, source_location: searched });
+    const alreadyPosted = getPostedViaMasterLocation(searched);
+    savedMasterNameRef.current = alreadyPosted?.source_location ?? "";
+    setMasterDraft(alreadyPosted ?? { ...EMPTY_MASTER_LOCATION, source_location: searched });
     setMasterError("");
     setPlaceOpen(false);
     setAddingMaster(true);
@@ -274,9 +269,12 @@ export function TravelExpertViaRouteCreator({ open, onOpenChange, activeRoute, o
           return;
         }
         await locationsApi.create(payload);
+        rememberPostedViaMasterLocation(payload);
         savedMasterNameRef.current = payload.source_location;
         // Mark POST completion before refreshing, so a refresh failure cannot POST twice.
       }
+      // Reuse the original submitted coordinates if verification was retried after reopening.
+      const postedPayload = getPostedViaMasterLocation(savedMasterNameRef.current) ?? payload;
       const candidates = await locationsApi.searchSources(savedMasterNameRef.current);
       const confirmed = candidates.find((candidate) =>
         String(candidate).trim().toLowerCase() === savedMasterNameRef.current.toLowerCase());
@@ -287,10 +285,10 @@ export function TravelExpertViaRouteCreator({ open, onOpenChange, activeRoute, o
       setForm({
         ...EMPTY_DRAFT,
         via_route_location: confirmed,
-        via_route_location_city: payload.source_city,
-        via_route_location_state: payload.source_state,
-        via_route_location_lattitude: payload.source_latitude,
-        via_route_location_longitude: payload.source_longitude,
+        via_route_location_city: postedPayload.source_city,
+        via_route_location_state: postedPayload.source_state,
+        via_route_location_lattitude: postedPayload.source_latitude,
+        via_route_location_longitude: postedPayload.source_longitude,
       });
       setVerifiedPlace(confirmed);
       setPlaceOpen(false);
@@ -406,7 +404,7 @@ setSaving(true);
   };
 
   return (
-    <Dialog open={open} onOpenChange={(value) => { if (!saving) onOpenChange(value); }}>
+    <Dialog open={open} onOpenChange={(value) => { if (!saving && !masterBusy && !masterInFlightRef.current) onOpenChange(value); }}>
       <DialogContent className="z-[10021] w-[calc(100vw-2rem)] max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>{addingMaster ? "Add Location" : "Add Via Route Details"}</DialogTitle></DialogHeader>
         <div className="rounded-md bg-purple-50 px-3 py-2 text-xs text-[#4a4260]">
@@ -420,7 +418,7 @@ setSaving(true);
                 <div key={field.key} className={`min-w-0 ${index < 3 ? "sm:col-span-2" : "sm:col-span-3"}`}>
                   <Label className="mb-1.5 block text-sm">{field.label}</Label>
                   <Input value={masterDraft[field.key]} placeholder={field.placeholder}
-                    disabled={masterBusy || (Boolean(savedMasterNameRef.current) && field.key === "source_location")}
+                    disabled={masterBusy || Boolean(savedMasterNameRef.current)}
                     onChange={(event) => setMasterDraft((previous) => ({ ...previous, [field.key]: event.target.value }))} />
                 </div>
               ))}
@@ -431,7 +429,12 @@ setSaving(true);
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <Label className="mb-2 block">Place Location *</Label>
-                        <div className="relative" data-dvi-te-via-place-picker="true">
+                        <div className="relative" data-dvi-te-via-place-picker="true"
+              onBlurCapture={(event) => {
+                const next = event.relatedTarget;
+                if (next instanceof Node && event.currentTarget.contains(next)) return;
+                setPlaceOpen(false);
+              }}>
               <Input
                 role="combobox"
                 aria-label="Place Location"
@@ -442,7 +445,6 @@ setSaving(true);
                 placeholder="Search or enter place location"
                 onChange={(event) => changePlace(event.target.value)}
                 onFocus={() => { if (form.via_route_location.trim() && !verifiedPlace) setPlaceOpen(true); }}
-                onBlur={() => setPlaceOpen(false)}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") { setPlaceOpen(false); return; }
                   if (!placeOpen || !placeResults.length || placeBusy) return;
@@ -474,9 +476,16 @@ setSaving(true);
                     </div>
                   ) : placeResults.length ? (
                     placeResults.map((name, index) => (
-                      <div key={name} role="option" aria-selected={index === placeHighlight}
+                      <div key={name} role="option" aria-selected={index === placeHighlight} tabIndex={0}
                         className={`cursor-pointer rounded px-3 py-2 text-sm ${index === placeHighlight ? "bg-purple-100 text-purple-900" : "hover:bg-purple-50"}`}
-                        onMouseDown={(event) => { event.preventDefault(); selectExistingPlace(name); }}>
+                        onMouseDown={(event) => { event.preventDefault(); selectExistingPlace(name); }}
+                        onClick={() => selectExistingPlace(name)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectExistingPlace(name);
+                          }
+                        }}>
                         {name}
                       </div>
                     ))
