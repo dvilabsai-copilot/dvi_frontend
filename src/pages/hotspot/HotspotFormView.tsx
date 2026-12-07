@@ -13,6 +13,8 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { HotspotAiAction, HotspotAiPanel } from "./HotspotAiPanel";
 import type { HotspotAiEnrichment } from "./useHotspotAiEnrichment";
+import type { HotspotGalleryPhoto } from "./hotspotGalleryPhotos";
+import { HotspotAiGallery } from "./HotspotAiGallery";
 type OpeningSlot = { start: string; end: string };
 type OpeningDay = { is24Hours?: boolean; closed24Hours?: boolean; timeSlots: OpeningSlot[] };
 export const HotspotFormView = ({ context }: { context: Record<string, any> }) => {
@@ -22,6 +24,10 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
   const hotspotAi: HotspotAiEnrichment | undefined = context.hotspotAi;
   const ai = /^\/hotspots\/(?:new|\d+\/edit)\/?$/i.test(location.pathname) && hotspotAi?.enabled ? hotspotAi : undefined;
   const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading || timingSaving} />;
+  const queuedPhotos: HotspotGalleryPhoto[] = context.queuedPhotos ?? [];
+  const venue = ai?.current?.result?.status !== "duplicate" ? ai?.current?.result?.venue : undefined;
+  const galleryName = venue?.name ?? ai?.name;
+  const galleryCity = venue?.city ?? ai?.cityHint;
   const editAiPanel = isEdit && ai && (
     <HotspotAiPanel ai={ai} disabled={loading || timingSaving} className="col-span-full md:order-last" />
   );
@@ -337,7 +343,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               {dviHotspotQuickFields}
             </div>
           )}
-          {isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading} useExisting={context.useExistingHotspot} />}
+          {isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading} onUseExisting={context.useExistingHotspot} />}
 
           {/* DVI HOTSPOT SA ACCOUNTS FIRST ROWS V6: four aligned inputs per row for Super Admin / Accounts only */}
           {hideAdminAccountsHotspotFields ? (
@@ -697,6 +703,27 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                   {pendingGalleryFiles.length} image(s) queued for upload on save.
                 </p>
               )}
+              {!!queuedPhotos.length && (
+                <div className="mt-2 space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    {queuedPhotos.length} suggested {queuedPhotos.length === 1 ? "photo" : "photos"} queued for upload on {isEdit ? "update" : "save"}.
+                  </p>
+                  <ul className="space-y-1.5">
+                    {queuedPhotos.map(photo => (
+                      <li key={photo.id} className="flex items-center gap-2 rounded-md border p-1.5">
+                        <img src={photo.url} alt="" loading="lazy" className="h-10 w-14 shrink-0 rounded object-contain" />
+                        <span className="min-w-0 flex-1 break-words text-xs">{photo.title}</span>
+                        {context.isQueuedPhotoUploaded(photo) ? <span className="text-xs">Uploaded</span> : (
+                          <Button type="button" size="sm" variant="ghost" disabled={loading}
+                            aria-label={`Remove queued photo ${photo.title}`} onClick={() => context.onRemoveQueuedPhoto(photo)}>
+                            Remove
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
             <div>
               <Label htmlFor="videoUrl">Hotspot Video URL *</Label>
@@ -709,6 +736,16 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               />
             </div>
           </div>
+
+          {ai && (
+            <section id="hotspot-gallery-photos" tabIndex={-1} aria-label="Gallery photo suggestions" className="scroll-mt-16 rounded-md">
+              {galleryName && galleryName.length >= 2 && galleryCity ? (
+                <HotspotAiGallery key={JSON.stringify([galleryName, galleryCity])}
+                  venue={{ name: galleryName, city: galleryCity }} disabled={loading || timingSaving}
+                  queued={queuedPhotos} onQueue={context.onQueuePhotos} />
+              ) : <p className="text-xs text-muted-foreground">Enter a hotspot name and city or confirm the venue with Auto-fill with AI to find gallery photos.</p>}
+            </section>
+          )}
 
           {/* Thumbnails preview */}
           <div className={isDviHotspotAddHeader ? ((form.galleryImages || []).length ? "flex flex-wrap items-center gap-2" : "hidden") : "mt-2"}>

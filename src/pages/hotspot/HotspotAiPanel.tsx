@@ -74,10 +74,10 @@ function ReviewSuggestions({ ai, result, disabled }: {
   </>;
 }
 
-export function HotspotAiPanel({ ai, disabled, useExisting, className }: {
+export function HotspotAiPanel({ ai, disabled, onUseExisting, className }: {
   ai: HotspotAiEnrichment;
   disabled: boolean;
-  useExisting?: (record: { id: number; name: string }) => void;
+  onUseExisting?: (record: { id: number; name: string }) => void;
   className?: string;
 }) {
   const result = ai.current?.result;
@@ -117,8 +117,8 @@ export function HotspotAiPanel({ ai, disabled, useExisting, className }: {
           <Link className="text-primary underline underline-offset-2" to={"/hotspots/" + record.id + "/preview"}>
             View {record.name} (#{record.id})
           </Link>
-          {useExisting && <Button type="button" variant="outline" size="sm" disabled={disabled}
-            onClick={() => useExisting(record)}>Use existing hotspot</Button>}
+          {onUseExisting && <Button type="button" variant="outline" size="sm" disabled={disabled}
+            onClick={() => onUseExisting(record)}>Use existing hotspot</Button>}
         </div>
       ))}
       {result?.candidates.map(candidate => (
@@ -130,7 +130,13 @@ export function HotspotAiPanel({ ai, disabled, useExisting, className }: {
         </div>
       ))}
       {result?.venue && result.status !== "duplicate" && (
-        <ReviewSuggestions key={result.requestId} ai={ai} result={result} disabled={disabled} />
+        <>
+          <Button type="button" variant="outline" size="sm"
+            onClick={() => document.getElementById("hotspot-gallery-photos")?.focus()}>
+            Go to gallery photos
+          </Button>
+          <ReviewSuggestions key={result.requestId} ai={ai} result={result} disabled={disabled} />
+        </>
       )}
     </section>
   );

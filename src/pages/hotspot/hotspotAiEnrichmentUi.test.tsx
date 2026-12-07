@@ -3,6 +3,11 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HotspotForm from "./HotspotForm";
 import { hotspotService, type HotspotAiPreview } from "@/services/hotspotService";
+import { findHotspotGalleryPhotos, prepareHotspotGalleryPhoto, type HotspotGalleryPhoto } from "./hotspotGalleryPhotos";
+vi.mock("./hotspotGalleryPhotos", () => ({
+  findHotspotGalleryPhotos: vi.fn(),
+  prepareHotspotGalleryPhoto: vi.fn(),
+}));
 
 const auth = vi.hoisted(() => ({ role: 1 }));
 vi.mock("@/services/accessControl", () => ({
@@ -25,6 +30,11 @@ const source = { title: "Venue operator", url: "https://museum.example/visit", r
 const monday = { is24Hours: false, closed24Hours: false,
   timeSlots: [{ start: "09:00", end: "12:00" }, { start: "16:00", end: "20:00" }] };
 const venue = { id: "candidate-one", name: "Palace Museum", city: "Mysore", source };
+const galleryPhotos: HotspotGalleryPhoto[] = ["Museum facade", "Museum courtyard", "Museum entrance"].map((title, index) => ({
+  id: index + 1, title, url: "https://upload.wikimedia.org/wikipedia/commons/sample.jpg",
+  sourceUrl: `https://commons.wikimedia.org/?curid=${index + 1}`, creator: "Venue photographer",
+  license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+}));
 const result: HotspotAiPreview = {
   status: "partial", venue, duplicates: [], candidates: [], warnings: [], usage: null, cached: false, requestId: "request-1",
   suggestions: {
@@ -76,6 +86,9 @@ beforeEach(() => {
   vi.mocked(hotspotService.previewAiEnrichment).mockResolvedValue(result);
   vi.mocked(hotspotService.saveHotspot).mockResolvedValue({ id: 27 });
   vi.mocked(hotspotService.uploadGallery).mockResolvedValue({ ok: true, id: 2, url: "/image.jpg", name: "image.jpg" });
+  vi.mocked(findHotspotGalleryPhotos).mockResolvedValue(galleryPhotos);
+  vi.mocked(prepareHotspotGalleryPhoto).mockImplementation(async photo =>
+    new File(["test fixture"], `commons-${photo.id}.jpg`, { type: "image/jpeg" }));
 });
 
 afterEach(cleanup);
@@ -105,12 +118,22 @@ describe("Hotspot Master AI preview", () => {
     expect(screen.getByLabelText("Hotspot Description *")).toHaveValue("Original description");
     expect(screen.getByLabelText("Hotspot Priority *")).toHaveValue(14);
     expect(screen.getByLabelText("Adult Entry Cost (₹)*")).toHaveValue(50);
+    fireEvent.click(screen.getByRole("button", { name: "Find gallery photos" }));
+    const facade = await screen.findByRole("checkbox", { name: "Museum facade" });
+    expect(facade).not.toBeChecked();
+    fireEvent.click(facade);
+    fireEvent.click(screen.getByRole("button", { name: "Add selected photos to gallery" }));
+    expect(screen.getByText("1 suggested photo queued for upload on save.")).toBeInTheDocument();
+    expect(hotspotService.uploadGallery).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /^Save$/ })).toBeDisabled();
     fireEvent.click(screen.getByLabelText(/reviewed the priority/i));
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
     await screen.findByLabelText("Restored navigation");
     expect(hotspotService.previewAiEnrichment).toHaveBeenCalledTimes(1);
     expect(hotspotService.saveHotspot).toHaveBeenCalledTimes(1);
+    expect(findHotspotGalleryPhotos).toHaveBeenCalledWith("Palace museum", venue.city, expect.any(AbortSignal));
+    expect(prepareHotspotGalleryPhoto).toHaveBeenCalledExactlyOnceWith(galleryPhotos[0]);
+    expect(hotspotService.uploadGallery).toHaveBeenCalledExactlyOnceWith(27, expect.any(File));
     expect(hotspotService.saveHotspot).toHaveBeenCalledWith(expect.objectContaining({
       priority: 14, adultCost: 50, toLocations: [],
       openingHours: expect.objectContaining({
@@ -255,8 +278,25 @@ describe("Hotspot Master AI preview", () => {
     expect(screen.getByLabelText("Duration *")).toHaveValue("03:00");
     expect(screen.getByLabelText("Hotspot Priority *")).toHaveValue(14);
     expect(hotspotService.saveHotspotEdits).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Find gallery photos" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Museum facade" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Museum courtyard" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Museum entrance" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add selected photos to gallery" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove queued photo Museum entrance" }));
+    expect(hotspotService.uploadGallery).not.toHaveBeenCalled();
+    vi.mocked(hotspotService.uploadGallery)
+      .mockResolvedValueOnce({ ok: true, id: 2, url: "/first.jpg", name: "first.jpg" })
+      .mockRejectedValueOnce(new Error("Temporary upload failure"));
+    fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
+    await screen.findByText("Uploaded");
+    expect(screen.getByRole("button", { name: "Remove queued photo Museum courtyard" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
     await screen.findByLabelText("Restored navigation");
+    expect(hotspotService.saveHotspotEdits).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(hotspotService.uploadGallery).mock.calls.map(([id, file]) => [id, file.name])).toEqual([
+      [5, "commons-1.jpg"], [5, "commons-2.jpg"], [5, "commons-2.jpg"],
+    ]);
     expect(hotspotService.previewAiEnrichment).toHaveBeenCalledWith(
       expect.objectContaining({ name: venue.name, cityHint: "Mysore" }), expect.any(AbortSignal), 5,
     );

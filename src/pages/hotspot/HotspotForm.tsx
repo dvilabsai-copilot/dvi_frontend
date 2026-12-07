@@ -55,6 +55,7 @@ function normalizeDurationHHmm(value: string): string {
 
 import { HotspotFormView } from "./HotspotFormView";
 import { useHotspotAiEnrichment } from "./useHotspotAiEnrichment";
+import { prepareHotspotGalleryPhoto, type HotspotGalleryPhoto } from "./hotspotGalleryPhotos";
 import { TimePickerField } from "./HotspotTimePickerField";
 export default function HotspotForm() {
   const navigate = useNavigate();
@@ -132,7 +133,7 @@ export default function HotspotForm() {
   // Persist after a successful master save: a subsequent upload failure must not
   // create a duplicate hotspot when the user clicks Save again.
   const savedHotspotIdRef = useRef<number | null>(null);
-  const uploadedGalleryFilesRef = useRef<Set<File>>(new Set());
+  const uploadedGalleryFilesRef = useRef(new Set<File | HotspotGalleryPhoto>());
   const [timingSaving, setTimingSaving] = useState(false);
   const timingSaveLock = useRef(false);
   const [locationInput, setLocationInput] = useState("");
@@ -141,6 +142,7 @@ const [locationOpen, setLocationOpen] = useState(false);
 const [toLocationInput, setToLocationInput] = useState("");
 const [toLocationOpen, setToLocationOpen] = useState(false);
 const [pendingGalleryFiles, setPendingGalleryFiles] = useState<File[]>([]);
+const [queuedPhotos, setQueuedPhotos] = useState<HotspotGalleryPhoto[]>([]);
 const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
 const [specialOpeningDates, setSpecialOpeningDates] = useState<SpecialOpeningDate[]>([]);
@@ -181,6 +183,12 @@ useEffect(() => {
 useEffect(() => {
   loadOptions();
 }, []);
+
+  useEffect(() => {
+    savedHotspotIdRef.current = null;
+    uploadedGalleryFilesRef.current.clear();
+    setQueuedPhotos([]);
+  }, [id, location.key]);
 
 
   useEffect(() => {
@@ -294,6 +302,16 @@ useEffect(() => {
     }
   }
 
+  function onQueuePhotos(photos: HotspotGalleryPhoto[]) {
+    setQueuedPhotos(previous => [...previous, ...photos.filter(photo => !previous.some(item => item.id === photo.id))]);
+  }
+
+  function onRemoveQueuedPhoto(photo: HotspotGalleryPhoto) {
+    if (!uploadedGalleryFilesRef.current.has(photo)) {
+      setQueuedPhotos(previous => previous.filter(item => item !== photo));
+    }
+  }
+
 
   async function saveOpeningHoursOnly(day: string, allDays = false) {
     if (loading || timingSaveLock.current) return;
@@ -402,13 +420,14 @@ useEffect(() => {
 
       // Upload one by one and remember successes, so a retry cannot duplicate
       // either the hotspot master row or already uploaded gallery files.
-      for (const file of pendingGalleryFiles) {
-        if (uploadedGalleryFilesRef.current.has(file)) continue;
+      for (const item of [...pendingGalleryFiles, ...queuedPhotos]) {
+        if (uploadedGalleryFilesRef.current.has(item)) continue;
         try {
+          const file = item instanceof File ? item : await prepareHotspotGalleryPhoto(item);
           await hotspotService.uploadGallery(hotspotIdForUpload, file);
-          uploadedGalleryFilesRef.current.add(file);
+          uploadedGalleryFilesRef.current.add(item);
         } catch (error) {
-          toast.error("Hotspot saved, but an image upload failed. Click Save again to retry only remaining images; no new hotspot will be created.");
+          toast.error(`Hotspot saved, but a gallery photo failed. Click ${isEdit ? "Update" : "Save"} again to retry the remaining images.`);
           console.warn("Hotspot gallery upload failed after master save", error);
           return;
         }
@@ -630,7 +649,9 @@ function handleDeleteSpecialDate(id: number) {
     useExistingHotspot: fitHereReturn ? returnToFitHere : undefined,
     locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput,
     setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef,
-    onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered,
+    onUploadFiles, queuedPhotos, onQueuePhotos, onRemoveQueuedPhoto,
+    isQueuedPhotoUploaded: (photo: HotspotGalleryPhoto) => uploadedGalleryFilesRef.current.has(photo),
+    vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered,
     addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm,
     DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay,
     handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm,
