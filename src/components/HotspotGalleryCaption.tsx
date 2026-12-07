@@ -1,18 +1,10 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { hotspotGalleryCreditUrl } from "@/lib/hotspotGalleryCredit";
+import { hotspotGalleryCreditUrl, type HotspotGalleryCredit } from "@/lib/hotspotGalleryCredit";
 
-type PhotoCredit = {
-  title: string;
-  photographer: string;
-  sourceUrl: string;
-  license: string;
-  licenseUrl: string;
-};
-
-function readCredit(value: unknown): PhotoCredit | undefined {
+function readCredit(value: unknown): HotspotGalleryCredit | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { title, photographer, sourceUrl, license, licenseUrl } = value as Partial<PhotoCredit>;
+  const { title, photographer, sourceUrl, license, licenseUrl } = value as Partial<HotspotGalleryCredit>;
   if (typeof title !== "string" || typeof photographer !== "string" || typeof license !== "string" ||
       typeof sourceUrl !== "string" || !/^https:\/\/commons\.wikimedia\.org\//.test(sourceUrl) ||
       typeof licenseUrl !== "string" || !/^https:\/\/creativecommons\.org\/(licenses|publicdomain)\//.test(licenseUrl)) return undefined;
@@ -21,7 +13,7 @@ function readCredit(value: unknown): PhotoCredit | undefined {
 
 export function HotspotGalleryCaption({ imageUrl, className }: { imageUrl: string; className?: string }) {
   const url = hotspotGalleryCreditUrl(imageUrl);
-  const [loaded, setLoaded] = useState<{ url: string; credit: PhotoCredit }>();
+  const [loaded, setLoaded] = useState<{ url: string; credit: HotspotGalleryCredit }>();
   useEffect(() => {
     if (!url) return;
     const request = new AbortController();

@@ -83,46 +83,6 @@ export async function prepareHotspotGalleryPhoto(photo: HotspotGalleryPhoto) {
     throw new Error("Gallery photo could not be downloaded");
   }
   const image = await response.blob();
-  if (!photoMime.test(image.type) || image.size > maxUploadBytes) throw new Error("Invalid gallery photo");
-
-  const bitmap = await createImageBitmap(image);
-  const canvas = document.createElement("canvas");
-  try {
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    const width = Math.round(bitmap.width * scale);
-    const height = Math.round(bitmap.height * scale);
-    canvas.width = Math.max(960, width);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Gallery photo could not be credited");
-
-    // Include the credit in the saved file because itinerary galleries reuse the image by URL.
-    const caption = `${photo.title}\nPhoto: ${photo.creator} · ${photo.license}\n${photo.sourceUrl}\n${photo.licenseUrl} · Resized with credit added`;
-    context.font = "20px sans-serif";
-    const lines = caption.split("\n").flatMap(line => {
-      const wrapped: string[] = [];
-      let current = "";
-      for (const word of line.split(" ")) {
-        const next = current ? current + " " + word : word;
-        if (current && context.measureText(next).width > canvas.width - 48) {
-          wrapped.push(current);
-          current = word;
-        } else {
-          current = next;
-        }
-      }
-      return [...wrapped, current];
-    });
-    canvas.height = height + 28 * lines.length + 36;
-    context.fillStyle = "#182230";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, Math.round((canvas.width - width) / 2), 0, width, height);
-    context.fillStyle = "#ffffff";
-    context.font = "20px sans-serif";
-    lines.forEach((line, index) => context.fillText(line, 24, height + 32 + index * 28, canvas.width - 48));
-    const credited = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.92));
-    if (!credited || credited.size > maxUploadBytes) throw new Error("Gallery photo could not be saved");
-    return new File([credited], `commons-${photo.id}.jpg`, { type: "image/jpeg" });
-  } finally {
-    bitmap.close();
-  }
+  if (!photoMime.test(image.type) || !image.size || image.size > maxUploadBytes) throw new Error("Invalid gallery photo");
+  return new File([image], `commons-${photo.id}.${image.type === "image/png" ? "png" : "jpg"}`, { type: image.type });
 }

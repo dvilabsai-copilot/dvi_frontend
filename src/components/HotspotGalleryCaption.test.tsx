@@ -31,4 +31,6 @@ it("uses a separate caption with live source and license links", async () => {
 it("does not request captions for activity gallery or original photos", () => {
   expect(hotspotGalleryCreditUrl("/uploads/activity/credited-0123456789abcdef0123456789abcdef.jpg")).toBeUndefined();
   expect(hotspotGalleryCreditUrl("/uploads/hotspot_gallery/original.jpg")).toBeUndefined();
+  const png = photo.replace(/\.jpg$/, ".png");
+  expect(hotspotGalleryCreditUrl(png)).toBe(png + ".attribution.json");
 });

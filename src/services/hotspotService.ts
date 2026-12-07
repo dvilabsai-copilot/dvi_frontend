@@ -3,6 +3,7 @@ import { makeParkingStyledXlsx } from "./parkingStyledExcel";
 // FILE: src/services/hotspotService.ts
 
 import { api, API_BASE_URL, getToken } from "@/lib/api";
+import type { HotspotGalleryCredit } from "@/lib/hotspotGalleryCredit";
 
 function computeFileBase(apiBase: string): string {
   if (!apiBase) return "";
@@ -469,10 +470,12 @@ export const hotspotService = {
     await api(`/hotspots/${id}/priority`, { method: "PATCH", body: { priority } });
   },
 
-  async uploadGallery(hotspotId: string | number, file: File) {
+  async uploadGallery(hotspotId: string | number, file: File, attribution?: HotspotGalleryCredit) {
     const fd = new FormData();
     fd.append("file", file);
-    const r = await api(`/hotspots/${hotspotId}/gallery/upload`, {
+    if (attribution) fd.append("attribution", JSON.stringify(attribution));
+    const action = attribution ? "credited-upload" : "upload";
+    const r = await api(`/hotspots/${hotspotId}/gallery/${action}`, {
       method: "POST",
       body: fd,
     });

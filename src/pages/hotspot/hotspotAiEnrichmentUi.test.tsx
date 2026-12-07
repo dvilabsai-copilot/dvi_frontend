@@ -133,7 +133,10 @@ describe("Hotspot Master AI preview", () => {
     expect(hotspotService.saveHotspot).toHaveBeenCalledTimes(1);
     expect(findHotspotGalleryPhotos).toHaveBeenCalledWith("Palace museum", venue.city, expect.any(AbortSignal));
     expect(prepareHotspotGalleryPhoto).toHaveBeenCalledExactlyOnceWith(galleryPhotos[0]);
-    expect(hotspotService.uploadGallery).toHaveBeenCalledExactlyOnceWith(27, expect.any(File));
+    expect(hotspotService.uploadGallery).toHaveBeenCalledExactlyOnceWith(27, expect.any(File), {
+      title: galleryPhotos[0].title, photographer: galleryPhotos[0].creator, sourceUrl: galleryPhotos[0].sourceUrl,
+      license: galleryPhotos[0].license, licenseUrl: galleryPhotos[0].licenseUrl,
+    });
     expect(hotspotService.saveHotspot).toHaveBeenCalledWith(expect.objectContaining({
       priority: 14, adultCost: 50, toLocations: [],
       openingHours: expect.objectContaining({
@@ -297,6 +300,10 @@ describe("Hotspot Master AI preview", () => {
     expect(vi.mocked(hotspotService.uploadGallery).mock.calls.map(([id, file]) => [id, file.name])).toEqual([
       [5, "commons-1.jpg"], [5, "commons-2.jpg"], [5, "commons-2.jpg"],
     ]);
+    expect(hotspotService.uploadGallery).toHaveBeenLastCalledWith(5, expect.any(File), {
+      title: galleryPhotos[1].title, photographer: galleryPhotos[1].creator, sourceUrl: galleryPhotos[1].sourceUrl,
+      license: galleryPhotos[1].license, licenseUrl: galleryPhotos[1].licenseUrl,
+    });
     expect(hotspotService.previewAiEnrichment).toHaveBeenCalledWith(
       expect.objectContaining({ name: venue.name, cityHint: "Mysore" }), expect.any(AbortSignal), 5,
     );
