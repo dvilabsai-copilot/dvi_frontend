@@ -7,6 +7,9 @@ import { useLocation } from "react-router-dom";
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { HotspotGalleryCaption } from "@/components/HotspotGalleryCaption";
+import { hotspotGalleryCreditUrl } from "@/lib/hotspotGalleryCredit";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -39,6 +42,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
     /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase());
   const isTravelExpertAddHotspot = isDviHotspotAddHeader && isTravelExpertUIAccount();
   const [dviHotspotAddSlot, setDviHotspotAddSlot] = useState<HTMLElement | null>(null);
+  const [galleryPreview, setGalleryPreview] = useState<string>();
   useEffect(() => {
     setDviHotspotAddSlot(isDviHotspotAddHeader
       ? document.getElementById("dvi-hotspot-add-header-slot")
@@ -751,21 +755,21 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           <div className={isDviHotspotAddHeader ? ((form.galleryImages || []).length ? "flex flex-wrap items-center gap-2" : "hidden") : "mt-2"}>
             <p className={isDviHotspotAddHeader ? "shrink-0 text-xs font-medium" : "text-sm font-medium mb-2"}>Uploaded hotspot Gallery</p>
             <div className={isDviHotspotAddHeader ? "flex flex-wrap items-center gap-2" : "flex gap-3 flex-wrap"}>
-              {(form.galleryImages || []).map((img, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="overflow-hidden rounded-md border bg-muted/20"
-                  onClick={() => window.open(img, "_blank", "noopener,noreferrer")}
-                  title="Open image preview"
-                >
-                  <img
-                    src={img}
-                    alt={`Hotspot Gallery ${i + 1}`}
-                    className={isDviHotspotAddHeader ? "h-12 w-16 object-cover" : "h-24 w-36 object-cover"}
-                  />
-                </button>
-              ))}
+              {(form.galleryImages || []).map((img, i) => {
+                const hasCredit = !!hotspotGalleryCreditUrl(img);
+                return (
+                  <figure key={i} className={hasCredit ? "w-52 space-y-1.5" : undefined}>
+                    <button type="button" className="block overflow-hidden rounded-md border bg-muted/20"
+                      onClick={() => hasCredit ? setGalleryPreview(img) : window.open(img, "_blank", "noopener,noreferrer")}
+                      title="Open image preview">
+                      <img src={img} alt={`Hotspot Gallery ${i + 1}`}
+                        className={hasCredit ? "h-28 w-52 object-cover"
+                          : isDviHotspotAddHeader ? "h-12 w-16 object-cover" : "h-24 w-36 object-cover"} />
+                    </button>
+                    {hasCredit && <HotspotGalleryCaption imageUrl={img} />}
+                  </figure>
+                );
+              })}
               {(!form.galleryImages || form.galleryImages.length === 0) && (
                 <p className="text-xs text-muted-foreground">No gallery images uploaded yet.</p>
               )}
@@ -1311,6 +1315,17 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
 
 
       </form>
+      <Dialog open={!!galleryPreview} onOpenChange={open => { if (!open) setGalleryPreview(undefined); }}>
+        {galleryPreview && (
+          <DialogContent className="sm:max-w-3xl" aria-describedby={undefined}>
+            <DialogHeader><DialogTitle>Hotspot photo</DialogTitle></DialogHeader>
+            <figure className="space-y-2">
+              <img src={galleryPreview} alt={`${form.name} gallery photo`} className="max-h-[65vh] w-full rounded-md object-contain" />
+              <HotspotGalleryCaption imageUrl={galleryPreview} />
+            </figure>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 };

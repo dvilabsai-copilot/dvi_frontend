@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { hotspotService } from "@/services/hotspotService";
+import { HotspotGalleryCaption } from "@/components/HotspotGalleryCaption";
 
 const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 
@@ -184,7 +185,10 @@ export default function HotspotPreview() {
             <p className="text-sm text-muted-foreground mb-2">Hotspot Images</p>
             <div className="space-y-2">
               {gallery.map((img, i) => (
-                <img key={i} src={img} alt="" className="w-full rounded border object-cover" />
+                <figure key={i} className="space-y-1.5">
+                  <img src={img} alt="" className="w-full rounded border object-cover" />
+                  <HotspotGalleryCaption imageUrl={img} />
+                </figure>
               ))}
             </div>
           </div>
