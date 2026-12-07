@@ -58,7 +58,7 @@ export function SourcePreviewDialog({
               {error}
             </div>
           ) : (
-            <MarkdownPreview markdown={visitingPlaceMarkdown} />
+            <MarkdownPreview markdown={visitingPlaceMarkdown} showTables />
           )}
         </div>
       </DialogContent>

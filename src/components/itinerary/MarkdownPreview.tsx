@@ -33,14 +33,19 @@ function renderInline(text: string): React.ReactNode[] {
 export function MarkdownPreview({
   markdown,
   className,
+  showTables = false,
 }: {
   markdown: string;
   className?: string;
+  showTables?: boolean;
 }) {
   const lines = String(markdown || "").split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let codeLines: string[] | null = null;
   let codeBlockIndex = 0;
+  let tableEnd = 0;
+  const cells = (line: string) => line.trim().slice(1, -1).split(/(?<!\\)\|/)
+    .map(value => value.trim().replace(/\\([\\|<>*_[\]`])/g, "$1"));
 
   const flushCode = () => {
     if (!codeLines) return;
@@ -57,6 +62,7 @@ export function MarkdownPreview({
   };
 
   lines.forEach((line, index) => {
+    if (index < tableEnd) return;
     const trimmed = line.trimEnd();
 
     if (trimmed.startsWith("```")) {
@@ -75,6 +81,32 @@ export function MarkdownPreview({
 
     if (!trimmed) {
       blocks.push(<div key={`spacer-${index}`} className="h-3" />);
+      return;
+    }
+
+    if (showTables && trimmed.startsWith("|") && trimmed.endsWith("|") &&
+        /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[index + 1] ?? "")) {
+      const columns = cells(trimmed);
+      const rows: string[][] = [];
+      tableEnd = index + 2;
+      while (tableEnd < lines.length && /^\|.*\|\s*$/.test(lines[tableEnd])) {
+        const row = cells(lines[tableEnd]);
+        if (row.length !== columns.length) break;
+        rows.push(row);
+        tableEnd += 1;
+      }
+      blocks.push(
+        <div key={`table-${index}`} className="overflow-x-auto rounded-md border border-slate-200">
+          <table aria-label="Sightseeing changes" className="w-full min-w-[38rem] text-left text-sm">
+            <thead className="text-slate-600"><tr>{columns.map((column, i) => (
+              <th key={i} scope="col" className="px-3 py-2 font-medium">{column}</th>
+            ))}</tr></thead>
+            <tbody>{rows.map((row, i) => <tr key={i} className="border-t border-slate-200 align-top">
+              {row.map((value, j) => <td key={j} className="px-3 py-2">{value}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>,
+      );
       return;
     }
 
