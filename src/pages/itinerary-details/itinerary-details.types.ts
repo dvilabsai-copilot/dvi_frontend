@@ -840,6 +840,7 @@ export type AutomaticSightseeingRun = {
   placed?: number[];
   missing?: number[];
   reason?: string;
+  unresolved?: { days: number[]; reason: string }[];
 };
 
 export type ItineraryDetailsResponse = {

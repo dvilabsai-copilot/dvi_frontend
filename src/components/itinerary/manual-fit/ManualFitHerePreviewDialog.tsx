@@ -106,6 +106,7 @@ const getResultConfig = (resultType?: ManualFitHereResultType) => {
 };
 const getFitHereResultMessage = (attempt: ManualFitHerePreviewResponse | null): string => {
   if (!attempt) return "";
+  if (attempt.resultType === "CANNOT_FIT" && attempt.rejectedReasons?.[0]) return attempt.rejectedReasons[0];
   const exactAnchorMismatchMessage = String(attempt?.exactAnchorMismatch?.message || "").trim();
   if (exactAnchorMismatchMessage) {
     return exactAnchorMismatchMessage;
@@ -591,16 +592,16 @@ const buildDisplayedPreviewTimeline = (
       || preferredRescueAttempt?.previewTimeline
       || [];
     if (Array.isArray(rescueTimeline) && rescueTimeline.length > 0) {
-      return rescueTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+      return rescueTimeline.filter(Boolean);
     }
   }
   if (finalizedTimeline.length > 0) {
-    return finalizedTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+    return finalizedTimeline.filter(Boolean);
   }
   if (proposedTimeline.length > 0) {
-    return proposedTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+    return proposedTimeline.filter(Boolean);
   }
-  return routeTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+  return routeTimeline.filter(Boolean);
 };
 export function ManualFitHerePreviewDialog({
   open,

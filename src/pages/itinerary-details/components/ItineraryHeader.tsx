@@ -318,6 +318,14 @@ return (
                 {["queued", "running"].includes(itinerary.automaticOptimization?.run?.state ?? "") && (
                   <span role="status" className="text-sm text-muted-foreground">Optimizing sightseeing…</span>
                 )}
+                {!!itinerary.automaticOptimization?.run?.unresolved?.length && (
+                  <div role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    <p className="font-medium">The saved schedule still needs review</p>
+                    {itinerary.automaticOptimization.run.unresolved.map(({ days, reason }) => (
+                      <p key={days.join(",")}>{reason}</p>
+                    ))}
+                  </div>
+                )}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"
