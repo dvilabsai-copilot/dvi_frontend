@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { api, isImpersonationBrowserSession } from "@/lib/api";
 import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { ItineraryOptimizationApproval } from "./ItineraryOptimizationApproval";
 
 type Preference = "morning" | "evening" | null;
 type Stop = { id: number; preference: Preference };
@@ -310,6 +311,8 @@ export function DailyOptimization({ quoteId, day }: { quoteId: string; day: numb
         {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
         {busy && <p role="status" className="text-sm text-slate-700">{busy === "generate" ? "Checking the route and building the draft…" :
           busy === "saved" ? "Opening the saved draft…" : busy === "template" ? "Saving the template draft…" : "Recalculating the draft…"}</p>}
+        <ItineraryOptimizationApproval quoteId={quoteId} disabled={busy !== null}
+          draft={visible && visible.date === visible.savedDate ? { kind: "daily", id: visible.id, day } : undefined} />
         {visible && validation && <>
           <section className="rounded-lg border border-slate-200 bg-white px-4 py-3" aria-label="Saved day commitments">
             <h2 className="text-base font-semibold">{visible.origin} → {visible.destination}</h2>

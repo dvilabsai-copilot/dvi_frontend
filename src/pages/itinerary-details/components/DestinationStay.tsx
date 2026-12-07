@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { api, isImpersonationBrowserSession } from "@/lib/api";
 import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { ItineraryOptimizationApproval } from "./ItineraryOptimizationApproval";
 import { downloadPlanningAudit, errorText, minuteTime as time, planningOptions } from "@/pages/hotspot/DestinationIntelligence";
 
 type Stop = { id: number; preference: "morning" | "evening" | null };
@@ -94,6 +95,8 @@ export function DestinationStay({ quoteId }: { quoteId: string }) {
         </form>
         {busy && <p role="status" className="text-sm text-slate-700">Checking opening windows and routing…</p>}
         {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
+        <ItineraryOptimizationApproval quoteId={quoteId} disabled={dirty || busy}
+          draft={draft ? { kind: "stay", id: draft.id } : undefined} />
         {draft && <>
           <section className="rounded-lg border bg-white p-4"><h3 className="text-lg font-semibold capitalize">{draft.destination}</h3>
             <p className="text-sm text-slate-700">{draft.nights} nights · {draft.days.length} travel days · India time · {draft.validationMode === "stored-evidence" ? "Historical draft inputs" : "Current-data validation"}</p>
