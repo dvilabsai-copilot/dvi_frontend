@@ -11,12 +11,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
+import { HotspotAiAction, HotspotAiPanel } from "./HotspotAiPanel";
+import type { HotspotAiEnrichment } from "./useHotspotAiEnrichment";
 type OpeningSlot = { start: string; end: string };
 type OpeningDay = { is24Hours?: boolean; closed24Hours?: boolean; timeSlots: OpeningSlot[] };
 export const HotspotFormView = ({ context }: { context: Record<string, any> }) => {
-  const { navigate, isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput, locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput, setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef, onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered, addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm, DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay, handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm, setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit } = context;
+  const { navigate, isEdit, form, setForm, options, loading, locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput, setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef, onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered, addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm, DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay, handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm, setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit } = context;
   const { timingSaving, saveOpeningHoursOnly, hideAdminAccountsHotspotFields } = context; // DVI HOTSPOT SA ACCOUNTS HIDE V2
   const location = useLocation();
+  const hotspotAi: HotspotAiEnrichment | undefined = context.hotspotAi;
+  const ai = !isEdit && /^\/hotspots\/new\/?$/i.test(location.pathname) && hotspotAi?.enabled ? hotspotAi : undefined;
+  const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading} />;
+  function updateOptionalDefault(field: "duration" | "rating", value: string | number) {
+    ai?.markEdited(field);
+    setForm((previous: any) => ({ ...previous, [field]: value }));
+  }
   const isDviHotspotAddHeader = hideAdminAccountsHotspotFields && !isEdit &&
     /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase());
   const isTravelExpertAddHotspot = isDviHotspotAddHeader && isTravelExpertUIAccount();
@@ -241,6 +250,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     required
                     placeholder="Hotspot Name"
                   />
+                  {aiAction}
                 </div>
           
             <div>
@@ -280,9 +290,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                 id="duration"
                 type="text"
                 value={form.duration || "01:00"}
-                onChange={(e) =>
-                  setForm({ ...form, duration: (e.target as HTMLInputElement).value })
-                }
+                onChange={(e) => updateOptionalDefault("duration", e.target.value)}
                 onBlur={(e) => {
                   const normalized = normalizeDurationHHmm((e.target as HTMLInputElement).value);
                   if (normalized !== form.duration) {
@@ -326,6 +334,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               {dviHotspotQuickFields}
             </div>
           )}
+          {isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading} useExisting={context.useExistingHotspot} />}
 
           {/* DVI HOTSPOT SA ACCOUNTS FIRST ROWS V6: four aligned inputs per row for Super Admin / Accounts only */}
           {hideAdminAccountsHotspotFields ? (
@@ -426,7 +435,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     type="number"
                     step={0.1}
                     value={form.rating ?? 0}
-                    onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                    onChange={(e) => updateOptionalDefault("rating", Number(e.target.value))}
                     placeholder="Rating"
                     required
                   />
@@ -446,6 +455,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                               required
                               placeholder="Hotspot Name"
                             />
+                            {aiAction}
                           </div>
                           {!hideAdminAccountsHotspotFields && (
               <div>
@@ -453,12 +463,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                             <Input
                               id="type"
                               list="hotspot-type-options"
-                              value={hotspotTypeInput}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setHotspotTypeInput(v);
-                                setForm({ ...form, type: v || null });
-                              }}
+                              value={form.type ?? ""}
+                              onChange={(e) => setForm({ ...form, type: e.target.value || null })}
                               placeholder="Choose Hotspot Type"
                               required
                             />
@@ -556,7 +562,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                               type="number"
                               step={0.1}
                               value={form.rating ?? 0}
-                              onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                              onChange={(e) => updateOptionalDefault("rating", Number(e.target.value))}
                               placeholder="Rating"
                               required
                             />
@@ -604,9 +610,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                 id="duration"
                 type="text"
                 value={form.duration || "01:00"}
-                onChange={(e) =>
-                  setForm({ ...form, duration: (e.target as HTMLInputElement).value })
-                }
+                onChange={(e) => updateOptionalDefault("duration", e.target.value)}
                 onBlur={(e) => {
                   const normalized = normalizeDurationHHmm((e.target as HTMLInputElement).value);
                   if (normalized !== form.duration) {
@@ -620,6 +624,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
             </div>
           </div>
           )}
+
+          {!isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading} />}
 
           {/* Row 5 — DVI HOTSPOT SA ACCOUNTS HIDE LANDMARK ADDRESS V3 */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1247,8 +1253,15 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           )}
         </div>
 
-        <div className="flex justify-end">
-          <Button type="submit" disabled={loading}>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {ai?.applied && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                checked={ai.priorityConfirmed} onChange={e => ai.confirmPriority(e.target.checked)} />
+              <span>I’ve reviewed the priority and hours. Verify entry fees and parking charges separately.</span>
+            </label>
+          )}
+          <Button type="submit" disabled={loading || (ai && !ai.priorityConfirmed)}>
             {isEdit ? "Update" : "Save"}
           </Button>
         </div>

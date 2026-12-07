@@ -54,6 +54,7 @@ function normalizeDurationHHmm(value: string): string {
 
 
 import { HotspotFormView } from "./HotspotFormView";
+import { useHotspotAiEnrichment } from "./useHotspotAiEnrichment";
 import { TimePickerField } from "./HotspotTimePickerField";
 export default function HotspotForm() {
   const navigate = useNavigate();
@@ -106,6 +107,12 @@ export default function HotspotForm() {
     ),
   });
 
+  const hotspotAi = useHotspotAiEnrichment({
+    enabled: !isEdit && [USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS, USER_ROLES.STAFF, USER_ROLES.TRAVEL_EXPERT]
+      .some(role => role === hotspotRoleId),
+    form, setForm, fitHereCity: fitHereReturn?.locationName, routeKey: location.key,
+  });
+
   useEffect(() => {
     if (!fitHereReturn) return;
     const searched = String(fitHereReturn.searchQuery ?? "").trim();
@@ -128,7 +135,6 @@ export default function HotspotForm() {
   const uploadedGalleryFilesRef = useRef<Set<File>>(new Set());
   const [timingSaving, setTimingSaving] = useState(false);
   const timingSaveLock = useRef(false);
-  const [hotspotTypeInput, setHotspotTypeInput] = useState("");
   const [locationInput, setLocationInput] = useState("");
 const [locationOpen, setLocationOpen] = useState(false);
 
@@ -251,7 +257,6 @@ useEffect(() => {
           ])
         ),
       });
-      setHotspotTypeInput(p.hotspot_type ?? "");
       setPendingGalleryFiles([]);
     } catch {
       toast.error("Failed to load hotspot");
@@ -366,6 +371,10 @@ useEffect(() => {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading || timingSaveLock.current) return;
+    if (!isEdit && !hotspotAi.priorityConfirmed) {
+      toast.error("Review and confirm the hotspot priority before saving.");
+      return;
+    }
     if (hideAdminAccountsHotspotFields && isEdit && !parkingChargeSnapshotReadyRef.current) {
       toast.error("Hotspot details did not load completely. Refresh before saving to protect parking charges.");
       return;
@@ -409,15 +418,7 @@ useEffect(() => {
 
       toast.success("Hotspot saved successfully");
       if (fitHereReturn) {
-        navigate(fitHereReturn.returnTo, {
-          state: {
-            dviFitHereRestore: {
-              ...fitHereReturn,
-              hotspotName: String(form.name || "").trim(),
-              createdId: hotspotIdForUpload,
-            },
-          },
-        });
+        returnToFitHere({ id: hotspotIdForUpload, name: String(form.name || "").trim() });
       } else {
         navigate("/hotspots", {
           state: {
@@ -433,6 +434,13 @@ useEffect(() => {
     } finally {
       setLoading(false);
     }
+  }
+
+  function returnToFitHere(record: { id: number; name: string }) {
+    if (!fitHereReturn) return;
+    navigate(fitHereReturn.returnTo, {
+      state: { dviFitHereRestore: { ...fitHereReturn, hotspotName: record.name, createdId: record.id } },
+    });
   }
 
   const vehNamesById = useMemo(
@@ -620,7 +628,8 @@ function handleDeleteSpecialDate(id: number) {
         })
       : navigate,
     timingSaving, saveOpeningHoursOnly,
-    isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput,
+    isEdit, form, setForm, options, loading, hotspotAi,
+    useExistingHotspot: fitHereReturn ? returnToFitHere : undefined,
     locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput,
     setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef,
     onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered,

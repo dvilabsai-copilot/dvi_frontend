@@ -1,0 +1,209 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import HotspotForm from "./HotspotForm";
+import { hotspotService, type HotspotAiPreview } from "@/services/hotspotService";
+
+const auth = vi.hoisted(() => ({ role: 1 }));
+vi.mock("@/services/accessControl", () => ({
+  getAuthenticatedRoleId: () => auth.role,
+  isTravelExpertUIAccount: () => auth.role === 8,
+}));
+vi.mock("@/services/hotspotService", () => ({
+  hotspotService: {
+    getFormOptions: vi.fn(),
+    getHotspotForm: vi.fn(),
+    previewAiEnrichment: vi.fn(),
+    saveHotspot: vi.fn(),
+    uploadGallery: vi.fn(),
+  },
+}));
+
+const source = { title: "Venue operator", url: "https://museum.example/visit", retrievedAt: "2026-12-07T00:00:00.000Z" };
+const monday = { is24Hours: false, closed24Hours: false,
+  timeSlots: [{ start: "09:00", end: "12:00" }, { start: "16:00", end: "20:00" }] };
+const venue = { id: "candidate-one", name: "Palace Museum", city: "Mysore", source };
+const result: HotspotAiPreview = {
+  status: "partial", venue, duplicates: [], candidates: [], warnings: [], usage: null, cached: false, requestId: "request-1",
+  suggestions: {
+    name: venue.name, description: "A sourced description", latitude: "12.3", longitude: "76.6",
+    duration: "01:30", rating: 4.2, locations: ["Mysore"], type: "museum",
+    openingHours: { monday, sunday: { is24Hours: true, closed24Hours: false, timeSlots: [] } },
+  },
+  fieldEvidence: [{ field: "duration", status: "suggested", sources: [source] }],
+};
+
+function Returned() {
+  const location = useLocation();
+  return <output aria-label="Restored navigation">{JSON.stringify(location.state)}</output>;
+}
+
+function mount(path = "/hotspots/new", state?: object) {
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: path, state }]}>
+      <div id="dvi-hotspot-add-header-slot" />
+      <Routes>
+        <Route path="/hotspots/new" element={<HotspotForm />} />
+        <Route path="/hotspots/:id/edit" element={<HotspotForm />} />
+        <Route path="/hotspots" element={<Returned />} />
+        <Route path="/itinerary-details/:id" element={<Returned />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function change(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+function submit() {
+  fireEvent.submit(document.getElementById("dvi-hotspot-add-form")!);
+}
+
+function previewButton() {
+  return screen.getByRole("button", { name: "Auto-fill with AI" });
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  localStorage.clear();
+  auth.role = 1;
+  vi.mocked(hotspotService.getFormOptions).mockResolvedValue({
+    hotspotTypes: ["museum"], locations: ["Mysore", "Kochi"], toLocations: [], vehicleTypes: [],
+  });
+  vi.mocked(hotspotService.previewAiEnrichment).mockResolvedValue(result);
+  vi.mocked(hotspotService.saveHotspot).mockResolvedValue({ id: 27 });
+  vi.mocked(hotspotService.uploadGallery).mockResolvedValue({ ok: true, id: 2, url: "/image.jpg", name: "image.jpg" });
+});
+
+afterEach(cleanup);
+
+describe("Hotspot Master AI preview", () => {
+  it("uses a single portal action and only fills reviewed suggestions before one explicit master Save", async () => {
+    mount();
+    expect(previewButton()).toBeDisabled();
+    expect(screen.getAllByLabelText("Hotspot Name *")).toHaveLength(1);
+    expect(screen.queryByLabelText("Hotspot Type *")).not.toBeInTheDocument();
+    change("Hotspot Name *", "Palace museum");
+    change("Hotspot Priority *", "14");
+    change("Adult Entry Cost (₹)*", "50");
+    change("Hotspot Description *", "Original description");
+    change("Hotspot Video URL *", "https://example.com/video");
+    change("Duration *", "01:15");
+    change("Duration *", "01:00");
+    expect(hotspotService.previewAiEnrichment).not.toHaveBeenCalled();
+    fireEvent.click(previewButton());
+    await screen.findByText(/Choose suggestions to apply/);
+    expect(screen.getByText("09:00–12:00, 16:00–20:00")).toBeInTheDocument();
+    expect(hotspotService.saveHotspot).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Apply selected suggestions" }));
+    expect(screen.getByLabelText("Latitude *")).toHaveValue("12.3");
+    expect(screen.getByLabelText("Hotspot Name *")).toHaveValue("Palace museum");
+    expect(screen.getByLabelText("Duration *")).toHaveValue("01:00");
+    expect(screen.getByLabelText("Hotspot Description *")).toHaveValue("Original description");
+    expect(screen.getByLabelText("Hotspot Priority *")).toHaveValue(14);
+    expect(screen.getByLabelText("Adult Entry Cost (₹)*")).toHaveValue(50);
+    expect(screen.getByRole("button", { name: /^Save$/ })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/reviewed the priority/i));
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+    await screen.findByLabelText("Restored navigation");
+    expect(hotspotService.previewAiEnrichment).toHaveBeenCalledTimes(1);
+    expect(hotspotService.saveHotspot).toHaveBeenCalledTimes(1);
+    expect(hotspotService.saveHotspot).toHaveBeenCalledWith(expect.objectContaining({
+      priority: 14, adultCost: 50, toLocations: [],
+      openingHours: expect.objectContaining({
+        monday, sunday: expect.objectContaining({ is24Hours: true }),
+        friday: { is24Hours: false, closed24Hours: false, timeSlots: [] },
+      }),
+    }));
+  }, 15_000);
+
+  it("aborts and discards a late response after the name or location changes", async () => {
+    let finish!: (value: HotspotAiPreview) => void;
+    vi.mocked(hotspotService.previewAiEnrichment).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    mount();
+    change("Hotspot Name *", "First name");
+    fireEvent.click(previewButton());
+    const signal = vi.mocked(hotspotService.previewAiEnrichment).mock.calls[0][1];
+    change("Hotspot Name *", "Second name");
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish(result); });
+    expect(screen.queryByText("Apply selected suggestions")).not.toBeInTheDocument();
+    fireEvent.click(previewButton());
+    await screen.findByText("Apply selected suggestions");
+    change("Hotspot From Location *", "Kochi");
+    fireEvent.keyDown(screen.getByLabelText("Hotspot From Location *"), { key: "Enter" });
+    expect(screen.queryByText("Apply selected suggestions")).not.toBeInTheDocument();
+    expect(hotspotService.previewAiEnrichment).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the Fit Here city for Travel Expert and returns an existing duplicate without a new save", async () => {
+    auth.role = 8;
+    vi.mocked(hotspotService.previewAiEnrichment).mockResolvedValue({
+      ...result, status: "duplicate", duplicates: [{ id: 120, name: venue.name }], suggestions: {},
+    });
+    mount("/hotspots/new", {
+      dviFitHereReturn: { returnTo: "/itinerary-details/88", planId: 88, routeId: 3, locationName: "Mysore", searchQuery: venue.name },
+    });
+    expect(screen.getByLabelText("Hotspot Name *")).toHaveValue(venue.name);
+    expect(screen.getByLabelText("Hotspot Name *")).toBeInTheDocument();
+    expect(document.querySelector("[data-dvi-te-hotspot-top-fields]")).toContainElement(previewButton());
+    fireEvent.click(previewButton());
+    fireEvent.click(await screen.findByRole("button", { name: "Use existing hotspot" }));
+    expect(hotspotService.previewAiEnrichment).toHaveBeenCalledWith(
+      { name: venue.name, cityHint: "Mysore", candidateId: undefined }, expect.any(AbortSignal),
+    );
+    expect(screen.getByLabelText("Restored navigation")).toHaveTextContent('"createdId":120');
+    expect(hotspotService.saveHotspot).not.toHaveBeenCalled();
+  });
+
+  it("resolves ambiguous candidates only on selection and provides a city input", async () => {
+    vi.mocked(hotspotService.previewAiEnrichment)
+      .mockResolvedValueOnce({ ...result, status: "ambiguous", venue: undefined, candidates: [venue], suggestions: {} });
+    mount();
+    change("Hotspot Name *", venue.name);
+    fireEvent.click(previewButton());
+    expect(await screen.findByLabelText("City for AI search")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Select venue" }));
+    await screen.findByText("Apply selected suggestions");
+    expect(hotspotService.previewAiEnrichment).toHaveBeenLastCalledWith(
+      { name: venue.name, cityHint: undefined, candidateId: venue.id }, expect.any(AbortSignal),
+    );
+  });
+
+  it("keeps Staff’s manual flow available after search failure and retries gallery without a duplicate master", async () => {
+    auth.role = 3;
+    vi.mocked(hotspotService.previewAiEnrichment).mockRejectedValueOnce(new Error("unavailable"));
+    vi.mocked(hotspotService.uploadGallery).mockRejectedValueOnce(new Error("upload failed"));
+    mount();
+    expect(screen.getByLabelText("Hotspot Type *")).toBeInTheDocument();
+    change("Hotspot Name *", venue.name);
+    fireEvent.click(previewButton());
+    await screen.findByText(/search failed.*continue manually/);
+    change("Hotspot Location *", "Mysore");
+    fireEvent.keyDown(screen.getByLabelText("Hotspot Location *"), { key: "Enter" });
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File(["fake"], "sample.jpg", { type: "image/jpeg" })] },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      submit();
+      await waitFor(() => expect(hotspotService.uploadGallery).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByRole("button", { name: /^Save$/ })).toBeEnabled());
+      submit();
+      await screen.findByLabelText("Restored navigation");
+      expect(hotspotService.saveHotspot).toHaveBeenCalledTimes(1);
+      expect(hotspotService.uploadGallery).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not show the AI action or request a preview when loading the edit form", async () => {
+    vi.mocked(hotspotService.getHotspotForm).mockRejectedValueOnce(new Error("fixture"));
+    mount("/hotspots/5/edit");
+    await waitFor(() => expect(hotspotService.getHotspotForm).toHaveBeenCalledWith("5"));
+    expect(screen.queryByRole("button", { name: "Auto-fill with AI" })).not.toBeInTheDocument();
+    expect(hotspotService.previewAiEnrichment).not.toHaveBeenCalled();
+  });
+});

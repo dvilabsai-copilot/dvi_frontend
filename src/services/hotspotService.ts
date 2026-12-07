@@ -109,6 +109,35 @@ export type HotspotFormData = {
   }>;
 };
 
+export type HotspotAiSource = { title: string; url: string; retrievedAt: string };
+export type HotspotAiCandidate = {
+  id: string;
+  name: string;
+  city: string;
+  address?: string;
+  source: HotspotAiSource;
+};
+export type HotspotAiSuggestions = Partial<Pick<HotspotFormData,
+  "name" | "type" | "description" | "address" | "landmark" | "locations" |
+  "latitude" | "longitude" | "duration" | "rating" | "openingHours"
+>>;
+export type HotspotAiPreview = {
+  status: "matched" | "ambiguous" | "duplicate" | "partial" | "not_found";
+  venue?: HotspotAiCandidate;
+  candidates: HotspotAiCandidate[];
+  duplicates: { id: number; name: string }[];
+  suggestions: HotspotAiSuggestions;
+  fieldEvidence: {
+    field: string;
+    status: "verified" | "suggested" | "unknown" | "conflicting";
+    sources: HotspotAiSource[];
+  }[];
+  warnings: string[];
+  usage: { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; webSearchCalls: number } | null;
+  cached: boolean;
+  requestId: string;
+};
+
 /* ---------- NEW: Parking CSV import shapes ---------- */
 export type ParkingUploadResponse = {
   sessionId: string;
@@ -228,6 +257,10 @@ function toHHmm24(t: string | null | undefined): string | null {
 
 /* ---------- service ---------- */
 export const hotspotService = {
+  previewAiEnrichment(body: { name: string; cityHint?: string; candidateId?: string }, signal?: AbortSignal): Promise<HotspotAiPreview> {
+    return api("/hotspots/ai-enrichment/preview", { method: "POST", body, signal, redirectOnForbidden: false });
+  },
+
   async saveOpeningHoursOnly(
     id: number,
     openingHours: Record<string, {
