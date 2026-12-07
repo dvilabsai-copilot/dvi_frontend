@@ -1,4 +1,5 @@
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useRef } from "react";
 import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
@@ -18,6 +19,7 @@ import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
 import { locationsApi } from "@/services/locations";
 import { applyResolvedTravelExpertKm, validateTravelExpertDailyKm } from "./travelExpertMeasuredDailyKm";
+import { withSelectedViaHotspots, explicitSelectedViaHotspotIds } from "./viaRouteSelectedOnlyPayload";
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -331,6 +333,7 @@ const buildInlineRoutePayloads = (basePayload: any) => {
         row.directVisit === "Yes" ? 1 : 0,
       via_route: row.via || "",
       via_routes: row.via_routes || [],
+      via_selected_hotspot_ids: (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN) ? explicitSelectedViaHotspotIds(row) : undefined,
     }));
 
     return {
@@ -462,8 +465,15 @@ try {
 
   // Always rebuild from the latest form state.
   // Do not save using an older cached pendingPayload.
-  const basePayload =
-    applyVerifiedDistance(buildPayload());
+  const canChooseViaHotspots = isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN;
+  if (canChooseViaHotspots && routeDetails.some((row: any) => explicitSelectedViaHotspotIds(row).length > 0) && type === "itineary_basic_info_with_optimized_route") {
+    type = "itineary_basic_info";
+    setActiveSaveType(type);
+    toast({ description: "Selected Via Route hotspots preserve your entered day order. Automatic route reordering was disabled." });
+  }
+  const basePayload = applyVerifiedDistance(
+    withSelectedViaHotspots(buildPayload(), routeDetails, canChooseViaHotspots),
+  );
 
   // Check every independently entered leg, including a No Vehicle selection
   // that exists only in an embedded child form. Before any create/payment call.

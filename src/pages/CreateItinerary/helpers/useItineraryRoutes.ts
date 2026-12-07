@@ -1,4 +1,5 @@
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 // FILE: src/pages/CreateItinerary/useItineraryRoutes.ts
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -30,6 +31,8 @@ export type RouteRow = {
   next: string;
   via: string; // comma separated hotspots for this segment
   via_routes: ViaRouteItem[]; // array of via route objects for backend
+  /** Per-day explicit hotspot choices, keyed by stored Via Route ID. */
+  via_hotspot_selections?: Record<string, number[]>;
   no_of_km?: number | string; // intercity distance between source and next
   directVisit: "Yes" | "No";
   preferHouseboats?: boolean;
@@ -155,6 +158,7 @@ export function useItineraryRoutes({
       ...firstRoute,
       via: "",
       via_routes: [],
+      via_hotspot_selections: {},
       no_of_km: 0,
     };
 
@@ -321,6 +325,7 @@ const routeChanged =
         via_routes: routeChanged
           ? []
           : existing?.via_routes ?? [],
+        via_hotspot_selections: routeChanged ? {} : existing?.via_hotspot_selections ?? {},
 
         no_of_km: routeChanged
           ? 0
@@ -428,7 +433,7 @@ const routeChanged =
     }
   };
 
-  const handleViaDialogSubmit = async (selectedOptions: SimpleOption[]) => {
+  const handleViaDialogSubmit = async (selectedOptions: SimpleOption[], selectedViaHotspots: Record<string, number[]> = {}) => {
   if (!activeViaRouteRow) {
     setViaDialogOpen(false);
     return;
@@ -468,6 +473,7 @@ const routeChanged =
     ...activeViaRouteRow,
     via: "",
     via_routes: [],
+    via_hotspot_selections: {},
     no_of_km: 0,
   };
 
@@ -574,6 +580,14 @@ if (!checkData?.success) {
   ...activeViaRouteRow,
   via: viaText,
   via_routes: viaRoutesArray,
+  via_hotspot_selections: (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN)
+    ? Object.fromEntries(selectedOptions.map((option) => {
+        const viaId = String(option.id);
+        const chosen = selectedViaHotspots[viaId] ?? [];
+        const valid = [...new Set(chosen.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
+        return [viaId, valid] as const;
+      }).filter((entry) => entry[1].length > 0))
+    : undefined,
   no_of_km: finalKm,
 };
 
