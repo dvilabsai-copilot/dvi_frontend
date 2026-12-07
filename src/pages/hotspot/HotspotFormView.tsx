@@ -746,8 +746,10 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               {galleryName && galleryName.length >= 2 && galleryCity ? (
                 <HotspotAiGallery key={JSON.stringify([galleryName, galleryCity])}
                   venue={{ name: galleryName, city: galleryCity }} disabled={loading || timingSaving}
-                  queued={queuedPhotos} onQueue={context.onQueuePhotos} />
-              ) : <p className="text-xs text-muted-foreground">Enter a hotspot name and city or confirm the venue with Auto-fill with AI to find gallery photos.</p>}
+                  queued={queuedPhotos} onQueue={context.onQueuePhotos}
+                  editId={isEdit ? form.id : undefined} currentVideoUrl={form.videoUrl}
+                  onUseVideo={videoUrl => setForm(previous => ({ ...previous, videoUrl }))} />
+              ) : <p className="text-xs text-muted-foreground">Enter a hotspot name and city or confirm the venue with Auto-fill with AI to find gallery photos and video.</p>}
             </section>
           )}
 

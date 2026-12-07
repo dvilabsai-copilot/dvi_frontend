@@ -111,6 +111,7 @@ export type HotspotFormData = {
 };
 
 export type HotspotAiSource = { title: string; url: string; retrievedAt: string };
+export type HotspotAiVideo = { url: string; title: string; source: HotspotAiSource };
 export type HotspotAiCandidate = {
   id: string;
   name: string;
@@ -134,6 +135,7 @@ export type HotspotAiPreview = {
     sources: HotspotAiSource[];
   }[];
   warnings: string[];
+  accessNote?: { text: string; source: HotspotAiSource };
   usage: { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; webSearchCalls: number } | null;
   cached: boolean;
   requestId: string;
@@ -293,6 +295,12 @@ export const hotspotService = {
   previewAiEnrichment(body: { name: string; cityHint?: string; candidateId?: string }, signal?: AbortSignal,
     editId?: number): Promise<HotspotAiPreview> {
     const path = editId === undefined ? "/hotspots/ai-enrichment/preview" : `/hotspots/${editId}/ai-enrichment/preview`;
+    return api(path, { method: "POST", body, signal, redirectOnForbidden: false });
+  },
+
+  findGalleryVideo(body: { name: string; cityHint: string }, signal: AbortSignal, editId?: number):
+    Promise<{ status: "matched" | "not_found" | "unavailable"; video: HotspotAiVideo | null }> {
+    const path = editId === undefined ? "/hotspots/ai-enrichment/gallery-video" : `/hotspots/${editId}/ai-enrichment/gallery-video`;
     return api(path, { method: "POST", body, signal, redirectOnForbidden: false });
   },
 
