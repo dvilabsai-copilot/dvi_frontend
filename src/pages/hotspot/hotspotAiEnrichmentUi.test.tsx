@@ -15,6 +15,8 @@ vi.mock("@/services/hotspotService", () => ({
     getHotspotForm: vi.fn(),
     previewAiEnrichment: vi.fn(),
     saveHotspot: vi.fn(),
+    saveHotspotEdits: vi.fn(),
+    fileBase: () => "https://example.com",
     uploadGallery: vi.fn(),
   },
 }));
@@ -199,11 +201,55 @@ describe("Hotspot Master AI preview", () => {
     }
   });
 
-  it("does not show the AI action or request a preview when loading the edit form", async () => {
+  it("does not request AI or enable an update when edit details fail to load", async () => {
     vi.mocked(hotspotService.getHotspotForm).mockRejectedValueOnce(new Error("fixture"));
     mount("/hotspots/5/edit");
-    await waitFor(() => expect(hotspotService.getHotspotForm).toHaveBeenCalledWith("5"));
+    await waitFor(() => expect(hotspotService.getHotspotForm).toHaveBeenCalledWith("5", expect.any(AbortSignal)));
     expect(screen.queryByRole("button", { name: "Auto-fill with AI" })).not.toBeInTheDocument();
     expect(hotspotService.previewAiEnrichment).not.toHaveBeenCalled();
   });
+
+  it("requires explicit selections on edit and preserves existing fields and weekdays", async () => {
+    const originalMonday = { open24hrs: false, closed24hrs: false, slots: [{ id: 101, start: "07:00", end: "10:00" }] };
+    const originalSunday = { open24hrs: false, closed24hrs: true, slots: [{ id: 102, start: "00:00", end: "23:59" }] };
+    vi.mocked(hotspotService.getHotspotForm).mockResolvedValue({
+      payload: {
+        id: 5, hotspot_name: venue.name, hotspot_type: "museum", hotspot_priority: 14,
+        hotspot_description: "Existing description", hotspot_landmark: null, hotspot_address: "Original address",
+        hotspot_duration: "03:00", hotspot_location_list: ["Mysore"], hotspot_to_location_list: ["Kochi"],
+        hotspot_adult_entry_cost: 25, hotspot_latitude: null, hotspot_longitude: null,
+        gallery: [{ id: 4, name: "image.jpg" }], parkingCharges: [{ id: "38", vehicleTypeId: 1, charge: 90 }],
+        operatingHours: { monday: originalMonday, sunday: originalSunday },
+      },
+      options: { hotspotTypes: ["museum"], locations: ["Mysore"], toLocations: [], vehicleTypes: [] },
+    });
+    vi.mocked(hotspotService.saveHotspotEdits).mockResolvedValue({ id: 5 });
+    mount("/hotspots/5/edit");
+    await screen.findByDisplayValue("Existing description");
+    expect(hotspotService.previewAiEnrichment).not.toHaveBeenCalled();
+    fireEvent.click(previewButton());
+    const apply = await screen.findByRole("button", { name: "Apply selected suggestions" });
+    expect(apply).toBeDisabled();
+    expect(screen.getByText("Current · Existing description")).toBeInTheDocument();
+    expect(screen.getByText("Current · 07:00–10:00")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Sunday.*Current.*Closed.*Suggested.*Open 24 hours/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Description.*Existing description.*A sourced description/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Monday.*07:00–10:00.*09:00–12:00/ }));
+    fireEvent.click(apply);
+    expect(screen.getByLabelText("Hotspot Description *")).toHaveValue("A sourced description");
+    expect(screen.getByLabelText("Duration *")).toHaveValue("03:00");
+    expect(screen.getByLabelText("Hotspot Priority *")).toHaveValue(14);
+    expect(hotspotService.saveHotspotEdits).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Update$/ }));
+    await screen.findByLabelText("Restored navigation");
+    expect(hotspotService.previewAiEnrichment).toHaveBeenCalledWith(
+      expect.objectContaining({ name: venue.name, cityHint: "Mysore" }), expect.any(AbortSignal), 5,
+    );
+    const [updated, baseline] = vi.mocked(hotspotService.saveHotspotEdits).mock.calls[0];
+    expect(updated).toMatchObject({ id: 5, address: "Original address", duration: "03:00", priority: 14,
+      adultCost: 25, parkingCharges: { "1": 90 }, toLocations: ["Kochi"], openingHours: { monday } });
+    expect(updated.openingHours.sunday).toBe(baseline.openingHours.sunday);
+    expect(updated.galleryImages).toBe(baseline.galleryImages);
+    expect(hotspotService.saveHotspot).not.toHaveBeenCalled();
+  }, 15_000);
 });

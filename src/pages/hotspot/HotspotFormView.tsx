@@ -20,8 +20,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
   const { timingSaving, saveOpeningHoursOnly, hideAdminAccountsHotspotFields } = context; // DVI HOTSPOT SA ACCOUNTS HIDE V2
   const location = useLocation();
   const hotspotAi: HotspotAiEnrichment | undefined = context.hotspotAi;
-  const ai = !isEdit && /^\/hotspots\/new\/?$/i.test(location.pathname) && hotspotAi?.enabled ? hotspotAi : undefined;
-  const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading} />;
+  const ai = /^\/hotspots\/(?:new|\d+\/edit)\/?$/i.test(location.pathname) && hotspotAi?.enabled ? hotspotAi : undefined;
+  const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading || timingSaving} />;
   function updateOptionalDefault(field: "duration" | "rating", value: string | number) {
     ai?.markEdited(field);
     setForm((previous: any) => ({ ...previous, [field]: value }));
@@ -310,7 +310,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
     <div className="px-6 py-3">
       {isDviHotspotAddHeader && !isTravelExpertAddHotspot && dviHotspotAddSlot &&
         createPortal(dviHotspotQuickFields, dviHotspotAddSlot)}
-      <form id="dvi-hotspot-add-form" onSubmit={handleSubmit} className="space-y-6">
+      <form id="dvi-hotspot-add-form" onSubmit={handleSubmit} noValidate={isEdit} className="space-y-6">
         {/* ----------------------------- Basic Info ---------------------------- */}
         {/* DVI HOTSPOT ADD SECTION ORDER V11: description, locations and media before entry costs (Add only) */}
         {/* DVI HOTSPOT ADD COMPACT AND MONDAY ALL DAYS V12: Add-only compact card, gallery and Monday action */}
@@ -351,6 +351,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     required
                     placeholder="Hotspot Name"
                   />
+                  {aiAction}
                 </div>
                 )}
                 <div>
@@ -625,7 +626,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           </div>
           )}
 
-          {!isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading} />}
+          {!isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading || timingSaving} />}
 
           {/* Row 5 — DVI HOTSPOT SA ACCOUNTS HIDE LANDMARK ADDRESS V3 */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1261,7 +1262,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               <span>I’ve reviewed the priority and hours. Verify entry fees and parking charges separately.</span>
             </label>
           )}
-          <Button type="submit" disabled={loading || (ai && !ai.priorityConfirmed)}>
+          <Button type="submit" disabled={loading || timingSaving || (isEdit && context.editReady === false) || (ai && !ai.priorityConfirmed)}>
             {isEdit ? "Update" : "Save"}
           </Button>
         </div>

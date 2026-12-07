@@ -27,13 +27,14 @@ function ReviewSuggestions({ ai, result, disabled }: {
   ai: HotspotAiEnrichment; result: HotspotAiPreview; disabled: boolean;
 }) {
   const [selection, setSelection] = useState<Record<string, boolean>>({});
-  const isSelected = (id: string) => selection[id] ?? id !== "name";
+  const isSelected = (id: string) => selection[id] ?? (!ai.editing && id !== "name");
   const selected = new Set(ai.rows.filter(row => isSelected(row.id)).map(row => row.id));
   const conflicts = result.fieldEvidence.filter(item => item.status === "conflicting");
   return <>
     {ai.rows.length > 0 && (
       <fieldset className="space-y-2">
         <legend className="mb-2 font-medium">Choose suggestions to apply</legend>
+        {ai.editing && <p className="text-muted-foreground">Select the changes to put in the form, then choose Update to save.</p>}
         <ul className="grid gap-2 sm:grid-cols-2">
           {ai.rows.map(row => {
             const evidence = result.fieldEvidence.find(item => item.field === row.id);
@@ -44,7 +45,10 @@ function ReviewSuggestions({ ai, result, disabled }: {
                     checked={isSelected(row.id)} onChange={e => setSelection({ ...selection, [row.id]: e.target.checked })} />
                   <span className="min-w-0">
                     <span className="block font-medium">{row.label}</span>
-                    <span className="block break-words">{row.value}</span>
+                    {row.currentValue !== undefined && (
+                      <span className="block break-words text-muted-foreground">Current · {row.currentValue || "Empty"}</span>
+                    )}
+                    <span className="block break-words">{ai.editing && "Suggested · "}{row.value}</span>
                   </span>
                 </label>
                 {evidence && (
@@ -62,6 +66,7 @@ function ReviewSuggestions({ ai, result, disabled }: {
         </Button>
       </fieldset>
     )}
+    {ai.editing && ai.rows.length === 0 && <p>The form already contains the available suggestions.</p>}
     {conflicts.flatMap(item => item.sources.map(source => (
       <p key={item.field + source.url} className="text-xs">Conflicting {item.field.split(".")[1]} hours · <SourceLink source={source} /></p>
     )))}
@@ -87,7 +92,9 @@ export function HotspotAiPanel({ ai, disabled, useExisting }: {
           </p>
         )}
         {result?.warnings.map(warning => <p key={warning} className="text-muted-foreground">{warning}</p>)}
-        {result?.status === "duplicate" && <p className="font-medium">This venue is already in Hotspot Master.</p>}
+        {result?.status === "duplicate" && <p className="font-medium">
+          {ai.editing ? "Another Hotspot Master record matches this venue." : "This venue is already in Hotspot Master."}
+        </p>}
       </div>
       {ai.showCityInput && (
         <div className="max-w-sm space-y-1">

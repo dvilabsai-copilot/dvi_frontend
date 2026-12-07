@@ -255,10 +255,44 @@ function toHHmm24(t: string | null | undefined): string | null {
   return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
+function hotspotMasterPayload(form: Partial<HotspotFormData>) {
+  return {
+    hotspot_name: form.name,
+    hotspot_type: form.type ?? null,
+    hotspot_priority: form.priority ?? 0,
+    hotspot_description: form.description ?? null,
+    hotspot_landmark: form.landmark ?? null,
+    hotspot_address: form.address ?? null,
+    hotspot_adult_entry_cost: form.adultCost ?? null,
+    hotspot_child_entry_cost: form.childCost ?? null,
+    hotspot_infant_entry_cost: form.infantCost ?? null,
+    hotspot_foreign_adult_entry_cost: form.foreignAdultCost ?? null,
+    hotspot_foreign_child_entry_cost: form.foreignChildCost ?? null,
+    hotspot_foreign_infant_entry_cost: form.foreignInfantCost ?? null,
+    hotspot_rating: form.rating ?? null,
+    hotspot_video_url: form.videoUrl ?? null,
+    hotspot_duration: normalizeDurationHHmm(form.duration ?? "01:00") ?? "01:00",
+    hotspot_latitude: form.latitude?.toString().trim() || null,
+    hotspot_longitude: form.longitude?.toString().trim() || null,
+    hotspot_location_list: form.locations ?? [],
+    hotspot_to_location_list: form.toLocations ?? [],
+  };
+}
+
+function editDay(day?: HotspotFormData["openingHours"][string]) {
+  return {
+    is24Hours: !!day?.is24Hours,
+    closed24Hours: !!day?.closed24Hours,
+    timeSlots: day?.is24Hours || day?.closed24Hours ? [] : day?.timeSlots ?? [],
+  };
+}
+
 /* ---------- service ---------- */
 export const hotspotService = {
-  previewAiEnrichment(body: { name: string; cityHint?: string; candidateId?: string }, signal?: AbortSignal): Promise<HotspotAiPreview> {
-    return api("/hotspots/ai-enrichment/preview", { method: "POST", body, signal, redirectOnForbidden: false });
+  previewAiEnrichment(body: { name: string; cityHint?: string; candidateId?: string }, signal?: AbortSignal,
+    editId?: number): Promise<HotspotAiPreview> {
+    const path = editId === undefined ? "/hotspots/ai-enrichment/preview" : `/hotspots/${editId}/ai-enrichment/preview`;
+    return api(path, { method: "POST", body, signal, redirectOnForbidden: false });
   },
 
   async saveOpeningHoursOnly(
@@ -290,8 +324,8 @@ export const hotspotService = {
     }));
   },
 
-  async getHotspotForm(hotspotId: string): Promise<FormGetResponse> {
-    return api(`/hotspots/${hotspotId}/form`);
+  async getHotspotForm(hotspotId: string, signal?: AbortSignal): Promise<FormGetResponse> {
+    return api(`/hotspots/${hotspotId}/form`, { signal });
   },
 
   async getFormOptions() {
@@ -324,10 +358,6 @@ export const hotspotService = {
     const parkingCharges = parkingChargesSource.filter(
       (x) => Number.isFinite(x.vehicleTypeId) && x.vehicleTypeId > 0 && Number.isFinite(x.charge) && x.charge >= 0
     );
-
-    // sanitize coords
-    const lat = (form.latitude ?? "").toString().trim() || null;
-    const lng = (form.longitude ?? "").toString().trim() || null;
 
     // ---- Convert openingHours (UI) -> operatingHours (backend expects "HH:mm") ----
     const operatingHours = Object.fromEntries(
@@ -382,25 +412,7 @@ export const hotspotService = {
 
     const body = {
       id: form.id,
-      hotspot_name: form.name,
-      hotspot_type: form.type ?? null,
-      hotspot_priority: form.priority ?? 0,
-      hotspot_description: form.description ?? null,
-      hotspot_landmark: form.landmark ?? null,
-      hotspot_address: form.address ?? null,
-      hotspot_adult_entry_cost: form.adultCost ?? null,
-      hotspot_child_entry_cost: form.childCost ?? null,
-      hotspot_infant_entry_cost: form.infantCost ?? null,
-      hotspot_foreign_adult_entry_cost: form.foreignAdultCost ?? null,
-      hotspot_foreign_child_entry_cost: form.foreignChildCost ?? null,
-      hotspot_foreign_infant_entry_cost: form.foreignInfantCost ?? null,
-      hotspot_rating: form.rating ?? null,
-      hotspot_video_url: form.videoUrl ?? null,
-      hotspot_duration: normalizeDurationHHmm(form.duration ?? "01:00") ?? "01:00",
-      hotspot_latitude: lat,
-      hotspot_longitude: lng,
-      hotspot_location_list: form.locations ?? [],
-      hotspot_to_location_list: form.toLocations ?? [],
+      ...hotspotMasterPayload(form),
 
       // child tables
       operatingHours,     // -> dvi_hotspot_timing (backend reads this; now "HH:mm")
@@ -410,6 +422,24 @@ export const hotspotService = {
     };
 
     return api("/hotspots/form", { method: "POST", body });
+  },
+
+  async saveHotspotEdits(form: Partial<HotspotFormData>, baseline: Partial<HotspotFormData>): Promise<{ id: number }> {
+    const original = hotspotMasterPayload(baseline);
+    const changedFields = Object.entries(hotspotMasterPayload(form)).filter(([field, value]) =>
+      JSON.stringify(value) !== JSON.stringify(original[field as keyof typeof original]));
+    const changedDays = Object.entries(form.openingHours ?? {}).map(([day, hours]) =>
+      [day, editDay(hours)] as const).filter(([day, hours]) =>
+      JSON.stringify(hours) !== JSON.stringify(editDay(baseline.openingHours?.[day])));
+    const parkingCharges = Object.entries(form.parkingCharges ?? {})
+      .filter(([id, charge]) => charge !== (baseline.parkingCharges?.[id] ?? 0))
+      .map(([id, charge]) => ({ vehicleTypeId: Number(id), charge }));
+
+    return api(`/hotspots/${form.id}/form`, { method: "PATCH", redirectOnForbidden: false, body: {
+      ...Object.fromEntries(changedFields),
+      ...(changedDays.length ? { openingHours: Object.fromEntries(changedDays) } : {}),
+      ...(parkingCharges.length ? { parkingCharges } : {}),
+    } });
   },
   // ==============================================================================
 

@@ -107,10 +107,13 @@ export default function HotspotForm() {
     ),
   });
 
+  const editBaseline = useRef<Partial<HotspotFormData> | null>(null);
+  const editReady = isEdit && form.id === Number(id) && editBaseline.current?.id === form.id;
   const hotspotAi = useHotspotAiEnrichment({
-    enabled: !isEdit && [USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS, USER_ROLES.STAFF, USER_ROLES.TRAVEL_EXPERT]
+    enabled: (!isEdit || editReady) && [USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS, USER_ROLES.STAFF, USER_ROLES.TRAVEL_EXPERT]
       .some(role => role === hotspotRoleId),
     form, setForm, fitHereCity: fitHereReturn?.locationName, routeKey: location.key,
+    editId: isEdit ? Number(id) : undefined,
   });
 
   useEffect(() => {
@@ -129,9 +132,6 @@ export default function HotspotForm() {
   // Persist after a successful master save: a subsequent upload failure must not
   // create a duplicate hotspot when the user clicks Save again.
   const savedHotspotIdRef = useRef<number | null>(null);
-  // Preserve real database row IDs on edit; the backend otherwise replaces parking-charge rows.
-  const preservedParkingChargeRowsRef = useRef<Array<{ id: number | string; vehicleTypeId: number; charge: number }>>([]);
-  const parkingChargeSnapshotReadyRef = useRef(false);
   const uploadedGalleryFilesRef = useRef<Set<File>>(new Set());
   const [timingSaving, setTimingSaving] = useState(false);
   const timingSaveLock = useRef(false);
@@ -184,7 +184,11 @@ useEffect(() => {
 
 
   useEffect(() => {
-    if (isEdit && id) loadEdit(id);
+    if (!id) return;
+    const controller = new AbortController();
+    editBaseline.current = null;
+    void loadEdit(id, controller.signal);
+    return () => controller.abort();
   }, [id, isEdit]);
 
   async function loadOptions() {
@@ -200,26 +204,13 @@ useEffect(() => {
     }
   }
 
-  async function loadEdit(hotspotId: string) {
+  async function loadEdit(hotspotId: string, signal: AbortSignal) {
     try {
       setLoading(true);
-      const j = await hotspotService.getHotspotForm(hotspotId);
+      const j = await hotspotService.getHotspotForm(hotspotId, signal);
+      if (signal.aborted) return;
       const p = j.payload;
-      if (hideAdminAccountsHotspotFields) {
-        const rows = p.parkingCharges;
-        if (!Array.isArray(rows) || rows.some((row) =>
-          !/^\d+$/.test(String(row.id ?? "")) || Number(row.id) <= 0 ||
-          !Number.isSafeInteger(Number(row.vehicleTypeId)) || Number(row.vehicleTypeId) <= 0 ||
-          !Number.isFinite(Number(row.charge)) || Number(row.charge) < 0
-        )) {
-          throw new Error("Parking charge IDs could not be verified; hotspot editing was blocked to protect existing data.");
-        }
-        preservedParkingChargeRowsRef.current = rows.map((row) => ({
-          id: row.id!, vehicleTypeId: Number(row.vehicleTypeId), charge: Number(row.charge),
-        }));
-        parkingChargeSnapshotReadyRef.current = true;
-      }
-      setForm({
+      const initial: Partial<HotspotFormData> = {
         id: p.id,
         name: p.hotspot_name,
         type: p.hotspot_type,
@@ -256,12 +247,14 @@ useEffect(() => {
             } as OpeningDay,
           ])
         ),
-      });
+      };
+      editBaseline.current = initial;
+      setForm(initial);
       setPendingGalleryFiles([]);
     } catch {
-      toast.error("Failed to load hotspot");
+      if (!signal.aborted) toast.error("Failed to load hotspot");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }
 
@@ -347,6 +340,12 @@ useEffect(() => {
         throw new Error("Unexpected timing save response");
       }
 
+      if (editBaseline.current?.id === hotspotId) {
+        editBaseline.current = {
+          ...editBaseline.current,
+          openingHours: { ...editBaseline.current.openingHours, ...saved.openingHours },
+        };
+      }
       setForm(prev => ({
         ...prev,
         openingHours: {
@@ -375,12 +374,13 @@ useEffect(() => {
       toast.error("Review and confirm the hotspot priority before saving.");
       return;
     }
-    if (hideAdminAccountsHotspotFields && isEdit && !parkingChargeSnapshotReadyRef.current) {
-      toast.error("Hotspot details did not load completely. Refresh before saving to protect parking charges.");
+    const baseline = editBaseline.current;
+    if (isEdit && (!editReady || !baseline)) {
+      toast.error("Hotspot details did not load completely. Refresh before updating.");
       return;
     }
 
-    if (!form.locations || form.locations.length === 0) {
+    if (!isEdit && !form.locations?.length) {
       toast.error("Hotspot Location is required");
       return;
     }
@@ -389,11 +389,9 @@ useEffect(() => {
 
       let hotspotIdForUpload = savedHotspotIdRef.current;
       if (hotspotIdForUpload === null) {
-        // Admin/Accounts hides the parking editor; retain existing rows by their real IDs.
-        const saveFormData = hideAdminAccountsHotspotFields
-          ? { ...form, parkingCharges: isEdit ? preservedParkingChargeRowsRef.current : [] }
-          : form;
-        const saved = await hotspotService.saveHotspot(saveFormData as any);
+        const saved = isEdit && baseline
+          ? await hotspotService.saveHotspotEdits(form, baseline)
+          : await hotspotService.saveHotspot(hideAdminAccountsHotspotFields ? { ...form, parkingCharges: {} } : form);
         const newId = Number(form.id ?? saved?.id);
         if (!Number.isSafeInteger(newId) || newId <= 0) {
           throw new Error("Hotspot save did not return a valid ID; check the hotspot list before retrying.");
@@ -428,7 +426,7 @@ useEffect(() => {
         });
       }
     } catch (error) {
-      toast.error(isTravelExpertUIAccount() && error instanceof Error
+      toast.error((isEdit || isTravelExpertUIAccount()) && error instanceof Error
         ? error.message
         : "Failed to save hotspot");
     } finally {
@@ -628,7 +626,7 @@ function handleDeleteSpecialDate(id: number) {
         })
       : navigate,
     timingSaving, saveOpeningHoursOnly,
-    isEdit, form, setForm, options, loading, hotspotAi,
+    isEdit, editReady, form, setForm, options, loading, hotspotAi,
     useExistingHotspot: fitHereReturn ? returnToFitHere : undefined,
     locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput,
     setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef,
