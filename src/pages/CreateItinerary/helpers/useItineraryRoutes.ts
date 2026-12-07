@@ -499,13 +499,22 @@ const routeChanged =
       via_routes: viaRouteIds,
     };
 
+    const useRoadPreview = isTravelExpertUIAccount() && viaRouteIds.length > 1;
     const checkData = await api(
-      "/itinerary-via-routes/check-distance-limit",
+      useRoadPreview ? "/itinerary-via-routes/optimize-preview" : "/itinerary-via-routes/check-distance-limit",
       {
         method: "POST",
         body: checkBody,
       }
     );
+    if (useRoadPreview && checkData?.success) {
+      const data = checkData.data;
+      if (data?.distance_source !== "osrm" || typeof data.total_km !== "number" || !Number.isFinite(data.total_km) || data.total_km <= 0 ||
+          !Array.isArray(data.via_route_ids) || JSON.stringify(data.via_route_ids.map(String)) !== JSON.stringify(viaRouteIds.map(String))) {
+        setViaValidationError("Verified Via Route order or distance changed. Reopen the Via Route popup and try again.");
+        return;
+      }
+    }
 
         /* DVI_TE_DAILY_450KM_V1: Travel Expert only; check this day's whole selected route before accepting a new Via location. */
     if (isTravelExpertUIAccount()) {

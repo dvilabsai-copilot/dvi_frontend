@@ -3102,32 +3102,82 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                   getHotelDisplayAmount(hotel) > 0,
                                 );
 
-                                const selectedCategory = Number(
-                                  (selectedForStay as any)?.requestedCategory ??
-                                  (selectedForStay as any)?.selectedCategory ??
-                                  (currentHotelRows || []).find((candidate: any) =>
-                                    Number(candidate?.groupType || candidate?.group_type || 0) === Number(activeGroupType),
-                                  )?.requestedCategory ??
-                                  (currentHotelRows || []).find((candidate: any) =>
-                                    Number(candidate?.groupType || candidate?.group_type || 0) === Number(activeGroupType),
-                                  )?.selectedCategory ??
-                                  (currentHotelRows || []).find((candidate: any) =>
-                                    Number(candidate?.groupType || candidate?.group_type || 0) === Number(activeGroupType),
-                                  )?.category ?? 0,
-                                );
-                                const groupCategory = selectedCategory === 1 ? 2 : selectedCategory;
-                                const categoryPriority = (category: unknown): number => {
-                                  const normalized = Number(category) === 1 ? 2 : Number(category);
-                                  const order = groupCategory === 5
-                                    ? [5, 4, 3, 2]
-                                    : groupCategory === 4
-                                      ? [4, 5, 3, 2]
-                                      : groupCategory === 3
-                                        ? [3, 4, 5, 2]
-                                        : [2, 3, 4, 5];
-                                  const index = order.indexOf(normalized);
-                                  return index >= 0 ? index : order.length;
-                                };
+                        const groupRows = (currentHotelRows || []).filter(
+  (candidate: any) =>
+    Number(
+      candidate?.groupType ||
+      candidate?.group_type ||
+      0
+    ) === rowGroupType,
+);
+
+const normalizeCategory = (
+  value: unknown,
+): number | null => {
+  if (/^budget$/i.test(String(value ?? '').trim())) {
+    return 2;
+  }
+
+  const star = normalizeHotelStarCategory(value);
+
+  return star === 1 ? 2 : star;
+};
+
+const firstCategory = (
+  values: unknown[],
+): number | undefined =>
+  values
+    .map(normalizeCategory)
+    .find(
+      (value): value is number =>
+        value !== null &&
+        [2, 3, 4, 5].includes(value),
+    );
+
+// Prefer the requested category over any selected fallback hotel.
+const groupCategory = firstCategory([
+  (selectedForStay as any)?.requestedCategory,
+  selectedPriceSnapshot.requestedCategory,
+  (hotel as any)?.requestedCategory,
+
+  ...groupRows.map(
+    (candidate: any) => candidate?.requestedCategory,
+  ),
+
+  (selectedForStay as any)?.selectedCategory,
+  (hotel as any)?.selectedCategory,
+
+  ...groupRows.map(
+    (candidate: any) => candidate?.selectedCategory,
+  ),
+
+  formatHotelCategoryLabel(
+    selectedForStay as any,
+    normalizeHotelStarCategory,
+  ),
+
+  ...groupRows.map(
+    (candidate: any) => candidate?.category,
+  ),
+]) ?? 2;
+
+const categoryPriority = (
+  category: unknown,
+): number => {
+  const normalized = normalizeCategory(category) ?? 0;
+
+  const order = groupCategory === 5
+    ? [5, 4, 3, 2]
+    : groupCategory === 4
+      ? [4, 5, 3, 2]
+      : groupCategory === 3
+        ? [3, 4, 5, 2]
+        : [2, 3, 4, 5];
+
+  const index = order.indexOf(normalized);
+
+  return index >= 0 ? index : order.length;
+};
                                 // Category priority is a presentation rule for the
                                 // active recommendation group. Keep the selected
                                 // manual/automatic property first within that group.
@@ -3606,9 +3656,34 @@ const { cardOptions, selectedOption: savedOptionMatch } = mergeHotelCardOptions(
                                   hotelCardLimit,
                                   getHotelCardLimitForPage(loadedPage, HOTEL_CARD_BATCH_SIZE),
                                 );
-                                const visibleHotelCards = hasHotelSearch || isOfflineCatalogue
-                                  ? cappedVsrCards
-                                  : cappedVsrCards.slice(0, effectiveHotelCardLimit);
+                            // Category is the final display priority, before pagination.
+// Keep the existing supplier/price order within each category.
+const categoryOrderedCards =
+  isOfflineCatalogue || houseboatPreference === true
+    ? cappedVsrCards
+    : [...cappedVsrCards].sort(
+        (a, b) =>
+          categoryPriority(
+            formatHotelCategoryLabel(
+              a.active as any,
+              normalizeHotelStarCategory,
+            ),
+          ) -
+          categoryPriority(
+            formatHotelCategoryLabel(
+              b.active as any,
+              normalizeHotelStarCategory,
+            ),
+          ),
+      );
+
+const visibleHotelCards =
+  hasHotelSearch || isOfflineCatalogue
+    ? categoryOrderedCards
+    : categoryOrderedCards.slice(
+        0,
+        effectiveHotelCardLimit,
+      );
                                 const roomOptionsScope = JSON.stringify([
                                   contextQuoteId, contextSearchRunId, selectionResetKey, rowRouteId, rowGroupType, routeDate,
                                 ]);
