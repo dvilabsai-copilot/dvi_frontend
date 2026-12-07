@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import type { HotspotAiPreview, HotspotAiSource } from "@/services/hotspotService";
 import type { HotspotAiEnrichment } from "./useHotspotAiEnrichment";
 
@@ -73,15 +74,16 @@ function ReviewSuggestions({ ai, result, disabled }: {
   </>;
 }
 
-export function HotspotAiPanel({ ai, disabled, useExisting }: {
+export function HotspotAiPanel({ ai, disabled, useExisting, className }: {
   ai: HotspotAiEnrichment;
   disabled: boolean;
   useExisting?: (record: { id: number; name: string }) => void;
+  className?: string;
 }) {
   const result = ai.current?.result;
   if (!result && !ai.current?.error && !ai.current?.pending && !ai.showCityInput) return null;
   return (
-    <section aria-label="Hotspot suggestions" className="min-w-0 space-y-3 rounded-md border bg-muted/40 p-3 text-sm">
+    <section aria-label="Hotspot suggestions" className={cn("min-w-0 space-y-3 rounded-md border bg-muted/40 p-3 text-sm", className)}>
       <div aria-live="polite" className="space-y-1">
         {ai.current?.pending && <p>Searching for the venue and its sources…</p>}
         {ai.current?.error && <p className="text-destructive">{ai.current.error}</p>}
@@ -96,6 +98,11 @@ export function HotspotAiPanel({ ai, disabled, useExisting }: {
           {ai.editing ? "Another Hotspot Master record matches this venue." : "This venue is already in Hotspot Master."}
         </p>}
       </div>
+      {ai.editing && result?.status === "partial" && !result.venue && (
+        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => void ai.preview()}>
+          Try again
+        </Button>
+      )}
       {ai.showCityInput && (
         <div className="max-w-sm space-y-1">
           <Label htmlFor="hotspot-ai-city">City for AI search</Label>

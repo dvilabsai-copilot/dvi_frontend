@@ -22,6 +22,9 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
   const hotspotAi: HotspotAiEnrichment | undefined = context.hotspotAi;
   const ai = /^\/hotspots\/(?:new|\d+\/edit)\/?$/i.test(location.pathname) && hotspotAi?.enabled ? hotspotAi : undefined;
   const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading || timingSaving} />;
+  const editAiPanel = isEdit && ai && (
+    <HotspotAiPanel ai={ai} disabled={loading || timingSaving} className="col-span-full md:order-last" />
+  );
   function updateOptionalDefault(field: "duration" | "rating", value: string | number) {
     ai?.markEdited(field);
     setForm((previous: any) => ({ ...previous, [field]: value }));
@@ -354,6 +357,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                   {aiAction}
                 </div>
                 )}
+                {editAiPanel}
                 <div>
                   <Label htmlFor="adultCost">Adult Entry Cost (₹)*</Label>
                   <Input
@@ -458,6 +462,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                             />
                             {aiAction}
                           </div>
+                          {editAiPanel}
                           {!hideAdminAccountsHotspotFields && (
               <div>
                             <Label htmlFor="type">Hotspot Type *</Label>
@@ -626,7 +631,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           </div>
           )}
 
-          {!isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading || timingSaving} />}
+          {!isEdit && !isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading || timingSaving} />}
 
           {/* Row 5 — DVI HOTSPOT SA ACCOUNTS HIDE LANDMARK ADDRESS V3 */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

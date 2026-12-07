@@ -224,11 +224,26 @@ describe("Hotspot Master AI preview", () => {
       options: { hotspotTypes: ["museum"], locations: ["Mysore"], toLocations: [], vehicleTypes: [] },
     });
     vi.mocked(hotspotService.saveHotspotEdits).mockResolvedValue({ id: 5 });
+    let finish!: (value: HotspotAiPreview) => void;
+    vi.mocked(hotspotService.previewAiEnrichment).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
     mount("/hotspots/5/edit");
     await screen.findByDisplayValue("Existing description");
     expect(hotspotService.previewAiEnrichment).not.toHaveBeenCalled();
     fireEvent.click(previewButton());
+    expect(screen.getByRole("button", { name: "Searching…" })).toBeDisabled();
+    const panel = screen.getByRole("region", { name: "Hotspot suggestions" });
+    expect(panel).toHaveTextContent("Searching for the venue and its sources…");
+    expect(panel.compareDocumentPosition(screen.getByLabelText("Adult Entry Cost (₹)*")) &
+      Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => {
+      finish({ ...result, venue: undefined, suggestions: {}, fieldEvidence: [],
+        warnings: ["AI search is unavailable. You can continue entering the hotspot manually."] });
+    });
+    expect(panel).toHaveTextContent("AI search is unavailable");
+    expect(screen.getByLabelText("Hotspot Description *")).toHaveValue("Existing description");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     const apply = await screen.findByRole("button", { name: "Apply selected suggestions" });
+    expect(hotspotService.previewAiEnrichment).toHaveBeenCalledTimes(2);
     expect(apply).toBeDisabled();
     expect(screen.getByText("Current · Existing description")).toBeInTheDocument();
     expect(screen.getByText("Current · 07:00–10:00")).toBeInTheDocument();
