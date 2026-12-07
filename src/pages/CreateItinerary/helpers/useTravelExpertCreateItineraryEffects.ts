@@ -18,6 +18,7 @@ import {
 } from "@/services/itineraryDropdownsMock";
 import { ItineraryService as DefaultItineraryService } from "@/services/itinerary";
 import type { RouteRow } from "./useItineraryRoutes";
+import { restoreViaHotspotSelections } from "./viaRouteSelectedOnlyPayload";
 import type { VehicleRow } from "./createItinerary.utils";
 import {
   addDaysToDDMMYYYY,
@@ -422,6 +423,7 @@ setTransportEarlyArrivalRestMinutes(
     next: r.next_visiting_location ?? "",
     preferHouseboats: r.prefer_houseboats === true,
     via: r.via_route ?? "",
+    via_hotspot_selections: restoreViaHotspotSelections(r),
     via_routes: Array.isArray(r.via_routes)
       ? r.via_routes.map((vr: any) => ({
           itinerary_via_location_ID: Number(vr.itinerary_via_location_ID),

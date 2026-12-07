@@ -2,11 +2,11 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useCreateItinerarySave } from './useCreateItinerarySave';
 import { useCreateItineraryRouteSave } from './useCreateItineraryRouteSave';
-import { isTravelExpertUIAccount } from '@/services/accessControl';
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from '@/services/accessControl';
 import { ApiError } from '@/lib/api';
 import { confirmDailyVehicleUsage } from './dailyVehicleUsagePreview.utils';
 
-vi.mock('@/services/accessControl', () => ({ isTravelExpertUIAccount: vi.fn() }));
+vi.mock('@/services/accessControl', () => ({ isTravelExpertUIAccount: vi.fn(), getAuthenticatedRoleId: vi.fn(() => 1) }));
 vi.mock('@/lib/api', () => ({ api: {}, ApiError: class ApiError extends Error {} }));
 vi.mock('@/services/auth', () => ({ quickOnboardAgent: vi.fn(), resendPartnerActivation: vi.fn() }));
 vi.mock('@/services/locations', () => ({ locationsApi: { list: vi.fn() } }));
@@ -108,4 +108,16 @@ it('recovers the saved first leg after pricing fails without creating further le
     expect(create).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('/itinerary-details/TEST-1', { replace: true, state: { partialSave: expect.objectContaining({ planId: 501, quoteId: 'TEST-1', vehicleBuild: expect.objectContaining({ status: 'FAILED', buildRunId: 'run-1' }) }) } });
   } finally { vi.unstubAllEnvs(); }
+});
+it.each([[1,false,true],[8,true,true],[6,false,false]] as const)('preserves child-leg selected hotspots only for authorized roles (%s)', (role,te,allowed) => {
+  vi.mocked(getAuthenticatedRoleId).mockReturnValue(role);
+  vi.mocked(isTravelExpertUIAccount).mockReturnValue(te);
+  try {
+    const row = {...makeRow(1,'16/12/2030','Puducherry','Chennai',160),via:'Mahabalipuram',via_routes:[{itinerary_via_location_ID:91,itinerary_via_location_name:'Mahabalipuram'}],via_hotspot_selections:{'91':[15,453]}};
+    const payload = useCreateItinerarySave(form([row as any])).buildPayload();
+    expect((payload.routes[0] as any).via_selected_hotspot_ids).toEqual(allowed ? [15,453] : undefined);
+  } finally {
+    vi.mocked(getAuthenticatedRoleId).mockReturnValue(1);
+    vi.mocked(isTravelExpertUIAccount).mockReturnValue(false);
+  }
 });

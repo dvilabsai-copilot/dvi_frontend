@@ -55,3 +55,31 @@ export const withSelectedViaHotspots = <T extends { routes?: RouteLike[] }>(
   }
   return { ...payload, routes };
 };
+/** Restore the edit API's per-Via groups without losing any saved day-level IDs.
+ * Older single-Via responses can be reconstructed safely. Ambiguous data must
+ * not become AUTO mode just because the editor failed to hydrate it. */
+export function restoreViaHotspotSelections(row: RouteLike): Record<string, number[]> {
+  const raw = row.via_selected_hotspot_ids;
+  if (raw != null && !Array.isArray(raw)) throw new Error('Saved Via Route hotspot selections are invalid.');
+  const ids = [...new Set((raw ?? []).map(Number))];
+  if (ids.some(id => !Number.isSafeInteger(id) || id <= 0) || ids.length > 25) throw new Error('Saved Via Route hotspot selections are invalid.');
+  const vias = viaSet(row);
+  if (!ids.length) return {};
+  const saved = row.via_hotspot_selections;
+  const groups: Record<string, number[]> = {};
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    for (const [key, values] of Object.entries(saved)) {
+      if (!vias.has(Number(key)) || !Array.isArray(values)) continue;
+      const chosen = [...new Set(values.map(Number))];
+      if (chosen.some(id => !ids.includes(id))) throw new Error('Saved Via Route hotspot groups do not match the itinerary.');
+      if (chosen.length) groups[key] = chosen;
+    }
+  } else if (vias.size === 1) {
+    groups[String([...vias][0])] = ids;
+  }
+  const restored = explicitSelectedViaHotspotIds({ ...row, via_hotspot_selections: groups });
+  if (restored.length !== ids.length || ids.some(id => !restored.includes(id))) {
+    throw new Error('Saved Via Route hotspot groups could not be restored. Reopen the itinerary after refreshing the backend.');
+  }
+  return groups;
+}

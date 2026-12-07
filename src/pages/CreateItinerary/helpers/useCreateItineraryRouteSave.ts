@@ -466,11 +466,6 @@ try {
   // Always rebuild from the latest form state.
   // Do not save using an older cached pendingPayload.
   const canChooseViaHotspots = isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN;
-  if (canChooseViaHotspots && routeDetails.some((row: any) => explicitSelectedViaHotspotIds(row).length > 0) && type === "itineary_basic_info_with_optimized_route") {
-    type = "itineary_basic_info";
-    setActiveSaveType(type);
-    toast({ description: "Selected Via Route hotspots preserve your entered day order. Automatic route reordering was disabled." });
-  }
   const basePayload = applyVerifiedDistance(
     withSelectedViaHotspots(buildPayload(), routeDetails, canChooseViaHotspots),
   );
@@ -478,6 +473,13 @@ try {
   // Check every independently entered leg, including a No Vehicle selection
   // that exists only in an embedded child form. Before any create/payment call.
   const draftLegs = [basePayload, ...(getAdditionalLegPayloads?.() || [])];
+  if (canChooseViaHotspots && draftLegs.some(leg => Array.isArray(leg?.routes) && leg.routes.some((row: any) =>
+      Array.isArray(row.via_selected_hotspot_ids) && row.via_selected_hotspot_ids.length > 0)) &&
+      type === "itineary_basic_info_with_optimized_route") {
+    type = "itineary_basic_info";
+    setActiveSaveType(type);
+    toast({ description: "Selected Via Route hotspots preserve your entered day order. Automatic route reordering was disabled." });
+  }
   const hasNoVehicle = hasStandbyPreview(routeDetails) || draftLegs.some(leg =>
     Array.isArray(leg?.routes) && leg.routes.some((route: any) => route.vehicle_usage === "STANDBY"));
   if (hasNoVehicle) {

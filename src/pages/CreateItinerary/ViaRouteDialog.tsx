@@ -94,6 +94,12 @@ function MatchingViaRouteHotspots({
         <span className="font-semibold">Matching Hotspots</span>
         {!loading && !error && <span aria-live="polite" className="text-muted-foreground">{hotspots.length} found · {selectedCount} selected</span>}
       </div>
+      {!loading && !error && selectedIds.some(id => !validIds.has(id)) && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-700">
+          <span>Some saved hotspots are no longer linked to this Via Route. Clear the unavailable selections before saving.</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => onSelectedIdsChange(selectedIds.filter(id => validIds.has(id)))}>Clear unavailable</Button>
+        </div>
+      )}
       {loading ? (
         <p role="status" className="mt-2 text-xs text-muted-foreground">Loading matching hotspots...</p>
       ) : error ? (

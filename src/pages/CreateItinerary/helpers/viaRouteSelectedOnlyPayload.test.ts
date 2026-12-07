@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explicitSelectedViaHotspotIds, withSelectedViaHotspots } from './viaRouteSelectedOnlyPayload';
+import { explicitSelectedViaHotspotIds, withSelectedViaHotspots, restoreViaHotspotSelections } from './viaRouteSelectedOnlyPayload';
 
 describe('Via Route selected-only payload', () => {
   const draft = { day: 1, date: '11/12/2026', via_routes: [{ itinerary_via_location_ID: 91 }],
@@ -20,5 +20,22 @@ describe('Via Route selected-only payload', () => {
   });
   it('rejects mismatched days instead of moving selected visits', () => {
     expect(() => withSelectedViaHotspots({ routes: [base.routes[1]] }, [draft], true)).toThrow(/do not match/);
+  });
+});
+describe('Saved Via Route hotspot restoration', () => {
+  const via_routes = [{itinerary_via_location_ID:91}, {itinerary_via_location_ID:92}];
+  const saved = {date:'11/12/2026',via_routes,via_selected_hotspot_ids:[15,453],via_hotspot_selections:{'91':[15],'92':[453]}};
+  it('round trips saved IDs without opening the popup, including mixed AUTO days', () => {
+    const restored = {...saved,via_hotspot_selections:restoreViaHotspotSelections(saved)};
+    const payload = {routes:[{itinerary_route_date:'2026-12-11',via_routes},{itinerary_route_date:'2026-12-12',via_routes:[]}]};
+    expect(withSelectedViaHotspots(payload,[restored],true).routes.map(r => (r as typeof r & {via_selected_hotspot_ids?:number[]}).via_selected_hotspot_ids)).toEqual([[15,453],[]]);
+  });
+  it('restores a legacy response with a single Via Route', () => {
+    expect(restoreViaHotspotSelections({via_routes:[via_routes[0]],via_selected_hotspot_ids:[15,453]})).toEqual({'91':[15,453]});
+  });
+  it('rejects missing or incomplete grouping instead of silently switching to AUTO', () => {
+    expect(() => restoreViaHotspotSelections({via_routes,via_selected_hotspot_ids:[15,453]})).toThrow(/could not be restored/);
+    expect(() => restoreViaHotspotSelections({...saved,via_hotspot_selections:{'91':[15]}})).toThrow(/could not be restored/);
+    expect(restoreViaHotspotSelections({via_routes,via_selected_hotspot_ids:[]})).toEqual({});
   });
 });
