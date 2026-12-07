@@ -8,7 +8,8 @@ import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { ItineraryClipboardMode } from "@/services/itinerary";
 import { ItineraryService } from "@/services/itinerary";
-import { api } from "@/lib/api";
+import { api, isImpersonationBrowserSession } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import {
   DEFAULT_EXTERNAL_STAY_MESSAGE,
 } from "./itinerary-details/hooks/useExternalStayEntries";
@@ -199,8 +200,9 @@ const {
   const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
-  const scheduleSelectedSightseeing = useAutomaticSightseeing(itinerary, routeState.setItinerary,
-    effectiveReadOnly || isConfirmedItinerary);
+  const { scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
+    itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary,
+  );
 
   const routeSupportWorkflow = useItineraryRouteSupportWorkflow({
     routeState,
@@ -1890,6 +1892,13 @@ travelSections={{
    hideActions: embeddedLeg || isHistoricalRevision,
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
+  improveSightseeingAction: !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
+    itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
+      <Button type="button" variant="outline" size="sm" disabled={isImproving}
+        onClick={() => void improveSightseeingWithAi()}>
+        {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
+      </Button>
+    ) : undefined,
   embeddedLeg,
   legNumber,
   hideCurrentSummary: !embeddedLeg && !currentLegVisible,

@@ -846,6 +846,12 @@ async getPublicItinerary(token: string) {
     }) as Promise<import("@/pages/itinerary-details/itinerary-details.types").AutomaticSightseeingRun | null>;
   },
 
+  async improveSightseeingWithAi(planId: number) {
+    return api(`itineraries/${planId}/automatic-sightseeing/improve`, {
+      method: "POST",
+    }) as Promise<import("@/pages/itinerary-details/itinerary-details.types").AutomaticSightseeingRun>;
+  },
+
   async addAutomaticSightseeing(planId: number, routeId: number, hotspotIds: number[]) {
     return api(`itineraries/${planId}/automatic-sightseeing`, {
       method: "POST", body: JSON.stringify({ routeId, hotspotIds }),

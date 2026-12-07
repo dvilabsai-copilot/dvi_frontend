@@ -59,6 +59,7 @@ const INVOICE_ELIGIBILITY_START_DATE = "2026-08-15";
 
 interface ItineraryHeaderProps {
   embeddedLeg?: boolean;
+  improveSightseeingAction?: React.ReactNode;
   hideCurrentSummary?: boolean;
   legNumber?: number;
   summaryStickyRef: React.RefObject<HTMLDivElement>;
@@ -315,7 +316,7 @@ return (
               <div className="flex flex-wrap gap-2">
                 {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
                 {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
-                {["queued", "running"].includes(itinerary.automaticOptimization?.run?.state ?? "") && (
+                {!props.improveSightseeingAction && ["queued", "running"].includes(itinerary.automaticOptimization?.run?.state ?? "") && (
                   <span role="status" className="text-sm text-muted-foreground">Optimizing sightseeing…</span>
                 )}
                 {!!itinerary.automaticOptimization?.run?.unresolved?.length && (
@@ -326,6 +327,7 @@ return (
                     ))}
                   </div>
                 )}
+                {props.improveSightseeingAction}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"

@@ -60,6 +60,7 @@ const INVOICE_ELIGIBILITY_START_DATE = "2026-08-15";
 
 interface ItineraryHeaderProps {
   embeddedLeg?: boolean;
+  improveSightseeingAction?: React.ReactNode;
   hideCurrentSummary?: boolean;
   legNumber?: number;
   summaryStickyRef: React.RefObject<HTMLDivElement>;
@@ -432,6 +433,7 @@ return (
               </>}
 </h1>
               <div data-dvi-te-confirmed-actions="true" className="flex flex-wrap gap-2">
+                {props.improveSightseeingAction}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"

@@ -841,6 +841,9 @@ export type AutomaticSightseeingRun = {
   missing?: number[];
   reason?: string;
   unresolved?: { days: number[]; reason: string }[];
+  applied?: boolean;
+  usedAi?: boolean;
+  issue?: string;
 };
 
 export type ItineraryDetailsResponse = {
