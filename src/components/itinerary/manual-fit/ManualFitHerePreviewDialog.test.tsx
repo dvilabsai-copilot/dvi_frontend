@@ -13,7 +13,7 @@ describe("Exact Fit Here timeline", () => {
     render(<ManualFitHerePreviewDialog open onClose={vi.fn()} onConfirm={vi.fn()} attempt={{
       attemptId: "exact-qa", selectedHotspotId: 2, planId: 1, routeId: 1,
       resultType: "CANNOT_FIT", canConfirm: false,
-      rejectedReasons: ["This position does not preserve Lunch Break (13:00â€“13:45)."],
+      rejectedReasons: ["This position does not preserve Lunch Break (13:00–13:45)."],
       finalizedTimeline: [...finalizedTimeline, {
         type: "checkin", text: "Check-in at Casa Montana", hotspot_ID: 0, timeRange: "07:08 PM",
       }],
