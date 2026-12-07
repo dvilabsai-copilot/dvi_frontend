@@ -61,7 +61,7 @@ export function useAutomaticSightseeing(itinerary: ItineraryDetailsResponse | nu
       } catch {
         if (controller.signal.aborted) return;
       }
-      if (Date.now() < deadline) timeout = setTimeout(check, 3000);
+      timeout = setTimeout(check, Date.now() < deadline ? 3000 : 15_000);
     };
     timeout = setTimeout(check, 1500);
     return () => { controller.abort(); clearTimeout(timeout); };
