@@ -22,7 +22,7 @@ function Timeline({ timeline, label, changes = [] }: {
       {timeline.road && <p className="mt-1 text-xs tabular-nums text-slate-600">
         {timeline.road.minutes} min driving · {timeline.road.km.toFixed(1)} km
       </p>}
-      <AttemptTimelinePreview rows={mapped} label={label} />
+      <AttemptTimelinePreview rows={mapped} label={label} wrap />
     </>
   );
 }

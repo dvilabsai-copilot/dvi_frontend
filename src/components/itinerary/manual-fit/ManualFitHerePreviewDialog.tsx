@@ -233,17 +233,20 @@ const getRowOperatingHoursLabel = (row: any, fallbackHotspot?: any): string => {
 const getAttemptTimelineHotspotId = (row: any): number =>
   Number(row?.hotspotId || row?.hotspot_ID || row?.hotspot_id || row?.locationId || row?.id || 0);
 export const AttemptTimelinePreview = ({
-  rows, label,
+  rows, label, wrap = false,
 }: {
   rows: any[];
   label?: string;
+  wrap?: boolean;
 }) => {
   const safeRows = Array.isArray(rows) ? rows : [];
   if (safeRows.length === 0) return null;
   return (
-    <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white p-3"
-      role={label ? "region" : undefined} aria-label={label} tabIndex={label ? 0 : undefined}>
-      <div className="flex min-w-max items-center gap-3">
+    <div className={`mt-3 rounded-xl border border-slate-200 bg-white p-3 ${wrap ? "min-w-0" : "overflow-x-auto"}`}
+      role={label ? "region" : undefined} aria-label={label} tabIndex={label && !wrap ? 0 : undefined}>
+      <div role={wrap ? "list" : undefined} className={wrap
+        ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3"
+        : "flex min-w-max items-center gap-3"}>
         {safeRows.map((row: any, index: number) => {
           const hotspotId = getAttemptTimelineHotspotId(row);
           const isRemoved = row?.isRemoved === true || String(row?.status || "").toUpperCase() === "REMOVED";
@@ -273,7 +276,9 @@ export const AttemptTimelinePreview = ({
                 data-row-status={String(row?.status || "")}
                 data-hotspot-id={hotspotId || ""}
                 data-explanation-only={isExplanationOnly ? "true" : "false"}
-                className={`w-40 rounded-xl border px-3 py-2 text-center text-xs ${cardClass}`}
+                role={wrap ? "listitem" : undefined}
+                className={`rounded-xl border px-3 py-2 text-center text-xs ${cardClass} ${wrap
+                  ? "min-w-0 [overflow-wrap:anywhere]" : "w-40"}`}
               >
                 <p className="font-bold">{isTravel ? "Travel to" : name}</p>
                 {time ? <p className="mt-1 text-[11px] text-slate-600">{time}</p> : null}
@@ -288,7 +293,7 @@ export const AttemptTimelinePreview = ({
                 {isProtected ? <p className="mt-1 font-bold text-sky-700">PROTECTED</p> : null}
                 {changeLabel ? <p className="mt-1 font-semibold text-emerald-700">{changeLabel}</p> : null}
               </div>
-              {index < safeRows.length - 1 ? (
+              {!wrap && index < safeRows.length - 1 ? (
                 <div className={`h-px w-8 ${isRemoved ? "bg-red-200 border-t border-dashed border-red-300" : "bg-emerald-200"}`} />
               ) : null}
             </React.Fragment>

@@ -34,10 +34,12 @@ export function MarkdownPreview({
   markdown,
   className,
   showTables = false,
+  fitWidth = false,
 }: {
   markdown: string;
   className?: string;
   showTables?: boolean;
+  fitWidth?: boolean;
 }) {
   const lines = String(markdown || "").split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
@@ -53,7 +55,8 @@ export function MarkdownPreview({
     blocks.push(
       <pre
         key={key}
-        className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-950 p-4 text-sm leading-6 text-slate-100"
+        className={cn("rounded-xl border border-slate-200 bg-slate-950 p-4 text-sm leading-6 text-slate-100",
+          fitWidth ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "overflow-x-auto")}
       >
         <code>{codeLines.join("\n")}</code>
       </pre>,
@@ -96,14 +99,25 @@ export function MarkdownPreview({
         tableEnd += 1;
       }
       blocks.push(
-        <div key={`table-${index}`} className="overflow-x-auto rounded-md border border-slate-200">
-          <table aria-label="Sightseeing changes" className="w-full min-w-[38rem] text-left text-sm">
-            <thead className="text-slate-600"><tr>{columns.map((column, i) => (
-              <th key={i} scope="col" className="px-3 py-2 font-medium">{column}</th>
-            ))}</tr></thead>
-            <tbody>{rows.map((row, i) => <tr key={i} className="border-t border-slate-200 align-top">
-              {row.map((value, j) => <td key={j} className="px-3 py-2">{value}</td>)}
-            </tr>)}</tbody>
+        <div key={`table-${index}`} className={cn("rounded-md border border-slate-200", !fitWidth && "overflow-x-auto")}>
+          <table aria-label="Sightseeing changes" role={fitWidth ? "table" : undefined} className={cn("w-full text-left text-sm",
+            fitWidth ? "block [overflow-wrap:anywhere] md:table md:table-fixed" : "min-w-[38rem]")}>
+            <thead role={fitWidth ? "rowgroup" : undefined} className={cn("text-slate-600", fitWidth && "max-md:sr-only")}>
+              <tr role={fitWidth ? "row" : undefined}>{columns.map((column, i) => (
+                <th key={i} scope="col" className="px-3 py-2 font-medium">{column}</th>
+              ))}</tr>
+            </thead>
+            <tbody role={fitWidth ? "rowgroup" : undefined} className={fitWidth ? "block md:table-row-group" : undefined}>
+              {rows.map((row, i) => <tr key={i} role={fitWidth ? "row" : undefined} className={cn("border-t border-slate-200 align-top",
+                fitWidth && "grid grid-cols-2 gap-x-3 p-2 first:border-t-0 md:table-row md:p-0")}>
+                {row.map((value, j) => <td key={j} role={fitWidth ? "cell" : undefined} className={cn(fitWidth
+                  ? "block min-w-0 px-1 py-1 md:table-cell md:px-3 md:py-2" : "px-3 py-2",
+                  fitWidth && (j === 0 || j === row.length - 1) && "max-md:col-span-2")}>
+                  {fitWidth && <span className="block text-xs font-medium text-slate-600 md:hidden" aria-hidden="true">{columns[j]}</span>}
+                  {value}
+                </td>)}
+              </tr>)}
+            </tbody>
           </table>
         </div>,
       );
@@ -173,5 +187,5 @@ export function MarkdownPreview({
 
   flushCode();
 
-  return <div className={cn("space-y-3", className)}>{blocks}</div>;
+  return <div className={cn("space-y-3", fitWidth && "min-w-0 [overflow-wrap:anywhere]", className)}>{blocks}</div>;
 }

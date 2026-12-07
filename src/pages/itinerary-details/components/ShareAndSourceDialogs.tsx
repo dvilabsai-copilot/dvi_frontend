@@ -39,7 +39,7 @@ export function SourcePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="min-w-0 sm:max-w-5xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-1rem)] min-w-0 max-w-[90rem] max-h-[94dvh] overflow-y-auto p-4 sm:w-[96vw] sm:p-6">
         <DialogHeader>
           <DialogTitle>Learn</DialogTitle>
 
@@ -66,11 +66,11 @@ export function SourcePreviewDialog({
               <LearnTimelineComparison comparison={comparison} />
               <details className="mt-5 border-t border-slate-200 pt-4">
                 <summary className="cursor-pointer text-sm font-semibold">Decision history</summary>
-                <div className="mt-3"><MarkdownPreview markdown={visitingPlaceMarkdown} showTables /></div>
+                <div className="mt-3"><MarkdownPreview markdown={visitingPlaceMarkdown} showTables fitWidth /></div>
               </details>
             </>
           ) : (
-            <MarkdownPreview markdown={visitingPlaceMarkdown} showTables />
+            <MarkdownPreview markdown={visitingPlaceMarkdown} showTables fitWidth />
           )}
         </div>
       </DialogContent>
