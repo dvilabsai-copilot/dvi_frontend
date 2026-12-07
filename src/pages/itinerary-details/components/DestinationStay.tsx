@@ -20,17 +20,18 @@ type Draft = { id: number; destination: string; nights: number; days: Day[]; val
   required: { covered: number[]; missing: number[] }; essential: { covered: number[]; missing: number[] }; duplicates: number[];
   totals: { savedKm: number; savedRoadDays: number; savedDrive: number; km: number; drive: number; proposedRoadDays: number; waiting: number; sightseeing: number; fallbacks: number };
   flexibility: { day: number; savedStart: number; proposedStart: number; lunch: boolean; validation: Validation; basis: string }[];
-  omissions: { id: number; name: string; required: boolean; essential: boolean; reason: string }[];
+  omissions: { id: number; name: string; priority?: number | null; required: boolean; essential: boolean; reason: string }[];
   windowReservations: { id: number; name: string; day: number; start: number; end: number; fallback: boolean }[];
   availableTemplates: { day: number; id: number; version: number; eligible: boolean }[];
   intelligenceVersion: number | null; modelAuditId: number | null; aiNotes: string[]; aiAlternatives: { id: number; insteadOf: number; reason: string }[];
   usage: { estimatedCostUsd: number | null } | null; search: { evaluated: number; selectedScore: number[]; alternativeScore: number[] | null } | null };
 
 const hhmm = (row: Visit) => `${time(row.start)}${row.start !== row.end ? `–${time(row.end)}` : ""}`;
-function Timeline({ title, visits }: { title: string; visits: Visit[] }) {
+function Timeline({ title, visits, priorities }: { title: string; visits: Visit[]; priorities?: ReadonlyMap<number, number> }) {
   return <section className="min-w-0"><h4 className="text-xs font-medium text-slate-700">{title}</h4>
     {visits.length ? <ol className="mt-1 divide-y">{visits.map((visit, i) => <li key={`${visit.ref}-${i}`} className="flex justify-between gap-3 py-1.5 text-sm">
-      <span>{visit.name}{visit.kind === "fixed" && " · fixed"}{visit.kind === "via" && " · required via"}{visit.fallback && " · alternate time"}</span>
+      <span>{visit.name}{visit.kind === "fixed" && " · fixed"}{visit.kind === "via" && " · required via"}{visit.fallback && " · alternate time"}
+        {visit.id && priorities?.get(visit.id) ? ` · DVi priority ${priorities.get(visit.id)}` : null}</span>
       <span className="shrink-0 tabular-nums">{hhmm(visit)}</span>
     </li>)}</ol> : <p className="mt-1 text-sm text-slate-600">No visits scheduled.</p>}
   </section>;
@@ -87,7 +88,7 @@ export function DestinationStay({ quoteId }: { quoteId: string }) {
           <label className="text-xs">Sightseeing profile<select className="mt-1 block h-10 rounded-md border bg-white px-2 text-sm" name="profile">
             <option value="general">General</option><option value="family">Family</option><option value="pilgrimage">Pilgrimage</option><option value="heritage">Heritage</option><option value="adventure">Adventure</option></select></label>
           <label className="text-xs">Recommendations<select className="mt-1 block h-10 rounded-md border bg-white px-2 text-sm" name="ai">
-            <option value="auto">Reuse approved intelligence first</option><option value="rules">DVi only</option><option value="refresh">Refresh with AI</option></select></label>
+            <option value="auto">Reuse approved suggestions</option><option value="rules">DVi rules only</option><option value="refresh">Refresh with AI</option></select></label>
           <label className="text-xs">Required hotspot IDs<Input className="mt-1 w-40" value={required} onChange={event => setRequired(event.target.value)} placeholder="Optional" /></label>
           <Button type="submit" disabled={busy}>Preview stay</Button>
         </form>
@@ -97,8 +98,8 @@ export function DestinationStay({ quoteId }: { quoteId: string }) {
           <section className="rounded-lg border bg-white p-4"><h3 className="text-lg font-semibold capitalize">{draft.destination}</h3>
             <p className="text-sm text-slate-700">{draft.nights} nights · {draft.days.length} travel days · India time · {draft.validationMode === "stored-evidence" ? "Historical draft inputs" : "Current-data validation"}</p>
             <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-6">
-              {[["Essential covered", `${draft.essential.covered.length} / ${draft.essential.covered.length + draft.essential.missing.length}`],
-                ["Required covered", `${draft.required.covered.length} / ${draft.required.covered.length + draft.required.missing.length}`],
+              {[["DVi must-visits covered", `${draft.essential.covered.length} / ${draft.essential.covered.length + draft.essential.missing.length}`],
+                ["Trip requirements covered", `${draft.required.covered.length} / ${draft.required.covered.length + draft.required.missing.length}`],
                 ["Road distance", `${draft.totals.km} km · ${draft.totals.proposedRoadDays}/${draft.days.length} routed days`],
                 ["Buffered driving", `${draft.totals.drive} min`], ["Sightseeing", `${draft.totals.sightseeing} min`], ["Waiting", `${draft.totals.waiting} min`],
                 ["Preferred-time fallbacks", draft.totals.fallbacks], ["Duplicate hotspot IDs", draft.duplicates.length],
@@ -120,7 +121,7 @@ export function DestinationStay({ quoteId }: { quoteId: string }) {
                 <div className="text-sm tabular-nums">{planned ? `${time(planned.arrival)} arrival · ${planned.arrivalMarginMinutes} min margin` : `${v.status} · target ${time(v.policy.target)}`}</div></div>
               {[...v.blockers, ...v.warnings].map((line, index) => <p className="mt-1 text-xs text-amber-900" key={index}>{line}</p>)}
               <div className="mt-3 grid gap-4 sm:grid-cols-2"><Timeline title="Saved itinerary" visits={v.saved.stops} />
-                <Timeline title="Proposed draft" visits={planned?.stops ?? []} /></div>
+                <Timeline title="Proposed draft" visits={planned?.stops ?? []} priorities={new Map(day.eligible.map(stop => [stop.id, stop.priority]))} /></div>
               {planned && <p className="my-2 text-xs text-slate-700">{planned.road?.km ?? "—"} km · {planned.bufferedDriveMinutes} min buffered drive · {planned.waitingMinutes} min waiting</p>}
               {dirty && <p className="text-xs text-amber-900">The timings above reflect the last validated order.</p>}
               <details className="mt-2 border-t pt-2 text-sm"><summary className="cursor-pointer font-medium">Edit hotspot order</summary>
@@ -131,7 +132,7 @@ export function DestinationStay({ quoteId }: { quoteId: string }) {
                     <select aria-label={`Move ${names.get(stop.id)} to another day`} className="h-8 rounded border px-2 text-xs" value={day.day} disabled={busy}
                       onChange={event => move(day.day, index, Number(event.target.value), 99)}>
                       {draft.days.filter(target => target.day === day.day || target.eligible.some(item => item.id === stop.id)).map(target => <option key={target.day} value={target.day}>Day {target.day}</option>)}</select>
-                    <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Remove hotspot" disabled={busy || draft.required.covered.includes(stop.id)}
+                    <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Remove hotspot" disabled={busy || draft.required.covered.includes(stop.id) || draft.essential.covered.includes(stop.id)}
                       onClick={() => setOrders(orders.map(item => ({ ...item, stops: item.stops.filter(value => value.id !== stop.id) })))}><X /></Button>
                   </div></li>)}</ol>
                 {addable.length > 0 && <select aria-label={`Add hotspot to day ${day.day}`} value="" disabled={busy || order.length >= 14} className="mt-2 h-9 max-w-full rounded border px-2 text-xs"
@@ -150,8 +151,8 @@ export function DestinationStay({ quoteId }: { quoteId: string }) {
               <Timeline title="Illustrative schedule" visits={item.validation.proposed?.stops ?? []} /></details>)}
           </section>}
           <details className="rounded-lg border bg-white px-4 py-3 text-sm"><summary className="cursor-pointer font-medium">Omissions and plan comparison</summary>
-            <ul className="mt-2 space-y-1">{draft.omissions.map(item => <li key={item.id}>{item.name}{item.required ? " · required" : item.essential ? " · essential" : ""} · {item.reason}</li>)}</ul>
-            {draft.search && <p className="mt-2">Compared {draft.search.evaluated} feasible insertion options, ranking required and essential coverage before experience and road quality.</p>}
+            <ul className="mt-2 space-y-1">{draft.omissions.map(item => <li key={item.id}>{item.name}{item.priority ? ` · DVi priority ${item.priority}` : ""}{item.required ? " · trip requirement" : item.essential ? " · DVi must-visit" : ""} · {item.reason}</li>)}</ul>
+            {draft.search && <p className="mt-2">Compared {draft.search.evaluated} feasible insertion options. DVi must-visits, trip requirements and master priorities lead selection.</p>}
             {draft.availableTemplates.map(item => <p key={`${item.day}-${item.id}`}>Day {item.day} · Approved plan #{item.id} v{item.version} · {item.eligible ? "eligible as a seed" : "fails this day’s requirements"}</p>)}
             {draft.aiNotes.map((note, index) => <p key={index}>AI suggestion · {note}</p>)}
             {draft.aiAlternatives.map((idea, index) => <p key={index}>AI alternative · {names.get(idea.id) ?? idea.id} for {names.get(idea.insteadOf) ?? idea.insteadOf} · {idea.reason}</p>)}

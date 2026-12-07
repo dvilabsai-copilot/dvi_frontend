@@ -20,7 +20,7 @@ export async function downloadPlanningAudit(id: number) {
 type Rating = { id: number; rank: number; importance: number; classification: "essential" | "recommended" | "optional";
   preference: "morning" | "evening" | null; family: number; pilgrimage: number; heritage: number; adventure: number;
   categories: string[]; cluster: string; suggestedMinutes: number | null; admission: "unknown" | "walk-in" | "reservation";
-  confidence: number; reason: string; warnings: string[]; evidence?: unknown[]; routingHold?: boolean };
+  confidence: number; reason: string; warnings: string[]; evidence?: unknown[]; routingHold?: boolean; mustVisit?: boolean };
 type Master = { id: number; name: string; type: string; priority: number; rating: number; minutes: number | null; warnings: string[];
   point: { lat: number; lon: number } | null; location: string; destination: string;
   timings: { hotspot_timing_day: number; hotspot_start_time: string | null; hotspot_end_time: string | null; hotspot_closed: number; hotspot_open_all_time: number }[];
@@ -59,18 +59,18 @@ export default function DestinationIntelligence() {
   const selectedPath = model ? `destination-planning/intelligence/${encodeURIComponent(model.destination)}` : path;
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!version || !edit) return;
+    if (!edit) return;
     void call(async () => {
-      const entries = [...version.entries.filter(entry => entry.id !== edit.id), { ...edit, evidence: JSON.parse(evidence) as unknown[] }];
+      const entries = [...(version?.entries ?? []).filter(entry => entry.id !== edit.id), { ...edit, evidence: JSON.parse(evidence) as unknown[] }];
       const next = await api(`${selectedPath}/versions`, { ...planningOptions, method: "POST", body: { entries,
-        evidence: entries.map(entry => ({ id: entry.id, rules: entry.evidence ?? [] })), sourceRunId: version.source_run_id } }) as { id: number };
+        evidence: entries.map(entry => ({ id: entry.id, rules: entry.evidence ?? [] })), sourceRunId: version?.source_run_id ?? null } }) as { id: number };
       await load(selectedPath, next.id);
     });
   };
 
   return <main className="mx-auto max-w-[1480px] space-y-4 p-4 sm:p-6">
     <header><h1 className="text-2xl font-semibold tracking-tight text-slate-950">Destination Intelligence</h1>
-      <p className="mt-1 text-sm text-slate-700">Review visiting data and tourism importance alongside the existing hotspot master.</p></header>
+      <p className="mt-1 text-sm text-slate-700">Review venue evidence and designate DVi must-visits. The hotspot master sets selection priority.</p></header>
     <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void call(() => load()); }}>
       <label className="text-sm">Destination<Input className="mt-1 w-56" list="destination-intelligence-places" value={city} onChange={event => setCity(event.target.value)} required maxLength={120} /></label>
       <datalist id="destination-intelligence-places"><option>Madurai</option><option>Bangalore</option><option>Munnar</option></datalist>
@@ -100,12 +100,12 @@ export default function DestinationIntelligence() {
         </div>}
         <div className="mt-3 max-h-[65vh] overflow-auto">
           <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-white text-xs text-slate-700"><tr>
-            <th className="py-2 font-medium">Hotspot</th><th className="px-2 text-right font-medium">Master priority</th><th className="px-2 text-right font-medium">Destination rank</th><th className="font-medium">Review</th>
+            <th className="py-2 font-medium">Hotspot</th><th className="px-2 text-right font-medium">Master priority</th><th className="px-2 text-right font-medium">Suggested rank</th><th className="font-medium">DVi review</th>
           </tr></thead><tbody className="divide-y border-t">
             {model.catalogue.map(item => { const rating = version?.entries.find(row => row.id === item.id); return <tr key={item.id} className={selected === item.id ? "bg-slate-100" : ""}>
               <td><button aria-pressed={selected === item.id} className="w-full py-3 text-left font-medium" onClick={() => choose(item.id, version)}>{item.name}</button></td>
-              <td className="px-2 text-right tabular-nums">{item.priority || "—"}</td><td className="px-2 text-right tabular-nums">{rating?.rank ?? "—"}</td>
-              <td className="py-2 text-xs">{model.stale.includes(item.id) ? "Needs review" : rating?.classification ?? (item.warnings.length ? "Data warning" : "—")}</td>
+              <td className="px-2 text-right tabular-nums">{item.priority || "—"}</td><td className="px-2 text-right tabular-nums">{rating && rating.rank < 9999 ? rating.rank : "—"}</td>
+              <td className="py-2 text-xs">{rating?.routingHold ? "Routing hold" : rating?.mustVisit ? "Must-visit" : model.stale.includes(item.id) ? "Needs review" : item.warnings.length ? "Data warning" : "—"}</td>
             </tr>; })}
           </tbody></table>
         </div>
@@ -121,16 +121,20 @@ export default function DestinationIntelligence() {
               {master.activities.map(item => <p key={item.activity_id}>{item.activity_title}</p>)}
             </div></details>
           {[...master.warnings, ...(edit?.warnings ?? [])].map((warning, i) => <p key={i} className="my-1 text-sm text-amber-900">{warning}</p>)}
-          {!edit ? <p className="my-4 text-sm text-slate-700">No recommendation exists for this hotspot in the selected version.</p> : <form onSubmit={save} className="mt-4 space-y-3">
+          {!edit ? <Button size="sm" variant="outline" className="my-4" disabled={busy} onClick={() => setEdit({ id: master.id,
+            rank: 9999, importance: 0, classification: "optional", preference: null, family: 0, pilgrimage: 0, heritage: 0, adventure: 0,
+            categories: [], cluster: "", suggestedMinutes: null, admission: "unknown", confidence: 0, reason: "", warnings: [] })}>Review hotspot</Button> : <form onSubmit={save} className="mt-4 space-y-3">
+            <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={edit.mustVisit ?? false}
+              onChange={event => update("mustVisit", event.target.checked)} /> DVi must-visit after version approval</label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {([['rank', 'Destination rank'], ['importance', 'Tourism importance'], ['confidence', 'AI confidence'], ['family', 'Family suitability'],
+              {([['rank', 'Suggested rank'], ['importance', 'Suggested importance'], ['confidence', 'AI confidence'], ['family', 'Family suitability'],
                 ['pilgrimage', 'Pilgrimage suitability'], ['heritage', 'Heritage suitability'], ['adventure', 'Adventure suitability']] as const)
                 .map(([key, label]) => <label key={key} className="text-xs">{label}<Input className="mt-1" type="number" min={key === "rank" ? 1 : 0} max={key === "rank" ? 9999 : 100}
                   required value={edit[key]} onChange={event => update(key, Number(event.target.value))} /></label>)}
               <label className="text-xs">Suggested duration (min)<Input className="mt-1" type="number" min={5} max={720} value={edit.suggestedMinutes ?? ""}
                 onChange={event => update("suggestedMinutes", event.target.value ? Number(event.target.value) : null)} /></label>
               <label className="text-xs">Road cluster suggestion<Input className="mt-1" value={edit.cluster} maxLength={120} onChange={event => update("cluster", event.target.value)} /></label>
-              <label className="text-xs">Classification<select className="mt-1 h-10 w-full rounded-md border px-2" value={edit.classification}
+              <label className="text-xs">Suggested classification<select className="mt-1 h-10 w-full rounded-md border px-2" value={edit.classification}
                 onChange={event => update("classification", event.target.value as Rating["classification"])}><option value="essential">Essential</option><option value="recommended">Recommended</option><option value="optional">Optional</option></select></label>
               <label className="text-xs">Preferred time<select className="mt-1 h-10 w-full rounded-md border px-2" value={edit.preference ?? ""}
                 onChange={event => update("preference", (event.target.value || null) as Rating["preference"])}><option value="">Any time</option><option value="morning">Morning</option><option value="evening">Evening</option></select></label>
