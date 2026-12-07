@@ -232,15 +232,17 @@ const getRowOperatingHoursLabel = (row: any, fallbackHotspot?: any): string => {
 };
 const getAttemptTimelineHotspotId = (row: any): number =>
   Number(row?.hotspotId || row?.hotspot_ID || row?.hotspot_id || row?.locationId || row?.id || 0);
-const AttemptTimelinePreview = ({
-  rows,
+export const AttemptTimelinePreview = ({
+  rows, label,
 }: {
   rows: any[];
+  label?: string;
 }) => {
   const safeRows = Array.isArray(rows) ? rows : [];
   if (safeRows.length === 0) return null;
   return (
-    <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white p-3">
+    <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white p-3"
+      role={label ? "region" : undefined} aria-label={label} tabIndex={label ? 0 : undefined}>
       <div className="flex min-w-max items-center gap-3">
         {safeRows.map((row: any, index: number) => {
           const hotspotId = getAttemptTimelineHotspotId(row);
@@ -250,14 +252,15 @@ const AttemptTimelinePreview = ({
           const isInserted = row?.isInserted === true;
           const isProtected = row?.isProtected === true || String(row?.status || "").toUpperCase() === "PROTECTED";
           const isTravel = String(row?.type || "").toLowerCase() === "travel";
-          const name = getShortName(getRowName(row));
+          const name = label ? getRowName(row) : getShortName(getRowName(row));
+          const changeLabel = label ? row?.changeLabel : null;
           const time = getRowTime(row);
           const operatingHours = getRowOperatingHoursLabel(row);
           const cardClass = isRemoved || isExplanationOnly
             ? "border-red-200 bg-red-50 text-red-900 opacity-90"
             : hasConflict
               ? "border-red-300 bg-red-50 text-red-900"
-              : isInserted
+              : isInserted || changeLabel
                 ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                 : isProtected
                   ? "border-sky-200 bg-sky-50 text-sky-900"
@@ -283,6 +286,7 @@ const AttemptTimelinePreview = ({
                 {hasConflict ? <p className="mt-1 font-bold text-red-700">CONFLICT</p> : null}
                 {isInserted && !hasConflict ? <p className="mt-1 font-bold text-emerald-700">INSERTED</p> : null}
                 {isProtected ? <p className="mt-1 font-bold text-sky-700">PROTECTED</p> : null}
+                {changeLabel ? <p className="mt-1 font-semibold text-emerald-700">{changeLabel}</p> : null}
               </div>
               {index < safeRows.length - 1 ? (
                 <div className={`h-px w-8 ${isRemoved ? "bg-red-200 border-t border-dashed border-red-300" : "bg-emerald-200"}`} />

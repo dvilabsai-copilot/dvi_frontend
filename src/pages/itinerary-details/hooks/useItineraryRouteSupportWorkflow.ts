@@ -24,6 +24,7 @@ export function useItineraryRouteSupportWorkflow({
     setLoading: routeState.setSourcePreviewLoading,
     setError: routeState.setSourcePreviewError,
     setMarkdown: routeState.setSourcePreviewMarkdown,
+    setComparison: routeState.setSourcePreviewComparison,
     setHeading: routeState.setSourcePreviewHeading,
   });
   const routeHotelCache = useRouteHotelDetailsCache({

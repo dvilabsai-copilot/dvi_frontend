@@ -1,5 +1,6 @@
 import { hasItineraryQuotePrefix } from "../../../utils/itineraryQuoteId";
 import { useRef, useState } from "react";
+import type { LearnComparison } from "@/services/itinerary";
 import type {
   ItineraryDetailsResponse,
   ItineraryHotelDetailsResponse,
@@ -21,6 +22,7 @@ export function useItineraryRouteState(quoteId?: string) {
   const [sourcePreviewLoading, setSourcePreviewLoading] = useState(false);
   const [sourcePreviewError, setSourcePreviewError] = useState<string | null>(null);
   const [sourcePreviewMarkdown, setSourcePreviewMarkdown] = useState("");
+  const [sourcePreviewComparison, setSourcePreviewComparison] = useState<LearnComparison>();
   const [sourcePreviewHeading, setSourcePreviewHeading] = useState("");
   const [activeRouteQuoteId, setActiveRouteQuoteId] = useState<string | null>(null);
   const [isSwitchingRouteOption, setIsSwitchingRouteOption] = useState(false);
@@ -51,7 +53,7 @@ export function useItineraryRouteState(quoteId?: string) {
     loading, setLoading, error, setError, pageLoaderStage, setPageLoaderStage, pageLoaderDetail, setPageLoaderDetail,
     pageLoaderHistory, setPageLoaderHistory, pageReady, setPageReady, sourcePreviewOpen, setSourcePreviewOpen,
     sourcePreviewLoading, setSourcePreviewLoading, sourcePreviewError, setSourcePreviewError, sourcePreviewMarkdown,
-    setSourcePreviewMarkdown, sourcePreviewHeading, setSourcePreviewHeading, activeRouteQuoteId, setActiveRouteQuoteId, isSwitchingRouteOption,
+    setSourcePreviewMarkdown, sourcePreviewComparison, setSourcePreviewComparison, sourcePreviewHeading, setSourcePreviewHeading, activeRouteQuoteId, setActiveRouteQuoteId, isSwitchingRouteOption,
     setIsSwitchingRouteOption, latestRouteOptions, setLatestRouteOptions, itineraryDaysCountRef,
     routeHotelFetchPromisesRef, routeHotelPrefetchedRef, routeHotelFamilyKeyRef, fetchCompleteHotelDetailsRef,
   };

@@ -1,6 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
-import { ItineraryService } from "@/services/itinerary";
+import { ItineraryService, type LearnComparison } from "@/services/itinerary";
 
 type SourcePreviewControllerOptions = {
   activeRouteQuoteId: string | null | undefined;
@@ -10,6 +10,7 @@ type SourcePreviewControllerOptions = {
   setLoading: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string | null>>;
   setMarkdown: Dispatch<SetStateAction<string>>;
+  setComparison: Dispatch<SetStateAction<LearnComparison | undefined>>;
   setHeading: Dispatch<SetStateAction<string>>;
 };
 
@@ -22,6 +23,7 @@ export const useSourcePreviewController = ({
   setLoading,
   setError,
   setMarkdown,
+  setComparison,
   setHeading,
 }: SourcePreviewControllerOptions) => useCallback(async (dayNo: number) => {
   const currentQuoteId = String(activeRouteQuoteId || quoteId || itineraryQuoteId || "").trim();
@@ -34,11 +36,13 @@ export const useSourcePreviewController = ({
   setLoading(true);
   setError(null);
   setMarkdown("");
+  setComparison(undefined);
   setHeading("");
 
   try {
     const result = await ItineraryService.getHotspotScenarioMarkdown(currentQuoteId, dayNo);
     setMarkdown(String(result.markdown || ""));
+    setComparison(result.comparison);
     setHeading(String(result.heading || `${currentQuoteId} Day ${dayNo}`));
 } catch (error) {
   const message =
@@ -53,4 +57,4 @@ export const useSourcePreviewController = ({
 }finally {
     setLoading(false);
   }
-}, [activeRouteQuoteId, itineraryQuoteId, quoteId, setError, setHeading, setLoading, setMarkdown, setOpen]);
+}, [activeRouteQuoteId, itineraryQuoteId, quoteId, setError, setHeading, setLoading, setMarkdown, setComparison, setOpen]);

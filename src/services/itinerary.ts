@@ -63,12 +63,25 @@ export type ItinerarySaveType =
 
 export type ItineraryClipboardMode = "recommended" | "highlights" | "para";
 
+export type LearnRoadEstimate = { km: number; minutes: number };
+export type LearnTimeline = { road: LearnRoadEstimate | null; stops: {
+  id: number | null; name: string; kind: string; start: number | null; end: number | null; priority: number | null;
+  fixed: boolean; windows?: { start: number; end: number }[];
+}[] };
+export type LearnComparison = {
+  decisionId: number; saved: boolean; rolledBack: boolean; reason: string;
+  before: LearnRoadEstimate | null; after: LearnRoadEstimate | null;
+  days: { day: number; date: string; rules: boolean; baseline: LearnTimeline; reviewed: LearnTimeline;
+    changes: { name: string; type: string; reason: string }[] }[];
+};
+
 export type HotspotScenarioMarkdownResponse = {
   quoteId: string;
   dayNo: number | null;
   markdown: string;
   sourceFile: string;
   heading: string;
+  comparison?: LearnComparison;
 };
 
 export type HotelArrivalPolicyRequest = {
