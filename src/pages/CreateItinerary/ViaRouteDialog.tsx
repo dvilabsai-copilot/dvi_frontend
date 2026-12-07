@@ -2,6 +2,7 @@
 // FILE: src/pages/CreateItinerary/ViaRouteDialog.tsx
 
 import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import {
   Dialog,
@@ -53,6 +54,10 @@ type ViaRouteDialogProps = {
     selectedOptions: SimpleOption[]
   ) => void | Promise<void>;
 };
+
+const viaNameKey = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const viaSelectionKey = (ids: string[]) => JSON.stringify([...ids].sort());
+type ViaOrderPreview = { key: string; ids: string[]; km: number; originalKm: number; exact: boolean; error?: string };
 
 type ViaRow = {
   id: number;
@@ -137,6 +142,59 @@ export const ViaRouteDialog = ({
   };
 
   const [rows, setRows] = useState<ViaRow[]>(buildInitialRows);
+  const [orderPreview, setOrderPreview] = useState<ViaOrderPreview | null>(null);
+  const selectedIds = rows.filter(row => row.selectedId).map(row => row.selectedId);
+  const selectedOptions = selectedIds.map(id => availableRoutes.find(option => String(option.id) === id));
+  const invalidSelection = isTravelExpert && (selectedOptions.some(option => !option || !viaNameKey(option.label)) ||
+    new Set(selectedIds).size !== selectedIds.length ||
+    new Set(selectedOptions.map(option => viaNameKey(option?.label))).size !== selectedIds.length);
+  const needsOrder = isTravelExpert && selectedIds.length > 1;
+  const membership = viaSelectionKey(selectedIds);
+  const previewKey = JSON.stringify([activeRoute?.day, activeRoute?.date, activeRoute?.source, activeRoute?.next, membership]);
+  const orderReady = !needsOrder || (orderPreview?.key === previewKey && !orderPreview.error);
+  const orderError = needsOrder && orderPreview?.key === previewKey ? orderPreview.error : undefined;
+  const optionTaken = (option: SimpleOption, rowId?: number) => rows.some(row => {
+    if (row.id === rowId || !row.selectedId) return false;
+    const other = availableRoutes.find(item => String(item.id) === row.selectedId);
+    return row.selectedId === String(option.id) || Boolean(other && viaNameKey(other.label) === viaNameKey(option.label));
+  });
+
+  // Only the selected membership matters. Applying the returned order must not
+  // start another preview. Ignore responses from a previous day or selection.
+  useEffect(() => {
+    setOrderPreview(null);
+    if (!open || loading || !needsOrder || invalidSelection || !activeRoute) return;
+    let cancelled = false;
+    const ids = [...selectedIds];
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api("/itinerary-via-routes/optimize-preview", {
+          method: "POST", auth: true,
+          body: { source: activeRoute.source, destination: activeRoute.next, via_routes: ids },
+        });
+        const data = response?.data;
+        const ordered = Array.isArray(data?.via_route_ids) ? data.via_route_ids.map(String) : [];
+        if (response?.success !== true || data?.distance_source !== "osrm" ||
+            viaSelectionKey(ordered) !== membership ||
+            typeof data.total_km !== "number" || !Number.isFinite(data.total_km) || data.total_km <= 0 ||
+            typeof data.original_km !== "number" || !Number.isFinite(data.original_km) || data.original_km < data.total_km) {
+          throw new Error(response?.errors?.result_error || "Verified road distance is unavailable.");
+        }
+        if (cancelled) return;
+        setRows(previous => {
+          if (viaSelectionKey(previous.filter(row => row.selectedId).map(row => row.selectedId)) !== membership) return previous;
+          const byId = new Map(previous.filter(row => row.selectedId).map(row => [row.selectedId, row]));
+          return [...ordered.map((id: string) => byId.get(id)!), ...previous.filter(row => !row.selectedId)];
+        });
+        setOrderPreview({ key: previewKey, ids: ordered, km: data.total_km, originalKm: data.original_km, exact: data.exact_matrix === true });
+      } catch (error) {
+        if (!cancelled) setOrderPreview({ key: previewKey, ids: [], km: 0, originalKm: 0, exact: false,
+          error: error instanceof Error ? error.message : "Verified road distance is unavailable." });
+      }
+    }, 250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, loading, needsOrder, invalidSelection, previewKey]);
 
   const rowsEditedRef = useRef(false);
   useEffect(() => {
@@ -192,6 +250,8 @@ export const ViaRouteDialog = ({
     rowId: number,
     newId: string
   ) => {
+    const choice = availableRoutes.find(option => String(option.id) === newId);
+    if (isTravelExpert && (!choice || optionTaken(choice, rowId))) return;
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
 
@@ -227,6 +287,7 @@ export const ViaRouteDialog = ({
   };
 
   const handleMoveRow = (rowId: number, direction: -1 | 1) => {
+    if (needsOrder) return;
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
     setRows((previous) => {
@@ -261,6 +322,7 @@ export const ViaRouteDialog = ({
   // Submit existing selected routes, preserving their order.
     // Add only server-confirmed, stored via-route IDs. Preserve other row selections.
   const handleCreatedRoute = (option: SimpleOption) => {
+    if (isTravelExpert && optionTaken(option)) return;
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
     setCreatedOptions((prev) => [...prev.filter((existing) => String(existing.id) !== String(option.id)), option]);
@@ -275,7 +337,7 @@ export const ViaRouteDialog = ({
   };
 
 const handleSubmit = () => {
-    if (submitting) return;
+    if (submitting || loading || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))) return;
     const seen = new Set<string>();
     const selectedOptions: SimpleOption[] = [];
 
@@ -297,7 +359,9 @@ const handleSubmit = () => {
       selectedOptions.push(option);
     });
 
-    onSubmit(selectedOptions.slice(0, effectiveMaxRoutes));
+    const result = needsOrder ? orderPreview!.ids.map(id => selectedOptions.find(option => String(option.id) === id)!) : selectedOptions;
+    if (result.some(option => !option)) return;
+    onSubmit(result.slice(0, effectiveMaxRoutes));
   };
 
   const titleText =
@@ -406,7 +470,8 @@ const handleSubmit = () => {
                     >
                       {availableRoutes.filter((option) =>
                         String(option.id) === row.selectedId ||
-                        String(option.label || "").toLowerCase().includes(viaSearch.trim().toLowerCase())
+                        ((!isTravelExpert || !optionTaken(option, row.id)) &&
+                         String(option.label || "").toLowerCase().includes(viaSearch.trim().toLowerCase()))
                       ).map((option) => (
                         <SelectItem
                           key={option.id}
@@ -422,13 +487,13 @@ const handleSubmit = () => {
                 </div>
 
                 <Button type="button" variant="outline" size="icon"
-                  className="h-9 w-9 shrink-0" disabled={index === 0}
+                  className="h-9 w-9 shrink-0" disabled={needsOrder || index === 0}
                   aria-label={`Move Via ${index + 1} up`} title="Move up"
                   onClick={() => handleMoveRow(row.id, -1)}>
                   <ArrowUp className="h-4 w-4" />
                 </Button>
                 <Button type="button" variant="outline" size="icon"
-                  className="h-9 w-9 shrink-0" disabled={index === rows.length - 1}
+                  className="h-9 w-9 shrink-0" disabled={needsOrder || index === rows.length - 1}
                   aria-label={`Move Via ${index + 1} down`} title="Move down"
                   onClick={() => handleMoveRow(row.id, 1)}>
                   <ArrowDown className="h-4 w-4" />
@@ -469,6 +534,15 @@ const handleSubmit = () => {
 
         </div>
 
+        {isTravelExpert && invalidSelection && <p role="alert" className="text-sm text-red-700">Remove duplicate or unavailable Via Routes before saving.</p>}
+        {needsOrder && !invalidSelection && (
+          <div aria-live="polite" className="text-sm">
+            {orderError ? <p role="alert" className="text-red-700">{orderError} Change a selection or reopen the dialog to retry.</p> : !orderReady ?
+              <p className="text-muted-foreground">Optimizing Via Routes using road distances…</p> :
+              <p className="text-green-700">{orderPreview!.km.toFixed(2)} km (road-network distance). {orderPreview!.originalKm > orderPreview!.km ? `Saved ${(orderPreview!.originalKm - orderPreview!.km).toFixed(2)} km. ` : "No shorter verified candidate found. "}{orderPreview!.exact ? "Selected stops ordered automatically." : "Best candidate found within search budget."}</p>}
+          </div>
+        )}
+
         {/* DVI_TE_VIA_450_INLINE_ERROR_V1: show rejection at selection instead of obscured bottom-right toast. */}
         {isTravelExpert && validationError && (
           <div ref={inlineErrorRef} data-dvi-te-via-distance-error="true" role="alert" aria-live="assertive"
@@ -495,7 +569,7 @@ const handleSubmit = () => {
             Cancel
           </Button>
 
-          <Button disabled={submitting || (isTravelExpert && Boolean(validationError))}
+          <Button disabled={loading || submitting || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))}
             type="button"
             size="sm"
             onClick={handleSubmit}
