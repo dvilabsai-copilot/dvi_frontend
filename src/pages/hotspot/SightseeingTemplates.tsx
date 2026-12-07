@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 
 type Stop = { id: number; name: string; preference?: "morning" | "evening"; alternateId?: number; alternateName?: string | null };
 type Reference = { quote: string; day: number; date: string };
-type CurrentCheck = { orderFits: boolean; checkedAt: string; quote: string; day: number; date: string;
+type CurrentCheck = { source?: "approved-ai-improvement"; orderFits: boolean; checkedAt: string; quote: string; day: number; date: string;
   eligible: Pick<Stop, "id" | "name">[];
   validation: { status: string; policy: { target: number; minutes: number }; blockers: string[]; warnings: string[];
     skipped: { id: number; reason: string }[]; proposed: { arrival: number; arrivalMarginMinutes: number;
@@ -209,7 +209,9 @@ export default function SightseeingTemplates() {
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y py-2 text-xs text-slate-700">
             <Status status={selected.status} />
-            {selected.approvedAt && <span>Approved {dateFormat.format(new Date(selected.approvedAt))} · admin {selected.approvedBy}</span>}
+            {selected.approvedAt && <span>Approved {dateFormat.format(new Date(selected.approvedAt))}
+              {selected.verification?.source === "approved-ai-improvement" ? " · DVi automated approval"
+                : selected.approvedBy ? ` · admin ${selected.approvedBy}` : ""}</span>}
             <span>{selected.reuseCount} quotation-day reuses</span><span>{selected.cacheHits} cache hits</span>
             <span>{selected.aiCallsAvoided} estimated AI calls avoided</span>
             {selected.estimatedSavingsUsd !== null && <span>${selected.estimatedSavingsUsd.toFixed(4)} estimated savings</span>}
