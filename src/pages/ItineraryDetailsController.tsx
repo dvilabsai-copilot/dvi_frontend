@@ -69,6 +69,7 @@ import { useHotspotState } from "./itinerary-details/hooks/useHotspotState";
 import { useFitHereProgressTimer } from "./itinerary-details/hooks/useFitHereProgressTimer";
 import { useItineraryCostViewModel } from "./itinerary-details/hooks/useItineraryCostViewModel";
 import { useItineraryRouteState } from "./itinerary-details/hooks/useItineraryRouteState";
+import { useAutomaticSightseeing } from "./itinerary-details/hooks/useAutomaticSightseeing";
 import { useItineraryQuotationState } from "./itinerary-details/hooks/useItineraryQuotationState";
 import { useHotelSelectionState } from "./itinerary-details/hooks/useHotelSelectionState";
 import { useMediaShareState } from "./itinerary-details/hooks/useMediaShareState";
@@ -198,6 +199,8 @@ const {
   const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
+  const scheduleSelectedSightseeing = useAutomaticSightseeing(itinerary, routeState.setItinerary,
+    effectiveReadOnly || isConfirmedItinerary);
 
   const routeSupportWorkflow = useItineraryRouteSupportWorkflow({
     routeState,
@@ -2099,7 +2102,19 @@ onBackToTop: () =>
           onConfirm: () => void handleDeleteGuideAssignment(),
         },
       }}
-      addHotspotDialog={addHotspotDialogProps}
+      addHotspotDialog={{
+        ...addHotspotDialogProps,
+        list: {
+          ...addHotspotDialogProps.list,
+          onScheduleSelected: itinerary.automaticOptimization?.enabled && !effectiveReadOnly && !isConfirmedItinerary
+            ? async selection => {
+              const context = addHotspotDialogProps.list.returnContext;
+              const submitted = await scheduleSelectedSightseeing(Number(context?.planId), Number(context?.routeId), selection);
+              if (submitted) addHotspotDialogProps.onOpenChange(false);
+              return submitted;
+            } : undefined,
+        },
+      }}
       arrivalPolicyDialog={arrivalPolicyDialogProps}
       hotelDialogs={hotelDialogProps}
       mediaDialogs={mediaDialogProps}

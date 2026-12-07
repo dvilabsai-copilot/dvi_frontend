@@ -840,6 +840,18 @@ async getPublicItinerary(token: string) {
     }) as Promise<HotspotScenarioMarkdownResponse>;
   },
 
+  async getAutomaticSightseeing(quoteId: string, run: number, signal: AbortSignal) {
+    return api(`itineraries/${encodeURIComponent(quoteId)}/automatic-sightseeing?run=${run}`, {
+      method: "GET", cache: "no-store", signal,
+    }) as Promise<import("@/pages/itinerary-details/itinerary-details.types").AutomaticSightseeingRun | null>;
+  },
+
+  async addAutomaticSightseeing(planId: number, routeId: number, hotspotIds: number[]) {
+    return api(`itineraries/${planId}/automatic-sightseeing`, {
+      method: "POST", body: JSON.stringify({ routeId, hotspotIds }),
+    }) as Promise<import("@/pages/itinerary-details/itinerary-details.types").AutomaticSightseeingRun>;
+  },
+
   async getConfirmedItinerary(confirmedId: number) {
     return api(`itineraries/confirmed/${confirmedId}`, {
       method: "GET",

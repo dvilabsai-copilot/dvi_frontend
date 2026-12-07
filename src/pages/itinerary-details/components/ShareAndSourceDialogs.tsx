@@ -37,10 +37,10 @@ export function SourcePreviewDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Learn Preview</DialogTitle>
+          <DialogTitle>Learn</DialogTitle>
 
           <DialogDescription>
-            Details for the selected quote and day
+            Sightseeing decisions for the selected quote and day
           </DialogDescription>
         </DialogHeader>
 

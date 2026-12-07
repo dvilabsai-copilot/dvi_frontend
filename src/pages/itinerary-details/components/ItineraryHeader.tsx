@@ -313,8 +313,11 @@ return (
                 <span className="text-[#6c6c6c]">)</span>
               </h1>
               <div className="flex flex-wrap gap-2">
-                {!props.embeddedLeg && !isAgentLogin && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
-                {!props.embeddedLeg && !isAgentLogin && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
+                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
+                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
+                {["queued", "running"].includes(itinerary.automaticOptimization?.run?.state ?? "") && (
+                  <span role="status" className="text-sm text-muted-foreground">Optimizing sightseeing…</span>
+                )}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"
