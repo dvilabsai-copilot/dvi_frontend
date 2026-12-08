@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import SightseeingTemplates from "./SightseeingTemplates";
@@ -15,16 +16,21 @@ const monday = {
   approvedAt: null, approvedBy: 1, verification: null,
 };
 
+const cities = { from: ["Madurai", "Trichy"], to: ["Madurai", "Madurai Airport"], via: ["Karaikudi", "Pudukkottai"] };
+
 async function openMonday() {
   vi.mocked(api).mockResolvedValueOnce({ items: [{ latest: monday, approved: monday }], next: null })
-    .mockResolvedValueOnce([monday]);
+    .mockResolvedValueOnce(cities).mockResolvedValueOnce([monday]);
   render(<SightseeingTemplates />);
   fireEvent.click(await screen.findByRole("button", { name: /Madurai.*Monday/ }));
   await screen.findByRole("list", { name: "Ordered hotspots" });
 }
 
 describe("Reusable sightseeing editor", () => {
-  beforeEach(() => vi.mocked(api).mockReset());
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+    vi.mocked(api).mockReset();
+  });
 
   it("combines route filters across pages and displays the approved day as a wrapped timeline", async () => {
     const routed = {
@@ -37,16 +43,25 @@ describe("Reusable sightseeing editor", () => {
       } } },
     };
     const item = { latest: routed, approved: routed };
-    vi.mocked(api).mockResolvedValueOnce({ items: [], next: null }).mockResolvedValueOnce({ items: [item], next: 31 })
+    vi.mocked(api).mockResolvedValueOnce({ items: [], next: null }).mockResolvedValueOnce(cities).mockResolvedValueOnce({ items: [item], next: 31 })
       .mockResolvedValueOnce([routed]).mockResolvedValueOnce({ items: [], next: null }).mockResolvedValueOnce({ items: [item], next: null });
     render(<SightseeingTemplates />);
     const filters = within(screen.getByRole("form", { name: "Search sightseeing templates" }));
     await screen.findByText("No matching plans.");
-    fireEvent.change(filters.getByLabelText("From city"), { target: { value: " Trichy " } });
-    fireEvent.change(filters.getByLabelText("To city"), { target: { value: "Madurai" } });
-    fireEvent.change(filters.getByLabelText("Via city"), { target: { value: "Karaikudi" } });
+    const user = userEvent.setup();
+    async function selectCity(label: string, term: string, city: string) {
+      const trigger = filters.getByRole("button", { name: label });
+      await user.click(trigger);
+      const input = await screen.findByRole("combobox", { name: `Search ${label.toLowerCase()}` });
+      await user.type(input, term);
+      await user.click(await screen.findByRole("option", { name: city, exact: true }));
+      await waitFor(() => expect(trigger).toHaveFocus());
+    }
+    await selectCity("From city", "tri", "Trichy");
+    await selectCity("To city", "mad", "Madurai");
+    await selectCity("Via city", "kara", "Karaikudi");
     fireEvent.click(filters.getByRole("button", { name: "Search plans" }));
-    expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi", expect.anything());
+    expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi&exact=1", expect.anything());
 
     fireEvent.click(await screen.findByRole("button", { name: /Trichy.*Day 2.*Monday.*Pudukkottai.*Karaikudi/ }));
     const timeline = within(await screen.findByRole("region", { name: "Saved template timeline" }));
@@ -57,12 +72,27 @@ describe("Reusable sightseeing editor", () => {
     expect(timeline.getByText("17 min driving · 4.2 km")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Older plans" }));
-    expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi&before=31", expect.anything());
+    expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi&exact=1&before=31", expect.anything());
     await screen.findByText("No matching plans.");
     fireEvent.click(filters.getByRole("button", { name: "Clear filters" }));
     expect(api).toHaveBeenLastCalledWith("sightseeing-templates?", expect.anything());
-    expect(filters.getByLabelText("Via city")).toHaveValue("");
+    expect(filters.getByRole("button", { name: "Via city" })).toHaveTextContent("Any city");
     await screen.findByRole("button", { name: /Trichy.*Monday/ });
+  });
+
+  it("restores all selected cities and opens the template from a direct link", async () => {
+    const url = window.location.href;
+    window.history.replaceState({}, "", "?from=Trichy&to=Madurai&via=Karaikudi&version=5");
+    try {
+      vi.mocked(api).mockResolvedValueOnce({ items: [{ latest: monday, approved: monday }], next: null })
+        .mockResolvedValueOnce(cities).mockResolvedValueOnce([monday]);
+      render(<SightseeingTemplates />);
+      expect(await screen.findByRole("region", { name: "Saved template timeline" })).toBeVisible();
+      expect(api).toHaveBeenCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi&exact=1", expect.anything());
+      expect(screen.getByRole("button", { name: "Via city" })).toHaveTextContent("Karaikudi");
+    } finally {
+      window.history.replaceState({}, "", url);
+    }
   });
 
   it("reorders from a dedicated drag handle and saves a draft version with the approved order intact", async () => {
@@ -80,7 +110,7 @@ describe("Reusable sightseeing editor", () => {
       .mockResolvedValueOnce([{ ...monday, id: 6, version: 2, active: false, status: "draft", stops: [...monday.stops].reverse() }, monday]);
     fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
     expect(await screen.findByText("New version saved.")).toBeVisible();
-    expect(vi.mocked(api).mock.calls[2]).toEqual(["sightseeing-templates/5/versions", expect.objectContaining({
+    expect(vi.mocked(api).mock.calls[3]).toEqual(["sightseeing-templates/5/versions", expect.objectContaining({
       body: { stops: [{ id: 2, preference: "morning" }, { id: 1 }] },
     })]);
     expect(screen.getByRole("option", { name: "v1 · Approved" })).toBeVisible();

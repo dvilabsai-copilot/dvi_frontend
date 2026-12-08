@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, GripVertical, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronsUpDown, GripVertical, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
 import { SightseeingDayTimeline } from "@/pages/itinerary-details/components/LearnTimelineComparison";
 import type { LearnTimeline } from "@/services/itinerary";
@@ -28,7 +30,9 @@ const feasibility = { verified: "Verified feasible", provisional: "Provisionally
 const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const cityFields = { from: "From city", to: "To city", via: "Via city" } as const;
 type CityFilters = Record<keyof typeof cityFields, string>;
+const cityKeys = Object.keys(cityFields) as (keyof CityFilters)[];
 const emptyFilters: CityFilters = { from: "", to: "", via: "" };
+type CityOptions = Record<keyof CityFilters, string[]>;
 const time = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const toMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
@@ -49,6 +53,49 @@ function dayTimeline(stops: Stop[], schedule?: CheckedSchedule | null): LearnTim
     }) : stops.map(stop => ({ id: stop.id, name: stop.name, kind: "visit",
       start: null, end: null, priority: null, fixed: false })),
   };
+}
+
+function readCityFilters(): CityFilters {
+  const params = new URLSearchParams(window.location.search);
+  return { from: params.get("from") ?? "", to: params.get("to") ?? "", via: params.get("via") ?? "" };
+}
+
+function CityFilter({ label, value, cities, disabled, onSelect }: {
+  label: string; value: string; cities: string[]; disabled: boolean; onSelect: (city: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const select = (city: string) => {
+    onSelect(city);
+    setOpen(false);
+  };
+  return <div className="min-w-0">
+    <span className="text-sm font-medium">{label}</span>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" aria-label={label} disabled={disabled}
+          className="mt-1 w-full justify-between gap-2 px-3 font-normal">
+          <span className="truncate">{value || "Any city"}</span>
+          <ChevronsUpDown className="shrink-0 opacity-60" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label={label} align="start" className="w-[var(--radix-popover-trigger-width)] min-w-44 p-0">
+        <Command label={`Search ${label.toLowerCase()}`}>
+          <CommandInput placeholder="Search cities…" />
+          <CommandList>
+            <CommandEmpty>No matching cities.</CommandEmpty>
+            <CommandItem value="Any city" onSelect={() => select("")}>
+              <Check className={value ? "opacity-0" : "opacity-100"} aria-hidden="true" />
+              Any city
+            </CommandItem>
+            {cities.map(city => <CommandItem key={city} value={city} onSelect={() => select(city)}>
+              <Check className={city === value ? "opacity-100" : "opacity-0"} aria-hidden="true" />
+              <span>{city}</span>
+            </CommandItem>)}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  </div>;
 }
 
 function Status({ status }: { status: keyof typeof statusLabels }) {
@@ -81,8 +128,9 @@ function CheckResult({ check }: { check: CurrentCheck }) {
 
 export default function SightseeingTemplates() {
   const [library, setLibrary] = useState<Library | null>(null);
-  const [filters, setFilters] = useState(emptyFilters);
-  const [search, setSearch] = useState(emptyFilters);
+  const [filters, setFilters] = useState(readCityFilters);
+  const [search, setSearch] = useState(filters);
+  const [cityOptions, setCityOptions] = useState<CityOptions | null>(null);
   const [history, setHistory] = useState<Version[]>([]);
   const [selected, setSelected] = useState<Version | null>(null);
   const [order, setOrder] = useState<Stop[]>([]);
@@ -97,10 +145,14 @@ export default function SightseeingTemplates() {
   async function loadLibrary(cities: CityFilters, before?: number) {
     const params = new URLSearchParams();
     for (const [field, value] of Object.entries(cities)) if (value.trim()) params.set(field, value.trim());
+    if (params.size) params.set("exact", "1");
     if (before != null) params.set("before", String(before));
     const result = await api(`sightseeing-templates?${params}`, options) as Library;
     setLibrary(result);
     return result;
+  }
+  async function loadCityOptions() {
+    setCityOptions(await api("sightseeing-templates/cities", options) as CityOptions);
   }
   async function loadVersion(id: number) {
     const versions = await api(`sightseeing-templates/${id}/versions`, options) as Version[];
@@ -131,7 +183,7 @@ export default function SightseeingTemplates() {
   useEffect(() => {
     void run(async () => {
       const id = Number(new URLSearchParams(window.location.search).get("version"));
-      await loadLibrary(emptyFilters);
+      await Promise.all([loadLibrary(filters), loadCityOptions()]);
       if (Number.isSafeInteger(id) && id > 0) await loadVersion(id);
     });
   }, []);
@@ -171,7 +223,7 @@ export default function SightseeingTemplates() {
     await run(async () => {
       const result = await api("sightseeing-templates/from-draft", { ...options, method: "POST", body: { quote, day, draftId,
         ...(date ? { date } : {}), ...(start ? { start: toMinutes(start), end: toMinutes(end) } : {}) } }) as { id: number };
-      await loadLibrary(search);
+      await Promise.all([loadLibrary(search), loadCityOptions()]);
       await loadVersion(result.id);
     }, "Draft version created. Run current-data validation before approval.");
   }
@@ -209,11 +261,9 @@ export default function SightseeingTemplates() {
     <div className="grid overflow-hidden rounded-xl border bg-white lg:grid-cols-[17rem_minmax(0,1fr)]">
       <form aria-label="Search sightseeing templates" className="grid items-end gap-3 border-b p-4 sm:grid-cols-3 lg:col-span-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
         onSubmit={event => { event.preventDefault(); searchLibrary(filters); }}>
-        {(Object.keys(cityFields) as (keyof CityFilters)[]).map(field => <label key={field} className="text-sm font-medium">
-          {cityFields[field]}
-          <Input className="mt-1" value={filters[field]} maxLength={100}
-            onChange={event => setFilters({ ...filters, [field]: event.target.value })} />
-        </label>)}
+        {cityKeys.map(field => <CityFilter key={field} label={cityFields[field]} value={filters[field]}
+          cities={cityOptions?.[field] ?? []} disabled={working || !cityOptions}
+          onSelect={city => setFilters(current => ({ ...current, [field]: city }))} />)}
         <div className="flex flex-wrap gap-2 sm:col-span-3 xl:col-span-1">
           <Button type="submit" disabled={working}><Search /> Search plans</Button>
           <Button type="button" variant="ghost" disabled={working || (!Object.values(filters).some(Boolean) && !Object.values(search).some(Boolean))}
