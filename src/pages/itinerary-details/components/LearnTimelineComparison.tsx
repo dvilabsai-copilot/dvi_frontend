@@ -28,14 +28,36 @@ export function SightseeingDayTimeline({ timeline, label, changes = [] }: {
 }
 
 export function LearnTimelineComparison({ comparison }: { comparison: LearnComparison }) {
-  const { before, after, days, decisionId, saved, rolledBack, reason } = comparison;
+  const { before, after, days, decisionId, saved, rolledBack, reason, winner } = comparison;
+  const sources = { saved: 'Existing itinerary', rules: 'DVi rules', reuse: 'Reusable plan', ai: 'AI-assisted plan', manual: 'Manual plan' };
   const reviewedLabel = saved ? (rolledBack ? "AI-reviewed timeline (rolled back)" : "AI-improved itinerary (saved)") : "AI-reviewed proposal (not saved)";
   const explanation = saved ? (rolledBack ? "Why it was originally saved" : "Why this plan was saved") : "Why the saved itinerary was kept";
 
   return (
     <div className="min-w-0 space-y-5">
-      <p className="text-xs font-medium text-slate-600">AI review #{decisionId}</p>
-      {days.map(({ day, date, rules, baseline, reviewed, changes }) => {
+      <p className="text-xs font-medium text-slate-600">{winner ? `Comparison #${decisionId} · ${sources[winner]} selected` : `AI review #${decisionId}`}</p>
+      {days.map(({ day, date, rules, baseline, reviewed, changes, savedBefore, deterministic, candidate, persisted }) => {
+        if (winner && savedBefore) {
+          const panels = [
+            { label: "Previously saved itinerary", timeline: savedBefore, issue: comparison.baselineIssue },
+            { label: "DVi system proposal", timeline: deterministic, issue: comparison.rulesIssue },
+            ...(comparison.candidateSource === "ai" || comparison.candidateSource === "reuse"
+              ? [{ label: comparison.candidateSource === "ai" ? "AI-assisted proposal" : "Reusable plan",
+                timeline: candidate, issue: comparison.candidateIssue }] : []),
+            ...(saved ? [{ label: rolledBack ? "Saved itinerary before rollback" : "Saved itinerary", timeline: persisted, changes }] : []),
+          ];
+          return <section key={day} className="min-w-0 space-y-4" aria-label={`Day ${day} timeline comparison`}>
+            <p className="text-sm font-medium text-slate-600">Day {day} · {date} · IST</p>
+            {panels.map(panel => <div key={panel.label} className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-900">{panel.label}</h3>
+              {"issue" in panel && panel.issue && <p className="mt-1 text-sm text-amber-800">{panel.issue}</p>}
+              {panel.timeline
+                ? <SightseeingDayTimeline timeline={panel.timeline} label={`Day ${day} ${panel.label}`}
+                  changes={"changes" in panel ? panel.changes : undefined} />
+                : <p className="mt-1 text-sm text-slate-600">No validated schedule was available.</p>}
+            </div>)}
+          </section>;
+        }
         const baselineLabel = rules ? "DVi system proposal" : "Saved itinerary before AI";
         return (
           <section key={day} className="min-w-0 space-y-4" aria-label={`Day ${day} timeline comparison`}>
@@ -54,7 +76,7 @@ export function LearnTimelineComparison({ comparison }: { comparison: LearnCompa
       <section className="border-t border-slate-200 pt-4" aria-label={explanation}>
         <h3 className="text-sm font-semibold text-slate-900">{explanation}</h3>
         <p className="mt-1 text-sm text-slate-700">{reason}</p>
-        {before && after && (
+        {before && after && (saved || !winner) && (
           <p className="mt-2 text-sm tabular-nums text-slate-700">
             Compared with the saved itinerary for the full run, driving time went from {before.minutes} to {after.minutes} min
             and distance from {before.km.toFixed(1)} to {after.km.toFixed(1)} km.

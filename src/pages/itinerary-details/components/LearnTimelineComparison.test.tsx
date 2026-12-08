@@ -22,6 +22,24 @@ it("shows DVi above the unsaved AI proposal and explains the comparison", () => 
   expect(screen.getByText(/proposal increases driving distance/)).toBeVisible();
 });
 
+it("shows the three actual alternatives and the persisted rules winner independently", () => {
+  const stop = { id: 1, kind: "visit", name: "Garden", start: 600, end: 660, fixed: false, priority: 2 };
+  const original = { road: { minutes: 60, km: 23 }, stops: [{ ...stop, name: "Original visit" }] };
+  const rules = { road: { minutes: 40, km: 18 }, stops: [stop] };
+  const ai = { road: { minutes: 50, km: 21 }, stops: [{ ...stop, name: "AI suggestion" }] };
+  render(<LearnTimelineComparison comparison={{
+    decisionId: 300, saved: true, rolledBack: false, winner: "rules", candidateSource: "ai",
+    reason: "DVi rules reduced driving.", before: original.road, after: rules.road,
+    days: [{ day: 1, date: "2026-12-20", rules: true, changes: [], baseline: rules, reviewed: rules,
+      savedBefore: original, deterministic: rules, candidate: ai, persisted: rules }],
+  }} />);
+  expect(screen.getByText(/DVi rules selected/)).toBeVisible();
+  expect(within(screen.getByRole("region", { name: "Day 1 Previously saved itinerary" })).getByText("Original visit")).toBeVisible();
+  expect(within(screen.getByRole("region", { name: "Day 1 AI-assisted proposal" })).getByText("AI suggestion")).toBeVisible();
+  expect(within(screen.getByRole("region", { name: "Day 1 Saved itinerary" })).getByText("Garden")).toBeVisible();
+  expect(screen.getByText("50 min driving · 21.0 km")).toBeVisible();
+});
+
 it("lets Learn history fit the dialog and supplies labels for stacked table cells", () => {
   render(<MarkdownPreview showTables fitWidth markdown={[
     "| Hotspot | Change | Before | After | Reason |",

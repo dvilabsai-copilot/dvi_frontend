@@ -71,7 +71,10 @@ export type LearnTimeline = { road: LearnRoadEstimate | null; stops: {
 export type LearnComparison = {
   decisionId: number; saved: boolean; rolledBack: boolean; reason: string;
   before: LearnRoadEstimate | null; after: LearnRoadEstimate | null;
+  winner?: 'saved' | 'rules' | 'reuse' | 'ai' | 'manual'; candidateSource?: 'rules' | 'reuse' | 'ai' | 'manual';
+  baselineIssue?: string | null; rulesIssue?: string | null; candidateIssue?: string | null;
   days: { day: number; date: string; rules: boolean; baseline: LearnTimeline; reviewed: LearnTimeline;
+    savedBefore?: LearnTimeline; deterministic?: LearnTimeline | null; candidate?: LearnTimeline | null; persisted?: LearnTimeline;
     changes: { name: string; type: string; reason: string }[] }[];
 };
 
