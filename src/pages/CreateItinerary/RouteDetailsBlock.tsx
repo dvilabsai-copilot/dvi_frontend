@@ -30,6 +30,8 @@ import {
 import { LocationOption } from "@/services/itineraryDropdownsMock";
 import { locationsApi } from "@/services/locations";
 import { useHouseboatPreference } from "./helpers/useHouseboatPreference";
+import { prioritizeExistingItineraryLocation } from "./helpers/prioritizeExistingItineraryLocation";
+import { resolveSelectedDepartureRouteEndpoint } from "./helpers/resolveSelectedDepartureRouteEndpoint";
 
 type ViaRouteItem = {
   itinerary_via_location_ID: number;
@@ -185,9 +187,8 @@ export const RouteDetailsBlock = ({
   );
 
   // Find the departure location object from locations array
-  const departureLocationObj = departureLocation
-    ? locations.find((loc) => loc.name === departureLocation)
-    : null;
+  // DVI_PR1212_DEPARTURE_ROUTE_RETRY_20261208: the validated Departure may be available only as a matched destination.
+  const departureLocationObj = resolveSelectedDepartureRouteEndpoint(locations, departureLocation);
 
   // Row-specific NEXT DESTINATION options (per source)
   const [destinationOptionsMap, setDestinationOptionsMap] = useState<
@@ -701,7 +702,7 @@ const viaCount = row.via_routes?.length || viaLabels.length;
                 }
               }
 
-              const safeOptions = sanitizeOptions(rowSpecificOptions);
+              const safeOptions = prioritizeExistingItineraryLocation(sanitizeOptions(rowSpecificOptions), departureLocation);
               const safeNextDestinationValue = resolveMatchingOptionValue(
                 safeOptions,
                 nextDestinationValue

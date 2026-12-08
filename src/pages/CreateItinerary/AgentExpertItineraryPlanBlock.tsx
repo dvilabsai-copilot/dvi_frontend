@@ -83,6 +83,7 @@ import {
 import { useItineraryPlanDates } from "./helpers/useItineraryPlanDates";
 import { useItineraryPlanDefaults } from "./helpers/useItineraryPlanDefaults";
 import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
+import { DepartureLocationLoadStatus } from "./helpers/DepartureLocationLoadStatus";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
 import { AgentCreateModeTabs } from "./AgentCreateModeTabs";
 import { getAuthenticatedUser } from "@/services/accessControl";
@@ -1186,10 +1187,15 @@ const handleHotelFacilityChange = (vals: string[]) => {
 const {
   agentOptions,
   locationOptions,
+  departureLocationOptions,
+  departureLocationLoading,
+  departureLocationError,
+  retryDepartureLocationOptions,
   hotelCategoryAutoOptions,
   hotelFacilityAutoOptions,
   nationalityOptions,
 } = useItineraryPlanOptions({
+  arrivalLocation,
   agents,
   locations,
   hotelCategoryOptions,
@@ -2209,10 +2215,12 @@ const {
           mode="single"
           value={departureLocation}
           onChange={(value) => setDepartureLocation(value as string)}
-          options={locationOptions}
+          options={departureLocationOptions}
+  completeDepartureDropdown
           placeholder="Choose Location"
           noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
         />
+<DepartureLocationLoadStatus loading={departureLocationLoading} error={departureLocationError} onRetry={retryDepartureLocationOptions} />
         {validationErrors?.departureLocation && (
           <p className="mt-1 text-xs text-red-600">{validationErrors.departureLocation}</p>
         )}
@@ -2470,10 +2478,12 @@ className="h-9"
   mode="single"
   value={departureLocation}
   onChange={(val) => setDepartureLocation(val as string)}
-  options={locationOptions}
+  options={departureLocationOptions}
+  completeDepartureDropdown
   placeholder="Choose Location"
   noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
 />
+<DepartureLocationLoadStatus loading={departureLocationLoading} error={departureLocationError} onRetry={retryDepartureLocationOptions} />
             {validationErrors?.departureLocation && (
               <p className="mt-1 text-xs text-red-500">
                 {validationErrors.departureLocation}
