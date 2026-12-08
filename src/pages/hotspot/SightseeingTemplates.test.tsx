@@ -16,7 +16,14 @@ const monday = {
   approvedAt: null, approvedBy: 1, verification: null,
 };
 
-const cities = { from: ["Madurai", "Trichy"], to: ["Madurai", "Madurai Airport"], via: ["Karaikudi", "Pudukkottai"] };
+const cities = {
+  from: ["Madurai", "Trichy"], to: ["Madurai", "Madurai Airport"], via: ["Karaikudi", "Pudukkottai"],
+  routes: [
+    { from: "Madurai", to: "Madurai Airport", via: null },
+    { from: "Trichy", to: "Madurai", via: "Karaikudi" },
+    { from: "Trichy", to: "Madurai Airport", via: "Pudukkottai" },
+  ],
+};
 
 async function openMonday() {
   vi.mocked(api).mockResolvedValueOnce({ items: [{ latest: monday, approved: monday }], next: null })
@@ -36,7 +43,7 @@ describe("Reusable sightseeing editor", () => {
     const routed = {
       ...monday,
       definition: { ...monday.definition, profile: { ...monday.definition.profile, from: { name: "Trichy" },
-        vias: [{ name: "Pudukkottai" }, { name: "Karaikudi" }] } },
+        vias: [{ name: "Karaikudi" }] } },
       verification: { source: "approved-ai-improvement", eligible: [], validation: { proposed: {
         road: { minutes: 17, km: 4.2 },
         stops: [{ id: 1, name: "Temple", kind: "visit", departPrevious: 540, arrive: 567, start: 575, end: 635, fallback: false }],
@@ -63,7 +70,7 @@ describe("Reusable sightseeing editor", () => {
     fireEvent.click(filters.getByRole("button", { name: "Search plans" }));
     expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi&exact=1", expect.anything());
 
-    fireEvent.click(await screen.findByRole("button", { name: /Trichy.*Day 2.*Monday.*Pudukkottai.*Karaikudi/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Trichy.*Day 2.*Monday.*Karaikudi/ }));
     const timeline = within(await screen.findByRole("region", { name: "Saved template timeline" }));
     expect(timeline.getByRole("heading", { name: "Day 2 · Monday" })).toBeVisible();
     expect(timeline.getByText("Travel to Temple")).toBeVisible();
@@ -90,6 +97,56 @@ describe("Reusable sightseeing editor", () => {
       expect(await screen.findByRole("region", { name: "Saved template timeline" })).toBeVisible();
       expect(api).toHaveBeenCalledWith("sightseeing-templates?from=Trichy&to=Madurai&via=Karaikudi&exact=1", expect.anything());
       expect(screen.getByRole("button", { name: "Via city" })).toHaveTextContent("Karaikudi");
+    } finally {
+      window.history.replaceState({}, "", url);
+    }
+  });
+
+  it("clears downstream selections and shows only cities matching the current route", async () => {
+    const url = window.location.href;
+    window.history.replaceState({}, "", "?from=Trichy&to=Madurai&via=Karaikudi");
+    try {
+      vi.mocked(api).mockResolvedValueOnce({ items: [], next: null }).mockResolvedValueOnce(cities)
+        .mockResolvedValueOnce({ items: [], next: null });
+      render(<SightseeingTemplates />);
+      const user = userEvent.setup();
+      const filters = within(screen.getByRole("form", { name: "Search sightseeing templates" }));
+      const from = filters.getByRole("button", { name: "From city" });
+      const to = filters.getByRole("button", { name: "To city" });
+      const via = filters.getByRole("button", { name: "Via city" });
+      await waitFor(() => expect(to).toBeEnabled());
+      expect(to).toHaveTextContent("Madurai");
+      expect(via).toHaveTextContent("Karaikudi");
+
+      await user.click(to);
+      await user.click(await screen.findByRole("option", { name: "Madurai Airport" }));
+      await waitFor(() => expect(to).toHaveFocus());
+      expect(via).toHaveTextContent("Any city");
+      await user.click(via);
+      expect(await screen.findByRole("option", { name: "Pudukkottai" })).toBeVisible();
+      expect(screen.queryByRole("option", { name: "Karaikudi" })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("option", { name: "Pudukkottai" }));
+      await waitFor(() => expect(via).toHaveFocus());
+
+      await user.click(from);
+      await user.click(await screen.findByRole("option", { name: "Madurai", exact: true }));
+      await waitFor(() => expect(from).toHaveFocus());
+      expect(to).toHaveTextContent("Any city");
+      expect(via).toHaveTextContent("Any city");
+
+      await user.click(to);
+      expect(await screen.findByRole("option", { name: "Madurai Airport" })).toBeVisible();
+      expect(screen.queryByRole("option", { name: "Madurai", exact: true })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("option", { name: "Madurai Airport" }));
+      await waitFor(() => expect(to).toHaveFocus());
+      await user.click(via);
+      expect(await screen.findByRole("option", { name: "Any city" })).toBeVisible();
+      expect(screen.queryByRole("option", { name: /Karaikudi|Pudukkottai/ })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("option", { name: "Any city" }));
+      await waitFor(() => expect(via).toHaveFocus());
+
+      await user.click(filters.getByRole("button", { name: "Search plans" }));
+      expect(api).toHaveBeenLastCalledWith("sightseeing-templates?from=Madurai&to=Madurai+Airport&exact=1", expect.anything());
     } finally {
       window.history.replaceState({}, "", url);
     }

@@ -32,7 +32,25 @@ const cityFields = { from: "From city", to: "To city", via: "Via city" } as cons
 type CityFilters = Record<keyof typeof cityFields, string>;
 const cityKeys = Object.keys(cityFields) as (keyof CityFilters)[];
 const emptyFilters: CityFilters = { from: "", to: "", via: "" };
-type CityOptions = Record<keyof CityFilters, string[]>;
+type TemplateRoute = { from: string; to: string; via: string | null };
+type CityOptions = Record<keyof CityFilters, string[]> & { routes?: TemplateRoute[] };
+
+const cityKey = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+function routeOptions(options: CityOptions | null, filters: CityFilters): Record<keyof CityFilters, string[]> {
+  if (!options) return { from: [], to: [], via: [] };
+  if (!options.routes) return options;
+  const from = cityKey(filters.from);
+  const to = cityKey(filters.to);
+  const originRoutes = options.routes.filter(route => !from || cityKey(route.from) === from);
+  const viaRoutes = originRoutes.filter(route => !to || cityKey(route.to) === to);
+  const destinations = new Set(originRoutes.map(route => cityKey(route.to)));
+  const waypoints = new Set(viaRoutes.flatMap(route => route.via ? [cityKey(route.via)] : []));
+  return {
+    from: options.from,
+    to: options.to.filter(city => destinations.has(cityKey(city))),
+    via: options.via.filter(city => waypoints.has(cityKey(city))),
+  };
+}
 const time = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const toMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
@@ -200,6 +218,15 @@ export default function SightseeingTemplates() {
     });
   }
 
+  function selectCity(field: keyof CityFilters, city: string) {
+    setFilters(current => {
+      if (city === current[field]) return current;
+      if (field === "from") return { ...emptyFilters, from: city };
+      if (field === "to") return { ...current, to: city, via: "" };
+      return { ...current, via: city };
+    });
+  }
+
   function move(from: number, to: number) {
     if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return;
     const next = [...order];
@@ -231,6 +258,7 @@ export default function SightseeingTemplates() {
   const editable = selected?.id === history[0]?.id;
   const dirty = Boolean(selected && JSON.stringify(order) !== JSON.stringify(selected.stops));
   const previousOrder = history.find(version => version.version === (selected?.version ?? 0) - 1)?.stops;
+  const availableCities = routeOptions(cityOptions, filters);
   const candidates = [...new Map([...(check?.eligible ?? selected?.verification?.eligible ?? []), ...order,
     ...order.flatMap(stop => stop.alternateId ? [{ id: stop.alternateId, name: stop.alternateName || `Hotspot ${stop.alternateId}` }] : [])]
     .map(stop => [stop.id, { id: stop.id, name: stop.name }])).values()];
@@ -262,8 +290,8 @@ export default function SightseeingTemplates() {
       <form aria-label="Search sightseeing templates" className="grid items-end gap-3 border-b p-4 sm:grid-cols-3 lg:col-span-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
         onSubmit={event => { event.preventDefault(); searchLibrary(filters); }}>
         {cityKeys.map(field => <CityFilter key={field} label={cityFields[field]} value={filters[field]}
-          cities={cityOptions?.[field] ?? []} disabled={working || !cityOptions}
-          onSelect={city => setFilters(current => ({ ...current, [field]: city }))} />)}
+          cities={availableCities[field]} disabled={working || !cityOptions}
+          onSelect={city => selectCity(field, city)} />)}
         <div className="flex flex-wrap gap-2 sm:col-span-3 xl:col-span-1">
           <Button type="submit" disabled={working}><Search /> Search plans</Button>
           <Button type="button" variant="ghost" disabled={working || (!Object.values(filters).some(Boolean) && !Object.values(search).some(Boolean))}
