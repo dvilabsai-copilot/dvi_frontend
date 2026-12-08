@@ -10,7 +10,8 @@ describe("Exact Fit Here timeline", () => {
       hotspot_ID: index + 1,
       timeRange: "09:00 AM - 09:30 AM",
     }));
-    render(<ManualFitHerePreviewDialog open onClose={vi.fn()} onConfirm={vi.fn()} attempt={{
+    render(<ManualFitHerePreviewDialog open onClose={vi.fn()} onConfirm={vi.fn()}
+      selectedHotspot={{ timeSpend: 1, durationMinutes: 65 }} attempt={{
       attemptId: "exact-qa", selectedHotspotId: 2, planId: 1, routeId: 1,
       resultType: "CANNOT_FIT", canConfirm: false,
       rejectedReasons: ["This position does not preserve Lunch Break (13:00–13:45)."],
@@ -20,6 +21,7 @@ describe("Exact Fit Here timeline", () => {
     }} />);
 
     expect(screen.getByText("Attempted Timeline")).toBeVisible();
+    expect(screen.getByText("1 hr 5 min")).toBeVisible();
     expect(screen.getAllByText(/does not preserve Lunch Break/).length).toBeGreaterThan(0);
     const timeline = within(screen.getByTestId("fit-here-main-timeline"));
     expect(timeline.getByText("Visit 15")).toBeVisible();

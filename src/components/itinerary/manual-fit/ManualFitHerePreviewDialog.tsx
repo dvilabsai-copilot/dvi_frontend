@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
 import { AlertTriangle, CheckCircle2, Circle, Loader2 } from "lucide-react";
+import { formatHotspotDuration, getHotspotDurationMinutes } from "@/pages/itinerary-details/utils/hotspotDuration.utils";
 import { ManualFitHerePreviewDialogView } from "./ManualFitHerePreviewDialogView";
 import {
   FIT_HERE_LOADING_STEPS,
@@ -157,17 +158,11 @@ const getShortName = (name: string): string => {
     .join(" ");
 };
 const getHotspotDurationLabel = (hotspot: any): string => {
-  const raw = hotspot?.timeSpend || hotspot?.duration || hotspot?.durationLabel || "";
+  const minutes = getHotspotDurationMinutes(hotspot);
+  if (minutes > 0) return formatHotspotDuration(minutes);
+  const raw = hotspot?.duration || hotspot?.durationLabel || "";
   if (!raw) return "";
-  if (typeof raw === "number") {
-    if (raw >= 60) {
-      const hours = Math.floor(raw / 60);
-      const minutes = raw % 60;
-      return minutes > 0 ? `${hours} hr ${minutes} min` : `${hours} hr`;
-    }
-    return `${raw} min`;
-  }
-  return String(raw);
+  return typeof raw === "number" ? formatHotspotDuration(raw) : String(raw);
 };
 const getHotspotTimingLabel = (hotspot: any): string =>
   String(hotspot?.timings || hotspot?.openingHours || hotspot?.operatingHours || "");
