@@ -30,6 +30,7 @@ import {
 import { LocationOption } from "@/services/itineraryDropdownsMock";
 import { locationsApi } from "@/services/locations";
 import { useHouseboatPreference } from "./helpers/useHouseboatPreference";
+import { prioritizeExistingItineraryLocation } from "./helpers/prioritizeExistingItineraryLocation";
 
 type ViaRouteItem = {
   itinerary_via_location_ID: number;
@@ -204,7 +205,7 @@ const houseboats = useHouseboatPreference(
 
   // Find the departure location object from locations array
   const departureLocationObj = departureLocation
-    ? locations.find((loc) => loc.name === departureLocation)
+    ? locations.find((loc) => normalizeLocationText(loc.name).toLocaleLowerCase() === normalizeLocationText(departureLocation ?? "").toLocaleLowerCase())
     : null;
 
   // Row-specific NEXT DESTINATION options (per source)
@@ -725,7 +726,7 @@ const viaCount = row.via_routes?.length || viaLabels.length;
                 }
               }
 
-              const safeOptions = sanitizeOptions(rowSpecificOptions);
+              const safeOptions = prioritizeExistingItineraryLocation(sanitizeOptions(rowSpecificOptions), departureLocation);
               const safeNextDestinationValue = resolveMatchingOptionValue(
                 safeOptions,
                 nextDestinationValue

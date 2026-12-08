@@ -1238,10 +1238,12 @@ const handleHotelFacilityChange = (vals: string[]) => {
 const {
   agentOptions,
   locationOptions,
+  departureLocationOptions,
   hotelCategoryAutoOptions,
   hotelFacilityAutoOptions,
   nationalityOptions,
 } = useItineraryPlanOptions({
+  arrivalLocation,
   agents,
   locations,
   hotelCategoryOptions,
@@ -2169,7 +2171,8 @@ const {
           mode="single"
           value={departureLocation}
           onChange={(value) => setDepartureLocation(value as string)}
-          options={locationOptions}
+          options={departureLocationOptions}
+  completeDepartureDropdown
           placeholder="Choose Location"
           noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
           onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
@@ -2436,7 +2439,8 @@ className="h-9"
   mode="single"
   value={departureLocation}
   onChange={(val) => setDepartureLocation(val as string)}
-  options={locationOptions}
+  options={departureLocationOptions}
+  completeDepartureDropdown
   placeholder="Choose Location"
   noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
   onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
