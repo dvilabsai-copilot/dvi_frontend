@@ -8,7 +8,8 @@ import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { ItineraryClipboardMode } from "@/services/itinerary";
 import { ItineraryService } from "@/services/itinerary";
-import { api } from "@/lib/api";
+import { api, isImpersonationBrowserSession } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import {
   DEFAULT_EXTERNAL_STAY_MESSAGE,
 } from "./itinerary-details/hooks/useExternalStayEntries";
@@ -69,6 +70,7 @@ import { useHotspotState } from "./itinerary-details/hooks/useHotspotState";
 import { useFitHereProgressTimer } from "./itinerary-details/hooks/useFitHereProgressTimer";
 import { useItineraryCostViewModel } from "./itinerary-details/hooks/useItineraryCostViewModel";
 import { useItineraryRouteState } from "./itinerary-details/hooks/useItineraryRouteState";
+import { useAutomaticSightseeing } from "./itinerary-details/hooks/useAutomaticSightseeing";
 import { useItineraryQuotationState } from "./itinerary-details/hooks/useItineraryQuotationState";
 import { useHotelSelectionState } from "./itinerary-details/hooks/useHotelSelectionState";
 import { useMediaShareState } from "./itinerary-details/hooks/useMediaShareState";
@@ -198,6 +200,9 @@ const {
   const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
+  const { scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
+    itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary,
+  );
 
   const routeSupportWorkflow = useItineraryRouteSupportWorkflow({
     routeState,
@@ -1887,6 +1892,13 @@ travelSections={{
    hideActions: embeddedLeg || isHistoricalRevision,
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
+  improveSightseeingAction: !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
+    itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
+      <Button type="button" variant="outline" size="sm" disabled={isImproving}
+        onClick={() => void improveSightseeingWithAi()}>
+        {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
+      </Button>
+    ) : undefined,
   embeddedLeg,
   legNumber,
   hideCurrentSummary: !embeddedLeg && !currentLegVisible,
@@ -2099,7 +2111,19 @@ onBackToTop: () =>
           onConfirm: () => void handleDeleteGuideAssignment(),
         },
       }}
-      addHotspotDialog={addHotspotDialogProps}
+      addHotspotDialog={{
+        ...addHotspotDialogProps,
+        list: {
+          ...addHotspotDialogProps.list,
+          onScheduleSelected: itinerary.automaticOptimization?.enabled && !effectiveReadOnly && !isConfirmedItinerary
+            ? async selection => {
+              const context = addHotspotDialogProps.list.returnContext;
+              const submitted = await scheduleSelectedSightseeing(Number(context?.planId), Number(context?.routeId), selection);
+              if (submitted) addHotspotDialogProps.onOpenChange(false);
+              return submitted;
+            } : undefined,
+        },
+      }}
       arrivalPolicyDialog={arrivalPolicyDialogProps}
       hotelDialogs={hotelDialogProps}
       mediaDialogs={mediaDialogProps}

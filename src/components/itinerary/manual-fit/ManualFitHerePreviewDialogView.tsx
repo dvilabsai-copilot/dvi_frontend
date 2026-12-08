@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 type FitHereStepStatus = "pending" | "running" | "passed" | "warning" | "failed" | "info" | "PASSED" | "WARNING" | "FAILED";
 
 export function ManualFitHerePreviewDialogView({ context }: { context: Record<string, any> }) {
-  const { AttemptTimelinePreview, FIT_HERE_LOADING_STEPS, acknowledgedRemovedHotspotIds, allRemovalAcknowledged, attempt, attempted, attemptedVisitTime, baseTimeline, buildLoadingSteps, changesRequiredDisplay, config, confirmButtonLabel, confirmLoading, displayedRemovedItems, failedReason, formatPriorityText, getAttemptedTimeLabel, getHotspotDurationLabel, getHotspotTimingLabel, getRemovalExplanationText, getRowName, getRowOperatingHoursLabel, getRowTime, getShortName, getStepIcon, getStepTextClass, hasDisplayedRemovals, hasOpeningHoursRescueAttempts, hasTimingRisk, hasUnauthorizedP3Removal, hasUnauthorizedProtectedRemoval, hasUnprovenProtectedRemoval, hotspotName, isSelectedClosedAtAttemptedTime, loading, loadingStepIndex, name, normalizeFitHereStatus, onClose, onConfirm, onRetry, open, openingHoursRescueAttempts, operating, operatingHours, plannedRemovalIds, reason, removalAcknowledgementLabel, removed, requiresRemovalAcknowledgement, resultMessage, selectedHotspot, selectedHotspotId, selectedOpeningConflict, setAcknowledgedRemovedHotspotIds, setShowRescueAttempts, shouldUseDangerConfirm, showRescueAttempts, timeline, timingRisk, value } = context;
+  const { AttemptTimelinePreview, FIT_HERE_LOADING_STEPS, acknowledgedRemovedHotspotIds, allRemovalAcknowledged, attempt, attempted, attemptedVisitTime, baseTimeline, buildLoadingSteps, changesRequiredDisplay, config, confirmButtonLabel, confirmLoading, displayedRemovedItems, failedReason, formatPriorityText, getAttemptedTimeLabel, getHotspotDurationLabel, getHotspotTimingLabel, getRemovalExplanationText, getRowName, getRowOperatingHoursLabel, getRowTime, getStepIcon, getStepTextClass, hasDisplayedRemovals, hasOpeningHoursRescueAttempts, hasTimingRisk, hasUnauthorizedP3Removal, hasUnauthorizedProtectedRemoval, hasUnprovenProtectedRemoval, hotspotName, isSelectedClosedAtAttemptedTime, loading, loadingStepIndex, name, normalizeFitHereStatus, onClose, onConfirm, onRetry, open, openingHoursRescueAttempts, operating, operatingHours, plannedRemovalIds, reason, removalAcknowledgementLabel, removed, requiresRemovalAcknowledgement, resultMessage, selectedHotspot, selectedHotspotId, selectedOpeningConflict, setAcknowledgedRemovedHotspotIds, setShowRescueAttempts, shouldUseDangerConfirm, showRescueAttempts, timeline, timingRisk, value } = context;
   return (
     <Dialog
       open={open}
@@ -311,7 +311,7 @@ export function ManualFitHerePreviewDialogView({ context }: { context: Record<st
 
                 <section>
                   <p className="mb-3 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                    Finalized Timeline Preview
+                    {attempt?.canConfirm ? "Finalized Timeline Preview" : "Attempted Timeline"}
                   </p>
 
                   <div
@@ -347,7 +347,7 @@ onClick={() => {
                           <span className="text-[11px] font-medium text-slate-500">Start</span>
                         </div>
 
-                        {timeline.slice(0, 14).map((row: any, index: number) => {
+                        {timeline.map((row: any, index: number) => {
                           const name = getRowName(row);
                           const rowHotspotId = Number(row?.hotspotId || row?.locationId || row?.hotspot_ID || 0);
                           const isManual =
@@ -399,7 +399,7 @@ onClick={() => {
                                             : "text-slate-800",
                                   ].join(" ")}
                                 >
-                                  {getShortName(name)}
+                                  {name}
                                 </span>
 
                                 <span className="mt-1 text-[10px] text-slate-500">
@@ -418,7 +418,7 @@ onClick={() => {
                                   </span>
                                 ) : isManual ? (
                                   <span className="mt-1 text-[10px] font-bold uppercase text-emerald-700">
-                                    Inserted
+                                    {isSelectedInsertedHotspot ? "Selected" : "Manual visit"}
                                   </span>
                                 ) : null}
 
@@ -438,12 +438,6 @@ onClick={() => {
                           );
                         })}
 
-                        <div className="hidden h-px w-8 bg-emerald-200 md:block" />
-
-                        <div className="flex flex-col items-center">
-                          <div className="mb-2 h-3 w-3 rounded-full bg-slate-500" />
-                          <span className="text-[11px] font-medium text-slate-500">Hotel</span>
-                        </div>
                       </div>
                     )}
                     {hasOpeningHoursRescueAttempts ? (

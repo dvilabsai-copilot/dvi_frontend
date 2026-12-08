@@ -423,8 +423,14 @@ useEffect(() => {
       for (const item of [...pendingGalleryFiles, ...queuedPhotos]) {
         if (uploadedGalleryFilesRef.current.has(item)) continue;
         try {
-          const file = item instanceof File ? item : await prepareHotspotGalleryPhoto(item);
-          await hotspotService.uploadGallery(hotspotIdForUpload, file);
+          if (item instanceof File) {
+            await hotspotService.uploadGallery(hotspotIdForUpload, item);
+          } else {
+            const { title, creator, sourceUrl, license, licenseUrl } = item;
+            await hotspotService.uploadGallery(hotspotIdForUpload, await prepareHotspotGalleryPhoto(item), {
+              title, photographer: creator, sourceUrl, license, licenseUrl,
+            });
+          }
           uploadedGalleryFilesRef.current.add(item);
         } catch (error) {
           toast.error(`Hotspot saved, but a gallery photo failed. Click ${isEdit ? "Update" : "Save"} again to retry the remaining images.`);

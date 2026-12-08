@@ -33,14 +33,21 @@ function renderInline(text: string): React.ReactNode[] {
 export function MarkdownPreview({
   markdown,
   className,
+  showTables = false,
+  fitWidth = false,
 }: {
   markdown: string;
   className?: string;
+  showTables?: boolean;
+  fitWidth?: boolean;
 }) {
   const lines = String(markdown || "").split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let codeLines: string[] | null = null;
   let codeBlockIndex = 0;
+  let tableEnd = 0;
+  const cells = (line: string) => line.trim().slice(1, -1).split(/(?<!\\)\|/)
+    .map(value => value.trim().replace(/\\([\\|<>*_[\]`])/g, "$1"));
 
   const flushCode = () => {
     if (!codeLines) return;
@@ -48,7 +55,8 @@ export function MarkdownPreview({
     blocks.push(
       <pre
         key={key}
-        className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-950 p-4 text-sm leading-6 text-slate-100"
+        className={cn("rounded-xl border border-slate-200 bg-slate-950 p-4 text-sm leading-6 text-slate-100",
+          fitWidth ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "overflow-x-auto")}
       >
         <code>{codeLines.join("\n")}</code>
       </pre>,
@@ -57,6 +65,7 @@ export function MarkdownPreview({
   };
 
   lines.forEach((line, index) => {
+    if (index < tableEnd) return;
     const trimmed = line.trimEnd();
 
     if (trimmed.startsWith("```")) {
@@ -75,6 +84,43 @@ export function MarkdownPreview({
 
     if (!trimmed) {
       blocks.push(<div key={`spacer-${index}`} className="h-3" />);
+      return;
+    }
+
+    if (showTables && trimmed.startsWith("|") && trimmed.endsWith("|") &&
+        /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[index + 1] ?? "")) {
+      const columns = cells(trimmed);
+      const rows: string[][] = [];
+      tableEnd = index + 2;
+      while (tableEnd < lines.length && /^\|.*\|\s*$/.test(lines[tableEnd])) {
+        const row = cells(lines[tableEnd]);
+        if (row.length !== columns.length) break;
+        rows.push(row);
+        tableEnd += 1;
+      }
+      blocks.push(
+        <div key={`table-${index}`} className={cn("rounded-md border border-slate-200", !fitWidth && "overflow-x-auto")}>
+          <table aria-label="Sightseeing changes" role={fitWidth ? "table" : undefined} className={cn("w-full text-left text-sm",
+            fitWidth ? "block [overflow-wrap:anywhere] md:table md:table-fixed" : "min-w-[38rem]")}>
+            <thead role={fitWidth ? "rowgroup" : undefined} className={cn("text-slate-600", fitWidth && "max-md:sr-only")}>
+              <tr role={fitWidth ? "row" : undefined}>{columns.map((column, i) => (
+                <th key={i} scope="col" className="px-3 py-2 font-medium">{column}</th>
+              ))}</tr>
+            </thead>
+            <tbody role={fitWidth ? "rowgroup" : undefined} className={fitWidth ? "block md:table-row-group" : undefined}>
+              {rows.map((row, i) => <tr key={i} role={fitWidth ? "row" : undefined} className={cn("border-t border-slate-200 align-top",
+                fitWidth && "grid grid-cols-2 gap-x-3 p-2 first:border-t-0 md:table-row md:p-0")}>
+                {row.map((value, j) => <td key={j} role={fitWidth ? "cell" : undefined} className={cn(fitWidth
+                  ? "block min-w-0 px-1 py-1 md:table-cell md:px-3 md:py-2" : "px-3 py-2",
+                  fitWidth && (j === 0 || j === row.length - 1) && "max-md:col-span-2")}>
+                  {fitWidth && <span className="block text-xs font-medium text-slate-600 md:hidden" aria-hidden="true">{columns[j]}</span>}
+                  {value}
+                </td>)}
+              </tr>)}
+            </tbody>
+          </table>
+        </div>,
+      );
       return;
     }
 
@@ -141,5 +187,5 @@ export function MarkdownPreview({
 
   flushCode();
 
-  return <div className={cn("space-y-3", className)}>{blocks}</div>;
+  return <div className={cn("space-y-3", fitWidth && "min-w-0 [overflow-wrap:anywhere]", className)}>{blocks}</div>;
 }

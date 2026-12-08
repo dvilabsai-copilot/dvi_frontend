@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
 import { AlertTriangle, CheckCircle2, Circle, Loader2 } from "lucide-react";
+import { formatHotspotDuration, getHotspotDurationMinutes } from "@/pages/itinerary-details/utils/hotspotDuration.utils";
 import { ManualFitHerePreviewDialogView } from "./ManualFitHerePreviewDialogView";
 import {
   FIT_HERE_LOADING_STEPS,
@@ -106,6 +107,7 @@ const getResultConfig = (resultType?: ManualFitHereResultType) => {
 };
 const getFitHereResultMessage = (attempt: ManualFitHerePreviewResponse | null): string => {
   if (!attempt) return "";
+  if (attempt.resultType === "CANNOT_FIT" && attempt.rejectedReasons?.[0]) return attempt.rejectedReasons[0];
   const exactAnchorMismatchMessage = String(attempt?.exactAnchorMismatch?.message || "").trim();
   if (exactAnchorMismatchMessage) {
     return exactAnchorMismatchMessage;
@@ -156,17 +158,11 @@ const getShortName = (name: string): string => {
     .join(" ");
 };
 const getHotspotDurationLabel = (hotspot: any): string => {
-  const raw = hotspot?.timeSpend || hotspot?.duration || hotspot?.durationLabel || "";
+  const minutes = getHotspotDurationMinutes(hotspot);
+  if (minutes > 0) return formatHotspotDuration(minutes);
+  const raw = hotspot?.duration || hotspot?.durationLabel || "";
   if (!raw) return "";
-  if (typeof raw === "number") {
-    if (raw >= 60) {
-      const hours = Math.floor(raw / 60);
-      const minutes = raw % 60;
-      return minutes > 0 ? `${hours} hr ${minutes} min` : `${hours} hr`;
-    }
-    return `${raw} min`;
-  }
-  return String(raw);
+  return typeof raw === "number" ? formatHotspotDuration(raw) : String(raw);
 };
 const getHotspotTimingLabel = (hotspot: any): string =>
   String(hotspot?.timings || hotspot?.openingHours || hotspot?.operatingHours || "");
@@ -231,16 +227,21 @@ const getRowOperatingHoursLabel = (row: any, fallbackHotspot?: any): string => {
 };
 const getAttemptTimelineHotspotId = (row: any): number =>
   Number(row?.hotspotId || row?.hotspot_ID || row?.hotspot_id || row?.locationId || row?.id || 0);
-const AttemptTimelinePreview = ({
-  rows,
+export const AttemptTimelinePreview = ({
+  rows, label, wrap = false,
 }: {
   rows: any[];
+  label?: string;
+  wrap?: boolean;
 }) => {
   const safeRows = Array.isArray(rows) ? rows : [];
   if (safeRows.length === 0) return null;
   return (
-    <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white p-3">
-      <div className="flex min-w-max items-center gap-3">
+    <div className={`mt-3 rounded-xl border border-slate-200 bg-white p-3 ${wrap ? "min-w-0" : "overflow-x-auto"}`}
+      role={label ? "region" : undefined} aria-label={label} tabIndex={label && !wrap ? 0 : undefined}>
+      <div role={wrap ? "list" : undefined} className={wrap
+        ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3"
+        : "flex min-w-max items-center gap-3"}>
         {safeRows.map((row: any, index: number) => {
           const hotspotId = getAttemptTimelineHotspotId(row);
           const isRemoved = row?.isRemoved === true || String(row?.status || "").toUpperCase() === "REMOVED";
@@ -249,14 +250,15 @@ const AttemptTimelinePreview = ({
           const isInserted = row?.isInserted === true;
           const isProtected = row?.isProtected === true || String(row?.status || "").toUpperCase() === "PROTECTED";
           const isTravel = String(row?.type || "").toLowerCase() === "travel";
-          const name = getShortName(getRowName(row));
+          const name = label ? getRowName(row) : getShortName(getRowName(row));
+          const changeLabel = label ? row?.changeLabel : null;
           const time = getRowTime(row);
           const operatingHours = getRowOperatingHoursLabel(row);
           const cardClass = isRemoved || isExplanationOnly
             ? "border-red-200 bg-red-50 text-red-900 opacity-90"
             : hasConflict
               ? "border-red-300 bg-red-50 text-red-900"
-              : isInserted
+              : isInserted || changeLabel
                 ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                 : isProtected
                   ? "border-sky-200 bg-sky-50 text-sky-900"
@@ -269,7 +271,9 @@ const AttemptTimelinePreview = ({
                 data-row-status={String(row?.status || "")}
                 data-hotspot-id={hotspotId || ""}
                 data-explanation-only={isExplanationOnly ? "true" : "false"}
-                className={`w-40 rounded-xl border px-3 py-2 text-center text-xs ${cardClass}`}
+                role={wrap ? "listitem" : undefined}
+                className={`rounded-xl border px-3 py-2 text-center text-xs ${cardClass} ${wrap
+                  ? "min-w-0 [overflow-wrap:anywhere]" : "w-40"}`}
               >
                 <p className="font-bold">{isTravel ? "Travel to" : name}</p>
                 {time ? <p className="mt-1 text-[11px] text-slate-600">{time}</p> : null}
@@ -282,8 +286,9 @@ const AttemptTimelinePreview = ({
                 {hasConflict ? <p className="mt-1 font-bold text-red-700">CONFLICT</p> : null}
                 {isInserted && !hasConflict ? <p className="mt-1 font-bold text-emerald-700">INSERTED</p> : null}
                 {isProtected ? <p className="mt-1 font-bold text-sky-700">PROTECTED</p> : null}
+                {changeLabel ? <p className="mt-1 font-semibold text-emerald-700">{changeLabel}</p> : null}
               </div>
-              {index < safeRows.length - 1 ? (
+              {!wrap && index < safeRows.length - 1 ? (
                 <div className={`h-px w-8 ${isRemoved ? "bg-red-200 border-t border-dashed border-red-300" : "bg-emerald-200"}`} />
               ) : null}
             </React.Fragment>
@@ -591,16 +596,16 @@ const buildDisplayedPreviewTimeline = (
       || preferredRescueAttempt?.previewTimeline
       || [];
     if (Array.isArray(rescueTimeline) && rescueTimeline.length > 0) {
-      return rescueTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+      return rescueTimeline.filter(Boolean);
     }
   }
   if (finalizedTimeline.length > 0) {
-    return finalizedTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+    return finalizedTimeline.filter(Boolean);
   }
   if (proposedTimeline.length > 0) {
-    return proposedTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+    return proposedTimeline.filter(Boolean);
   }
-  return routeTimeline.filter(Boolean).filter((row: any) => String(row?.type || "").toLowerCase() !== "waiting");
+  return routeTimeline.filter(Boolean);
 };
 export function ManualFitHerePreviewDialog({
   open,

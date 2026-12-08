@@ -59,6 +59,7 @@ const INVOICE_ELIGIBILITY_START_DATE = "2026-08-15";
 
 interface ItineraryHeaderProps {
   embeddedLeg?: boolean;
+  improveSightseeingAction?: React.ReactNode;
   hideCurrentSummary?: boolean;
   legNumber?: number;
   summaryStickyRef: React.RefObject<HTMLDivElement>;
@@ -313,8 +314,20 @@ return (
                 <span className="text-[#6c6c6c]">)</span>
               </h1>
               <div className="flex flex-wrap gap-2">
-                {!props.embeddedLeg && !isAgentLogin && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
-                {!props.embeddedLeg && !isAgentLogin && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
+                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
+                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
+                {!props.improveSightseeingAction && ["queued", "running"].includes(itinerary.automaticOptimization?.run?.state ?? "") && (
+                  <span role="status" className="text-sm text-muted-foreground">Optimizing sightseeing…</span>
+                )}
+                {!!itinerary.automaticOptimization?.run?.unresolved?.length && (
+                  <div role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    <p className="font-medium">The saved schedule still needs review</p>
+                    {itinerary.automaticOptimization.run.unresolved.map(({ days, reason }) => (
+                      <p key={days.join(",")}>{reason}</p>
+                    ))}
+                  </div>
+                )}
+                {props.improveSightseeingAction}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"

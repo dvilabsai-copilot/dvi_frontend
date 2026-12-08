@@ -94,6 +94,12 @@ export function HotspotAiPanel({ ai, disabled, onUseExisting, className }: {
           </p>
         )}
         {result?.warnings.map(warning => <p key={warning} className="text-muted-foreground">{warning}</p>)}
+        {result?.venue && result.status !== "duplicate" && result.accessNote && (
+          <p><strong>Published visitor access</strong> · {result.accessNote.text} · <SourceLink source={result.accessNote.source} /></p>
+        )}
+        {result?.venue && result.status !== "duplicate" && !Object.keys(result.suggestions.openingHours ?? {}).length && (
+          <p className="font-medium">No verified opening and closing times found for this venue.</p>
+        )}
         {result?.status === "duplicate" && <p className="font-medium">
           {ai.editing ? "Another Hotspot Master record matches this venue." : "This venue is already in Hotspot Master."}
         </p>}
@@ -131,9 +137,12 @@ export function HotspotAiPanel({ ai, disabled, onUseExisting, className }: {
       ))}
       {result?.venue && result.status !== "duplicate" && (
         <>
-          <Button type="button" variant="outline" size="sm"
-            onClick={() => document.getElementById("hotspot-gallery-photos")?.focus()}>
-            Go to gallery photos
+          <Button type="button" variant="outline" size="sm" disabled={disabled}
+            onClick={() => {
+              document.getElementById("hotspot-gallery-photos")?.focus();
+              document.getElementById("hotspot-gallery-search")?.click();
+            }}>
+            Go to gallery photos and video
           </Button>
           <ReviewSuggestions key={result.requestId} ai={ai} result={result} disabled={disabled} />
         </>

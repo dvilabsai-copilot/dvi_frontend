@@ -3,6 +3,7 @@ import { makeParkingStyledXlsx } from "./parkingStyledExcel";
 // FILE: src/services/hotspotService.ts
 
 import { api, API_BASE_URL, getToken } from "@/lib/api";
+import type { HotspotGalleryCredit } from "@/lib/hotspotGalleryCredit";
 
 function computeFileBase(apiBase: string): string {
   if (!apiBase) return "";
@@ -110,6 +111,7 @@ export type HotspotFormData = {
 };
 
 export type HotspotAiSource = { title: string; url: string; retrievedAt: string };
+export type HotspotAiVideo = { url: string; title: string; source: HotspotAiSource };
 export type HotspotAiCandidate = {
   id: string;
   name: string;
@@ -133,6 +135,7 @@ export type HotspotAiPreview = {
     sources: HotspotAiSource[];
   }[];
   warnings: string[];
+  accessNote?: { text: string; source: HotspotAiSource };
   usage: { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; webSearchCalls: number } | null;
   cached: boolean;
   requestId: string;
@@ -292,6 +295,12 @@ export const hotspotService = {
   previewAiEnrichment(body: { name: string; cityHint?: string; candidateId?: string }, signal?: AbortSignal,
     editId?: number): Promise<HotspotAiPreview> {
     const path = editId === undefined ? "/hotspots/ai-enrichment/preview" : `/hotspots/${editId}/ai-enrichment/preview`;
+    return api(path, { method: "POST", body, signal, redirectOnForbidden: false });
+  },
+
+  findGalleryVideo(body: { name: string; cityHint: string }, signal: AbortSignal, editId?: number):
+    Promise<{ status: "matched" | "not_found" | "unavailable"; video: HotspotAiVideo | null }> {
+    const path = editId === undefined ? "/hotspots/ai-enrichment/gallery-video" : `/hotspots/${editId}/ai-enrichment/gallery-video`;
     return api(path, { method: "POST", body, signal, redirectOnForbidden: false });
   },
 
@@ -469,10 +478,12 @@ export const hotspotService = {
     await api(`/hotspots/${id}/priority`, { method: "PATCH", body: { priority } });
   },
 
-  async uploadGallery(hotspotId: string | number, file: File) {
+  async uploadGallery(hotspotId: string | number, file: File, attribution?: HotspotGalleryCredit) {
     const fd = new FormData();
     fd.append("file", file);
-    const r = await api(`/hotspots/${hotspotId}/gallery/upload`, {
+    if (attribution) fd.append("attribution", JSON.stringify(attribution));
+    const action = attribution ? "credited-upload" : "upload";
+    const r = await api(`/hotspots/${hotspotId}/gallery/${action}`, {
       method: "POST",
       body: fd,
     });

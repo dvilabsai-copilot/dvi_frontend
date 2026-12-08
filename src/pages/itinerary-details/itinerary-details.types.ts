@@ -834,7 +834,20 @@ export type VehiclePricingState = {
   failureReason?: string;
 };
 
+export type AutomaticSightseeingRun = {
+  id: number;
+  state: "queued" | "running" | "finished" | "blocked";
+  placed?: number[];
+  missing?: number[];
+  reason?: string;
+  unresolved?: { days: number[]; reason: string }[];
+  applied?: boolean;
+  usedAi?: boolean;
+  issue?: string;
+};
+
 export type ItineraryDetailsResponse = {
+  automaticOptimization?: { enabled: boolean; run: AutomaticSightseeingRun | null };
   selectedHotelGroupType?: number | null;
   quoteRevision?: {
     historical: boolean;

@@ -1,19 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import { Images } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { hotspotService, type HotspotAiVideo } from "@/services/hotspotService";
 import { findHotspotGalleryPhotos, type HotspotGalleryPhoto } from "./hotspotGalleryPhotos";
 
-export function HotspotAiGallery({ venue, disabled, queued, onQueue }: {
+export function HotspotAiGallery({ venue, disabled, queued, onQueue, editId, currentVideoUrl, onUseVideo }: {
   venue: { name: string; city: string };
   disabled: boolean;
   queued: readonly HotspotGalleryPhoto[];
   onQueue: (photos: HotspotGalleryPhoto[]) => void;
+  editId?: number;
+  currentVideoUrl?: string;
+  onUseVideo: (url: string) => void;
 }) {
   const [photos, setPhotos] = useState<HotspotGalleryPhoto[]>();
   const [selected, setSelected] = useState<number[]>([]);
   const [status, setStatus] = useState<"loading" | "failed">();
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  const activeVideo = useRef<AbortController | null>(null);
+  const [video, setVideo] = useState<HotspotAiVideo | null>();
+  const [videoStatus, setVideoStatus] = useState<"loading" | "failed">();
+  useEffect(() => () => {
+    active.current?.abort();
+    activeVideo.current?.abort();
+  }, []);
 
   const available = photos?.filter(photo => !queued.some(item => item.id === photo.id));
   const chosen = available?.filter(photo => selected.includes(photo.id)) ?? [];
@@ -35,13 +45,30 @@ export function HotspotAiGallery({ venue, disabled, queued, onQueue }: {
     }
   }
 
+  async function findVideo() {
+    if (activeVideo.current || video) return;
+    const controller = new AbortController();
+    activeVideo.current = controller;
+    setVideoStatus("loading");
+    try {
+      const result = await hotspotService.findGalleryVideo({ name: venue.name, cityHint: venue.city }, controller.signal, editId);
+      if (controller.signal.aborted) return;
+      setVideo(result.video);
+      setVideoStatus(result.status === "unavailable" ? "failed" : undefined);
+    } catch {
+      if (!controller.signal.aborted) setVideoStatus("failed");
+    } finally {
+      if (activeVideo.current === controller) activeVideo.current = null;
+    }
+  }
+
   return (
     <div className="space-y-3 border-t pt-3">
       {!photos?.length && (
-        <Button type="button" variant="outline" size="sm" className="gap-2" disabled={disabled || status === "loading"}
-          onClick={() => void findPhotos()}>
+        <Button id="hotspot-gallery-search" type="button" variant="outline" size="sm" className="gap-2" disabled={disabled || status === "loading"}
+          onClick={() => { void findPhotos(); void findVideo(); }}>
           <Images className="h-4 w-4" aria-hidden="true" />
-          {status === "loading" ? "Finding gallery photos…" : "Find gallery photos"}
+          {status === "loading" ? "Finding gallery photos…" : "Find gallery photos and video"}
         </Button>
       )}
       <div aria-live="polite">
@@ -50,6 +77,27 @@ export function HotspotAiGallery({ venue, disabled, queued, onQueue }: {
           <p className="text-muted-foreground">No reusable photos found for this venue. You can upload your own images.</p>
         )}
         {photos?.length && !available?.length ? <p className="text-muted-foreground">All suggested photos are queued.</p> : null}
+      </div>
+      <div aria-live="polite" className="space-y-2 text-sm">
+        {videoStatus === "loading" && <p className="text-muted-foreground">Searching for a public video…</p>}
+        {videoStatus === "failed" && <p className="text-muted-foreground">Video search is unavailable. Try again or enter a video URL manually.</p>}
+        {!videoStatus && video === null && <p className="text-muted-foreground">No sourced public video found for this venue.</p>}
+        {(videoStatus === "failed" || (!videoStatus && video === null)) && (
+          <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => void findVideo()}>Retry video search</Button>
+        )}
+        {video && (
+          <div className="rounded-md border p-3">
+            <p className="font-medium">Review public video</p>
+            <a className="break-words underline" href={video.url} target="_blank" rel="noopener noreferrer">{video.title}</a>
+            <p className="text-muted-foreground">
+              <a className="underline" href={video.source.url} target="_blank" rel="noopener noreferrer">Video source</a>
+            </p>
+            <Button className="mt-2" type="button" size="sm" disabled={disabled || currentVideoUrl === video.url}
+              onClick={() => onUseVideo(video.url)}>
+              {currentVideoUrl === video.url ? "Video URL applied" : currentVideoUrl ? "Replace video URL" : "Use this video"}
+            </Button>
+          </div>
+        )}
       </div>
       {!!available?.length && (
         <fieldset disabled={disabled} className="min-w-0 space-y-2">

@@ -63,12 +63,28 @@ export type ItinerarySaveType =
 
 export type ItineraryClipboardMode = "recommended" | "highlights" | "para";
 
+export type LearnRoadEstimate = { km: number; minutes: number };
+export type LearnTimeline = { road: LearnRoadEstimate | null; stops: {
+  id: number | null; name: string; kind: string; start: number | null; end: number | null; priority: number | null;
+  fixed: boolean; windows?: { start: number; end: number }[];
+}[] };
+export type LearnComparison = {
+  decisionId: number; saved: boolean; rolledBack: boolean; reason: string;
+  before: LearnRoadEstimate | null; after: LearnRoadEstimate | null;
+  winner?: 'saved' | 'rules' | 'reuse' | 'ai' | 'manual'; candidateSource?: 'rules' | 'reuse' | 'ai' | 'manual';
+  baselineIssue?: string | null; rulesIssue?: string | null; candidateIssue?: string | null;
+  days: { day: number; date: string; rules: boolean; baseline: LearnTimeline; reviewed: LearnTimeline;
+    savedBefore?: LearnTimeline; deterministic?: LearnTimeline | null; candidate?: LearnTimeline | null; persisted?: LearnTimeline;
+    changes: { name: string; type: string; reason: string }[] }[];
+};
+
 export type HotspotScenarioMarkdownResponse = {
   quoteId: string;
   dayNo: number | null;
   markdown: string;
   sourceFile: string;
   heading: string;
+  comparison?: LearnComparison;
 };
 
 export type HotelArrivalPolicyRequest = {
@@ -838,6 +854,24 @@ async getPublicItinerary(token: string) {
         Pragma: "no-cache",
       },
     }) as Promise<HotspotScenarioMarkdownResponse>;
+  },
+
+  async getAutomaticSightseeing(quoteId: string, run: number, signal: AbortSignal) {
+    return api(`itineraries/${encodeURIComponent(quoteId)}/automatic-sightseeing?run=${run}`, {
+      method: "GET", cache: "no-store", signal,
+    }) as Promise<import("@/pages/itinerary-details/itinerary-details.types").AutomaticSightseeingRun | null>;
+  },
+
+  async improveSightseeingWithAi(planId: number) {
+    return api(`itineraries/${planId}/automatic-sightseeing/improve`, {
+      method: "POST",
+    }) as Promise<import("@/pages/itinerary-details/itinerary-details.types").AutomaticSightseeingRun>;
+  },
+
+  async addAutomaticSightseeing(planId: number, routeId: number, hotspotIds: number[]) {
+    return api(`itineraries/${planId}/automatic-sightseeing`, {
+      method: "POST", body: JSON.stringify({ routeId, hotspotIds }),
+    }) as Promise<import("@/pages/itinerary-details/itinerary-details.types").AutomaticSightseeingRun>;
   },
 
   async getConfirmedItinerary(confirmedId: number) {
