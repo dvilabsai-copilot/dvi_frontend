@@ -2749,6 +2749,7 @@ enableToursOptimization={
             : null
         }
         initialIds={activeViaRouteIds}
+        initialHotspotSelections={activeViaRouteRow?.via_hotspot_selections}
         maxRoutes={2}
         onSubmit={handleViaDialogSubmit}
       />

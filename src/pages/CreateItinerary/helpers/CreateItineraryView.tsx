@@ -2004,6 +2004,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
             : null
         }
         initialIds={activeViaRouteIds}
+        initialHotspotSelections={activeViaRouteRow?.via_hotspot_selections}
         maxRoutes={25}
         onSubmit={handleViaDialogSubmit}
       />

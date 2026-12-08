@@ -1,3 +1,6 @@
+import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { explicitSelectedViaHotspotIds, selectedGroupsForRoute } from "./viaRouteSelectedOnlyPayload";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { HotelArrivalPolicyRequest } from "@/services/itinerary";
 import type { SimpleOption } from "@/services/itineraryDropdownsMock";
@@ -527,6 +530,11 @@ const routes = activeRouteDetails.map((r, index) => {
     via_routes: routeChanged
       ? []
       : r.via_routes || [],
+    // Child legs must transmit explicit cleared groups too, not just nonempty selections.
+    ...(!routeChanged && (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN)
+      ? { via_selected_hotspot_ids: explicitSelectedViaHotspotIds(r),
+          via_hotspot_selections: selectedGroupsForRoute(r) }
+      : {}),
   };
 });
 

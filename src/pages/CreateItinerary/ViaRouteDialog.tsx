@@ -1,7 +1,8 @@
+import { USER_ROLES } from "@/constants/systemRoles";
 
 // FILE: src/pages/CreateItinerary/ViaRouteDialog.tsx
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import {
@@ -14,7 +15,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SimpleOption } from "@/services/itineraryDropdownsMock";
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { hotspotService, type HotspotListItem } from "@/services/hotspotService";
+import { buildViaHotspotIndex, normalizeViaHotspotKey } from "./helpers/viaRouteHotspotMatching";
 import { TravelExpertViaRouteCreator } from "./TravelExpertViaRouteCreator";
 import { Label } from "@/components/ui/label";
 import {
@@ -49,9 +52,11 @@ type ViaRouteDialogProps = {
   maxRoutes?: number;
 
   initialIds?: string[];
+  initialHotspotSelections?: Record<string, number[]>;
 
   onSubmit: (
-    selectedOptions: SimpleOption[]
+    selectedOptions: SimpleOption[],
+    selectedViaHotspots: Record<string, number[]>,
   ) => void | Promise<void>;
 };
 
@@ -64,6 +69,85 @@ type ViaRow = {
   selectedId: string;
 };
 
+type MatchingHotspotsProps = {
+  route?: SimpleOption;
+  hotspotsByRoute: Map<string, HotspotListItem[]>;
+  loading: boolean;
+  error: string;
+  selectedIds: number[];
+  onSelectedIdsChange: (ids: number[]) => void;
+  onRetry: () => void;
+};
+
+function MatchingViaRouteHotspots({
+  route, hotspotsByRoute, loading, error, selectedIds, onSelectedIdsChange, onRetry,
+}: MatchingHotspotsProps) {
+  const hotspots = route ? (hotspotsByRoute.get(normalizeViaHotspotKey(route.label)) ?? []) : [];
+  const validIds = new Set(hotspots.map(spot => Number(spot.id)).filter(id => Number.isSafeInteger(id) && id > 0));
+  const chosen = new Set(selectedIds);
+  const selectedCount = [...validIds].filter(id => chosen.has(id)).length;
+
+  return (
+    <section aria-label={`Matching Hotspots for ${route?.label || "selected Via Route"}`}
+      className="min-w-0 rounded-lg border border-[#eadff6] bg-[#faf8ff] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4a4260]">
+        <span className="font-semibold">Matching Hotspots</span>
+        {!loading && !error && <span aria-live="polite" className="text-muted-foreground">{hotspots.length} found · {selectedCount} selected</span>}
+      </div>
+      {!loading && !error && selectedIds.some(id => !validIds.has(id)) && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-700">
+          <span>Some saved hotspots are no longer linked to this Via Route. Clear the unavailable selections before saving.</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => onSelectedIdsChange(selectedIds.filter(id => validIds.has(id)))}>Clear unavailable</Button>
+        </div>
+      )}
+      {loading ? (
+        <p role="status" className="mt-2 text-xs text-muted-foreground">Loading matching hotspots...</p>
+      ) : error ? (
+        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-700">
+          <span>{error}</span>
+          <Button type="button" variant="outline" size="sm" className="h-7" onClick={onRetry}>Retry</Button>
+        </div>
+      ) : !hotspots.length ? (
+        <p className="mt-2 text-xs text-muted-foreground">No hotspots are linked to this Via Route in the Hotspot master.</p>
+      ) : (
+        <>
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" className="h-7 text-xs"
+              disabled={selectedCount === validIds.size}
+              onClick={() => onSelectedIdsChange([...validIds])}>Select All</Button>
+            <Button type="button" variant="outline" size="sm" className="h-7 text-xs"
+              disabled={selectedCount === 0}
+              onClick={() => onSelectedIdsChange([])}>Clear All</Button>
+          </div>
+          <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-1" role="group" aria-label="Choose matching hotspots">
+            {hotspots.map((hotspot) => {
+              const hotspotId = Number(hotspot.id);
+              const valid = validIds.has(hotspotId);
+              return (
+                <label key={hotspot.id} className="flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-md bg-white px-2 py-2 text-xs hover:bg-[#f6eeff]">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <input type="checkbox" disabled={!valid} aria-label={`Select ${hotspot.name}`}
+                      className="h-4 w-4 shrink-0 accent-violet-600"
+                      checked={valid && chosen.has(hotspotId)}
+                      onChange={(event) => {
+                        const next = new Set(selectedIds);
+                        if (event.target.checked) next.add(hotspotId);
+                        else next.delete(hotspotId);
+                        onSelectedIdsChange([...next].filter(id => validIds.has(id)));
+                      }} />
+                    <span className="min-w-0 break-words text-[#4a4260]">{hotspot.name}</span>
+                  </span>
+                  {hotspot.priority > 0 && <span className="shrink-0 text-muted-foreground">Priority {hotspot.priority}</span>}
+                </label>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export const ViaRouteDialog = ({
   validationError = "", onRouteSelectionChange,
   submitting = false,
@@ -75,6 +159,7 @@ export const ViaRouteDialog = ({
   activeRoute,
   onSubmit,
   initialIds = [],
+  initialHotspotSelections,
 }: ViaRouteDialogProps) => {
   // Keep the Via Route UI at 25 rows even if an older parent passes maxRoutes={2}.
   const effectiveMaxRoutes = 25;
@@ -142,6 +227,67 @@ export const ViaRouteDialog = ({
   };
 
   const [rows, setRows] = useState<ViaRow[]>(buildInitialRows);
+  // Explicit per-day selections for Super Admin and Travel Expert.
+  const showMatchingHotspots = isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN;
+  const hasSelectedViaRoute = rows.some((row) => Boolean(row.selectedId));
+  const [hotspotRows, setHotspotRows] = useState<HotspotListItem[]>([]);
+  const [hotspotsLoading, setHotspotsLoading] = useState(false);
+  const [hotspotsError, setHotspotsError] = useState("");
+  const [hotspotsRetry, setHotspotsRetry] = useState(0);
+  const hotspotsByRoute = useMemo(() => buildViaHotspotIndex(hotspotRows), [hotspotRows]);
+  const [selectedHotspotIdsByVia, setSelectedHotspotIdsByVia] = useState<Record<string, number[]>>({});
+  const selectionsLoadedForLegRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) { selectionsLoadedForLegRef.current = null; return; }
+    const leg = [activeRoute?.day, activeRoute?.date, activeRoute?.source, activeRoute?.next].join("|");
+    if (selectionsLoadedForLegRef.current === leg) return; // Keep ongoing checkbox edits.
+    selectionsLoadedForLegRef.current = leg;
+    setSelectedHotspotIdsByVia(Object.fromEntries(
+      Object.entries(initialHotspotSelections ?? {}).map(([viaId, ids]) => [
+        String(viaId), Array.isArray(ids) ? [...new Set(ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))] : [],
+      ]),
+    ));
+  }, [open, activeRoute?.day, activeRoute?.date, activeRoute?.source, activeRoute?.next, initialHotspotSelections]);
+
+  useEffect(() => {
+    if (!open || !showMatchingHotspots || !hasSelectedViaRoute) {
+      setHotspotRows([]);
+      setHotspotsError("");
+      setHotspotsLoading(false);
+      return;
+    }
+    let active = true;
+    setHotspotsLoading(true);
+    setHotspotsError("");
+    void (async () => {
+      try {
+        const all: HotspotListItem[] = [];
+        const seen = new Set<string>();
+        // Existing paged Hotspot API; no new backend endpoint or DB mutation.
+        for (let page = 1; ; page++) {
+          const batch = await hotspotService.listHotspots(page);
+          for (const hotspot of batch) {
+            if (seen.has(hotspot.id)) throw new Error("Duplicate hotspot pages returned");
+            seen.add(hotspot.id);
+            all.push(hotspot);
+          }
+          if (batch.length < 5000) break;
+        }
+        if (active) setHotspotRows(all);
+      } catch (error) {
+        if (active) {
+          console.warn("Could not load Via Route hotspots", error);
+          setHotspotRows([]);
+          setHotspotsError("Hotspots could not be loaded. Check the connection and retry.");
+        }
+      } finally {
+        if (active) setHotspotsLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [open, showMatchingHotspots, hasSelectedViaRoute, hotspotsRetry]);
+
+
   const [orderPreview, setOrderPreview] = useState<ViaOrderPreview | null>(null);
   const selectedIds = rows.filter(row => row.selectedId).map(row => row.selectedId);
   const selectedOptions = selectedIds.map(id => availableRoutes.find(option => String(option.id) === id));
@@ -153,6 +299,7 @@ export const ViaRouteDialog = ({
   const previewKey = JSON.stringify([activeRoute?.day, activeRoute?.date, activeRoute?.source, activeRoute?.next, membership]);
   const orderReady = !needsOrder || (orderPreview?.key === previewKey && !orderPreview.error);
   const orderError = needsOrder && orderPreview?.key === previewKey ? orderPreview.error : undefined;
+  const selectionLoadBlocked = showMatchingHotspots && selectedIds.some(id => (selectedHotspotIdsByVia[id]?.length ?? 0) > 0) && (hotspotsLoading || Boolean(hotspotsError));
   const optionTaken = (option: SimpleOption, rowId?: number) => rows.some(row => {
     if (row.id === rowId || !row.selectedId) return false;
     const other = availableRoutes.find(item => String(item.id) === row.selectedId);
@@ -337,7 +484,7 @@ export const ViaRouteDialog = ({
   };
 
 const handleSubmit = () => {
-    if (submitting || loading || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))) return;
+    if (submitting || loading || invalidSelection || !orderReady || selectionLoadBlocked || (isTravelExpert && Boolean(validationError))) return;
     const seen = new Set<string>();
     const selectedOptions: SimpleOption[] = [];
 
@@ -361,7 +508,17 @@ const handleSubmit = () => {
 
     const result = needsOrder ? orderPreview!.ids.map(id => selectedOptions.find(option => String(option.id) === id)!) : selectedOptions;
     if (result.some(option => !option)) return;
-    onSubmit(result.slice(0, effectiveMaxRoutes));
+    const selectedViaHotspots: Record<string, number[]> = {};
+    if (showMatchingHotspots) for (const option of result.slice(0, effectiveMaxRoutes)) {
+      const viaId = String(option.id);
+      const allowed = new Set((hotspotsByRoute.get(normalizeViaHotspotKey(option.label)) ?? [])
+        .map(h => Number(h.id)).filter(id => Number.isSafeInteger(id) && id > 0));
+      const selected = [...new Set((selectedHotspotIdsByVia[viaId] ?? []).filter(id => allowed.has(id)))];
+      if (selected.length !== (selectedHotspotIdsByVia[viaId] ?? []).length) return;
+      if (selected.length) selectedViaHotspots[viaId] = selected;
+    }
+
+    void onSubmit(result.slice(0, effectiveMaxRoutes), selectedViaHotspots);
   };
 
   const titleText =
@@ -445,7 +602,7 @@ const handleSubmit = () => {
             rows.map((row, index) => (
               <div
                 key={row.id}
-                className="flex w-full min-w-0 items-center gap-2"
+                className="flex w-full min-w-0 flex-wrap items-center gap-2"
               >
                 <div className="min-w-0 flex-1">
                   <Select
@@ -529,6 +686,19 @@ const handleSubmit = () => {
                     <X className="h-4 w-4" />
                   </Button>
                 )}
+                {showMatchingHotspots && row.selectedId && (
+                  <div className="basis-full min-w-0">
+                    <MatchingViaRouteHotspots
+                      route={availableRoutes.find((option) => String(option.id) === row.selectedId)}
+                      hotspotsByRoute={hotspotsByRoute}
+                      loading={hotspotsLoading}
+                      error={hotspotsError}
+                      selectedIds={selectedHotspotIdsByVia[String(row.selectedId)] ?? []}
+                      onSelectedIdsChange={(ids) => setSelectedHotspotIdsByVia(prev => ({ ...prev, [String(row.selectedId)]: ids }))}
+                      onRetry={() => setHotspotsRetry((attempt) => attempt + 1)}
+                    />
+                  </div>
+                )}
               </div>
             ))}
 
@@ -569,7 +739,7 @@ const handleSubmit = () => {
             Cancel
           </Button>
 
-          <Button disabled={loading || submitting || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))}
+          <Button disabled={loading || submitting || invalidSelection || !orderReady || selectionLoadBlocked || (isTravelExpert && Boolean(validationError))}
             type="button"
             size="sm"
             onClick={handleSubmit}
