@@ -39,3 +39,13 @@ describe('Saved Via Route hotspot restoration', () => {
     expect(restoreViaHotspotSelections({via_routes,via_selected_hotspot_ids:[]})).toEqual({});
   });
 });
+it('keeps the exact Via Route checkbox even when one hotspot matches two vias', () => {
+    const row = { day:1, date:'11/12/2026', via_routes:[{itinerary_via_location_ID:91},{itinerary_via_location_ID:92}],
+      via_hotspot_selections:{'92':[15]} };
+    const payload = {routes:[{itinerary_route_date:'2026-12-11',via_routes:row.via_routes}]};
+    const result = withSelectedViaHotspots(payload,[row],true).routes[0] as { via_selected_hotspot_ids?: number[]; via_hotspot_selections?: Record<string,number[]> };
+    expect(result.via_selected_hotspot_ids).toEqual([15]);
+    expect(result.via_hotspot_selections).toEqual({'92':[15]});
+    expect(restoreViaHotspotSelections({via_routes:row.via_routes,via_selected_hotspot_ids:result.via_selected_hotspot_ids,
+      via_hotspot_selections:result.via_hotspot_selections})).toEqual({'92':[15]});
+  });

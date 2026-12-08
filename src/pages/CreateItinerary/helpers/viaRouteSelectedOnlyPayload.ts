@@ -7,6 +7,7 @@ type RouteLike = {
   via_routes?: Array<{ itinerary_via_location_ID?: number }>;
   via_hotspot_selections?: Record<string, number[]>;
   via_selected_hotspot_ids?: number[];
+  via_selected_hotspot_groups?: Record<string, number[]>;
 };
 const dayKey = (date: unknown) => {
   const value = String(date ?? '').trim();
@@ -16,6 +17,19 @@ const dayKey = (date: unknown) => {
 const viaSet = (row: RouteLike) => new Set((row.via_routes || [])
   .map(v => Number(v.itinerary_via_location_ID)).filter(v => Number.isSafeInteger(v) && v > 0));
 
+/** Persist exact per-Via checkbox location, including the case where a hotspot matches two vias. */
+export const selectedGroupsForRoute = (row: RouteLike): Record<string, number[]> => {
+  const vias = viaSet(row);
+  const groups: Record<string, number[]> = {};
+  for (const [key, values] of Object.entries(row.via_hotspot_selections ?? {})) {
+    if (!vias.has(Number(key))) continue;
+    if (!Array.isArray(values)) throw new Error('Invalid Via Route hotspot checkbox group.');
+    const ids = [...new Set(values.map(Number))];
+    if (ids.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error('Invalid Via Route hotspot checkbox ID.');
+    if (ids.length) groups[String(Number(key))] = ids;
+  }
+  return groups;
+};
 export const explicitSelectedViaHotspotIds = (row: RouteLike): number[] => {
   const currentViaIds = viaSet(row);
   const ids = new Set<number>();
@@ -35,20 +49,21 @@ export const withSelectedViaHotspots = <T extends { routes?: RouteLike[] }>(
   payload: T, draftRows: RouteLike[], enabled: boolean,
 ): T => {
   if (!enabled || !Array.isArray(payload.routes)) return payload;
-  const daySelections = new Map<string, number[]>();
+  const daySelections = new Map<string, { ids: number[]; groups: Record<string, number[]> }>();
   for (const row of draftRows) {
     const ids = explicitSelectedViaHotspotIds(row);
     if (!ids.length) continue;
     const key = [dayKey(row.date ?? row.itinerary_route_date), [...viaSet(row)].sort((a,b)=>a-b).join(',')].join('|');
     if (daySelections.has(key)) throw new Error('Ambiguous selected hotspot day. Please reopen Via Route before saving.');
-    daySelections.set(key, ids);
+    daySelections.set(key, { ids, groups: selectedGroupsForRoute(row) });
   }
   const matched = new Set<string>();
   const routes = payload.routes.map(row => {
     const key = [dayKey(row.itinerary_route_date ?? row.date), [...viaSet(row)].sort((a,b)=>a-b).join(',')].join('|');
-    const ids = daySelections.get(key);
-    if (ids) matched.add(key);
-    return { ...row, via_selected_hotspot_ids: ids ?? [] };
+    const selection = daySelections.get(key);
+    if (selection) matched.add(key);
+    return { ...row, via_selected_hotspot_ids: selection?.ids ?? [],
+      via_hotspot_selections: selection?.groups ?? {} };
   });
   for (const key of daySelections.keys()) if (!matched.has(key)) {
     throw new Error('Selected Via Route hotspots do not match the itinerary day being saved. Reopen the Via Route popup.');
