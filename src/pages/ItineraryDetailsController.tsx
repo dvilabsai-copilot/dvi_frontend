@@ -200,7 +200,7 @@ const {
   const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
-  const { scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
+  const { canScheduleSelected, scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
     itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary,
   );
 
@@ -2115,7 +2115,7 @@ onBackToTop: () =>
         ...addHotspotDialogProps,
         list: {
           ...addHotspotDialogProps.list,
-          onScheduleSelected: itinerary.automaticOptimization?.enabled && !effectiveReadOnly && !isConfirmedItinerary
+          onScheduleSelected: canScheduleSelected
             ? async selection => {
               const context = addHotspotDialogProps.list.returnContext;
               const submitted = await scheduleSelectedSightseeing(Number(context?.planId), Number(context?.routeId), selection);

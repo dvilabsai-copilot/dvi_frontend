@@ -847,7 +847,7 @@ export type AutomaticSightseeingRun = {
 };
 
 export type ItineraryDetailsResponse = {
-  automaticOptimization?: { enabled: boolean; run: AutomaticSightseeingRun | null };
+  automaticOptimization?: { enabled: boolean; selectionEnabled?: boolean; run: AutomaticSightseeingRun | null };
   selectedHotelGroupType?: number | null;
   quoteRevision?: {
     historical: boolean;

@@ -13,6 +13,7 @@ export function useAutomaticSightseeing(itinerary: ItineraryDetailsResponse | nu
   const submitting = useRef(false);
   const [isRequestingImprovement, setIsRequestingImprovement] = useState(false);
   const canImprove = Boolean(quote && itinerary?.planId && itinerary.automaticOptimization?.enabled && !readOnly);
+  const canScheduleSelected = Boolean(canImprove && itinerary?.automaticOptimization?.selectionEnabled !== false);
 
   const notify = useCallback((result: AutomaticSightseeingRun) => {
     if (improvement.current === result.id) {
@@ -68,17 +69,17 @@ export function useAutomaticSightseeing(itinerary: ItineraryDetailsResponse | nu
   }, [quote, run?.id, pending, readOnly, notify, setItinerary]);
 
   const scheduleSelectedSightseeing = useCallback(async (planId: number, routeId: number, selection: { id: number; name: string }[]) => {
-    if (!quote || !planId || !routeId || readOnly || !itinerary?.automaticOptimization?.enabled) return false;
+    if (!quote || !planId || !routeId || !canScheduleSelected) return false;
     const result = await ItineraryService.addAutomaticSightseeing(planId, routeId, selection.map(item => item.id));
     names.current.set(result.id, new Map(selection.map(item => [item.id, item.name])));
     if (result.state === "finished" || result.state === "blocked") notify(result);
     else {
-      setItinerary(current => current?.quoteId === quote
-        ? { ...current, automaticOptimization: { enabled: true, run: result } } : current);
+      setItinerary(current => current?.quoteId === quote && current.automaticOptimization
+        ? { ...current, automaticOptimization: { ...current.automaticOptimization, run: result } } : current);
       toast.info("Scheduling selected hotspots. The saved itinerary remains available.");
     }
     return true;
-  }, [quote, readOnly, itinerary?.automaticOptimization?.enabled, notify, setItinerary]);
+  }, [quote, canScheduleSelected, notify, setItinerary]);
 
   const improveSightseeingWithAi = useCallback(async () => {
     if (!canImprove || pending || submitting.current || !itinerary?.planId) return;
@@ -87,8 +88,8 @@ export function useAutomaticSightseeing(itinerary: ItineraryDetailsResponse | nu
     try {
       const result = await ItineraryService.improveSightseeingWithAi(itinerary.planId);
       improvement.current = result.id;
-      setItinerary(current => current && current.quoteId === quote
-        ? { ...current, automaticOptimization: { enabled: true, run: result } } : current);
+      setItinerary(current => current?.quoteId === quote && current.automaticOptimization
+        ? { ...current, automaticOptimization: { ...current.automaticOptimization, run: result } } : current);
       toast.info("Checking the sightseeing schedule for improvements.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Sightseeing optimization could not start.");
@@ -98,5 +99,5 @@ export function useAutomaticSightseeing(itinerary: ItineraryDetailsResponse | nu
     }
   }, [canImprove, itinerary?.planId, pending, quote, setItinerary]);
 
-  return { scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving: pending || isRequestingImprovement };
+  return { canScheduleSelected, scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving: pending || isRequestingImprovement };
 }

@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from "react";
 import { useToast } from "@/components/ui/use-toast";
+import { USER_ROLES } from "@/constants/systemRoles";
+import { isImpersonationBrowserSession } from "@/lib/api";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -467,6 +470,8 @@ const VendorMultiSelect = ({
 
 export const GlobalSettingsPage = () => {
   const { toast } = useToast();
+  const canSetHotspotAi = getAuthenticatedRoleId() === USER_ROLES.ADMIN && !isImpersonationBrowserSession();
+  const savedHotspotAi = useRef(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
     const [settings, setSettings] =
@@ -503,6 +508,7 @@ const [ruleSaving, setRuleSaving] =
     try {
       setLoading(true);
       const data = await getGlobalSettings();
+      savedHotspotAi.current = data.automatic_hotspot_ai_enabled;
       setSettings(data);
     } catch (error) {
       toast({
@@ -724,7 +730,11 @@ const handleEditExtraMarginRule = (
         road_buffer_time: roadBufferTimeRef.current?.value ?? settings.road_buffer_time,
       };
       setSaving(true);
-      await updateGlobalSettings(settingsToSave);
+      const hotspotAi = settingsToSave.automatic_hotspot_ai_enabled;
+      const updated = await updateGlobalSettings(settingsToSave,
+        canSetHotspotAi && hotspotAi !== savedHotspotAi.current ? hotspotAi : undefined);
+      savedHotspotAi.current = updated.automatic_hotspot_ai_enabled;
+      setSettings((current) => current && ({ ...current, automatic_hotspot_ai_enabled: updated.automatic_hotspot_ai_enabled }));
       if (settingsToSave.state_id) {
         await updateStateConfig({
           stateId: settingsToSave.state_id,
@@ -1216,6 +1226,32 @@ const handleEditExtraMarginRule = (
             </div>
           </CardContent>
         </Card>
+
+        {canSetHotspotAi && <Card>
+          <CardHeader>
+            <CardTitle className="text-pink-600">Automatic Hotspot Selection</CardTitle>
+            <CardDescription>
+              Choose how DVi automatically selects hotspots for quotations.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Label htmlFor="global-automatic-hotspot-ai">Automatic AI improvement</Label>
+            <Select
+              value={settings.automatic_hotspot_ai_enabled ? "on" : "off"}
+              onValueChange={(value) => setSettings({ ...settings, automatic_hotspot_ai_enabled: value === "on" })}
+              disabled={saving}
+            >
+              <SelectTrigger id="global-automatic-hotspot-ai" className="mt-1 max-w-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">Off</SelectItem>
+                <SelectItem value="on">On</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="mt-2 text-xs text-slate-500">
+              Off uses the original DVi selector. On allows AI improvements and eligible saved sightseeing templates.
+            </p>
+          </CardContent>
+        </Card>}
 
         <Card>
           <CardHeader>

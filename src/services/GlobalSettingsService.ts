@@ -109,6 +109,7 @@ type GlobalSettingsDTO = Partial<{
   hotel_hold_final_reminder_minutes: number | string | null;
   tbo_hold_lcd_buffer_days: number | string | null;
   hotel_choose_rate_reuse_minutes?: number | string | null;
+  automatic_hotspot_ai_enabled: boolean;
   same_city_hotspot_rank_enabled: number | string | null;
   same_city_hotspot_max_rank: number | string | null;
   same_city_hotspot_base_increment: number | string | null;
@@ -249,6 +250,7 @@ export type GlobalSettings = {
   hotel_hold_final_reminder_minutes: number;
   tbo_hold_lcd_buffer_days: number;
   hotel_choose_rate_reuse_minutes: number;
+  automatic_hotspot_ai_enabled: boolean;
   same_city_hotspot_rank_enabled: number;
   same_city_hotspot_max_rank: number;
   same_city_hotspot_base_increment: number;
@@ -431,6 +433,7 @@ const toGlobalSettings = (r: GlobalSettingsDTO): GlobalSettings => {
     hotel_hold_final_reminder_minutes: Math.max(1, Math.trunc(toNumber(r.hotel_hold_final_reminder_minutes, 15))),
     tbo_hold_lcd_buffer_days: Math.max(0, Math.trunc(toNumber(r.tbo_hold_lcd_buffer_days, 1))),
     hotel_choose_rate_reuse_minutes: Math.max(0, Math.trunc(toNumber(r.hotel_choose_rate_reuse_minutes, 0))),
+    automatic_hotspot_ai_enabled: r.automatic_hotspot_ai_enabled === true,
     same_city_hotspot_rank_enabled: toNumber(r.same_city_hotspot_rank_enabled, 0) === 1 ? 1 : 0,
     same_city_hotspot_max_rank: Math.max(1, Math.trunc(toNumber(r.same_city_hotspot_max_rank, 30))),
     same_city_hotspot_base_increment: Math.max(1, Math.trunc(toNumber(r.same_city_hotspot_base_increment, 10))),
@@ -654,8 +657,11 @@ export const globalSettingsService = {
    * PUT /global-settings
    * Body: mapped GlobalSettings → dvi_global_settings columns.
    */
-  async update(payload: GlobalSettings): Promise<GlobalSettings> {
-    const body = fromGlobalSettings(payload);
+  async update(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean): Promise<GlobalSettings> {
+    const body = {
+      ...fromGlobalSettings(payload),
+      ...(automaticHotspotAiEnabled !== undefined && { automatic_hotspot_ai_enabled: automaticHotspotAiEnabled }),
+    };
     const res = (await api(GLOBAL_BASE, {
       method: "PUT",
       body,
@@ -777,8 +783,8 @@ export async function getGlobalSettings(): Promise<GlobalSettings> {
   return globalSettingsService.get();
 }
 
-export async function updateGlobalSettings(payload: GlobalSettings): Promise<GlobalSettings> {
-  return globalSettingsService.update(payload);
+export async function updateGlobalSettings(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean): Promise<GlobalSettings> {
+  return globalSettingsService.update(payload, automaticHotspotAiEnabled);
 }
 
 export async function getStates(countryId?: number): Promise<State[]> {

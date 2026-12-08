@@ -66,4 +66,19 @@ describe("automatic sightseeing status", () => {
     await act(async () => result.current.improveSightseeingWithAi());
     expect(ItineraryService.improveSightseeingWithAi).not.toHaveBeenCalled();
   });
+
+  it("uses the original Add Hotspot flow while automatic selection is off and keeps manual AI available", async () => {
+    const off = { ...quote, automaticOptimization: { enabled: true, selectionEnabled: false, run: null } };
+    const response = { id: 52, state: "queued" as const };
+    vi.mocked(ItineraryService.improveSightseeingWithAi).mockResolvedValue(response);
+    const setItinerary = vi.fn();
+    const { result } = renderHook(() => useAutomaticSightseeing(off, setItinerary, false));
+    expect(result.current.canScheduleSelected).toBe(false);
+    expect(await result.current.scheduleSelectedSightseeing(42, 1, [{ id: 31, name: "Museum" }])).toBe(false);
+    expect(ItineraryService.addAutomaticSightseeing).not.toHaveBeenCalled();
+    await act(async () => result.current.improveSightseeingWithAi());
+    expect(ItineraryService.improveSightseeingWithAi).toHaveBeenCalledExactlyOnceWith(42);
+    expect(setItinerary.mock.calls[0][0](off).automaticOptimization)
+      .toEqual({ enabled: true, selectionEnabled: false, run: response });
+  });
 });
