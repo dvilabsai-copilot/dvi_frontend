@@ -51,3 +51,14 @@ it("lets Learn history fit the dialog and supplies labels for stacked table cell
   const reason = within(table).getByRole("cell", { name: "Fits the required opening window." });
   expect(within(reason).getByText("Reason")).toBeInTheDocument();
 });
+
+it("identifies an unvalidated saved itinerary as a blocked comparison", () => {
+  const baselineIssue = "The saved travel time could not be verified.";
+  render(<LearnTimelineComparison comparison={{
+    decisionId: 315, saved: false, rolledBack: false, winner: "saved", candidateSource: "reuse",
+    baselineIssue, reason: `No proposal passed current validation. ${baselineIssue}`,
+    before: null, after: null, days: [],
+  }} />);
+  expect(screen.getByText("Comparison #315 · No plan passed validation")).toBeVisible();
+  expect(screen.getByText("Why the saved itinerary was kept")).toBeVisible();
+});

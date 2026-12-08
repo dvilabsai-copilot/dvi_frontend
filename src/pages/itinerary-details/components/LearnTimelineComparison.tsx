@@ -30,12 +30,15 @@ export function SightseeingDayTimeline({ timeline, label, changes = [] }: {
 export function LearnTimelineComparison({ comparison }: { comparison: LearnComparison }) {
   const { before, after, days, decisionId, saved, rolledBack, reason, winner } = comparison;
   const sources = { saved: 'Existing itinerary', rules: 'DVi rules', reuse: 'Reusable plan', ai: 'AI-assisted plan', manual: 'Manual plan' };
+  const decision = winner === "saved" && comparison.baselineIssue
+    ? "No plan passed validation"
+    : winner ? `${sources[winner]} selected` : null;
   const reviewedLabel = saved ? (rolledBack ? "AI-reviewed timeline (rolled back)" : "AI-improved itinerary (saved)") : "AI-reviewed proposal (not saved)";
   const explanation = saved ? (rolledBack ? "Why it was originally saved" : "Why this plan was saved") : "Why the saved itinerary was kept";
 
   return (
     <div className="min-w-0 space-y-5">
-      <p className="text-xs font-medium text-slate-600">{winner ? `Comparison #${decisionId} · ${sources[winner]} selected` : `AI review #${decisionId}`}</p>
+      <p className="text-xs font-medium text-slate-600">{decision ? `Comparison #${decisionId} · ${decision}` : `AI review #${decisionId}`}</p>
       {days.map(({ day, date, rules, baseline, reviewed, changes, savedBefore, deterministic, candidate, persisted }) => {
         if (winner && savedBefore) {
           const panels = [
