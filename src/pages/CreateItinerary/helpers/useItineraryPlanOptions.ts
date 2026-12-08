@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AutoSuggestOption } from "@/components/AutoSuggestSelect";
 import type { AgentOption } from "@/services/accountsManagerApi";
 import { fetchLocations, type LocationOption, type SimpleOption } from "@/services/itineraryDropdownsMock";
@@ -26,20 +26,27 @@ export function useItineraryPlanOptions({
   // DVI_ALL_MATCHING_DEPARTURE_FROM_SERVER_V3: fetch every server-approved direct destination for this Arrival.
   // Combine it with the COMPLETE Source master (do not replace or narrow the master).
   const arrival = String(arrivalLocation ?? "").trim();
-  const [matched, setMatched] = useState<{ source: string; rows: LocationOption[] } | null>(null);
+  // DVI_PR1212_DEPARTURE_ROUTE_RETRY_20261208: distinguish network failure from valid zero destinations; retry safely.
+  type MatchState = { source: string; status: "loading" | "success" | "error"; rows: LocationOption[] };
+  const [matched, setMatched] = useState<MatchState | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const retryDepartureLocationOptions = useCallback(() => setRetryCount((number) => number + 1), []);
   useEffect(() => {
     let active = true;
-    setMatched(null);
+    setMatched(arrival ? { source: arrival, status: "loading", rows: [] } : null);
     if (arrival) {
       void fetchLocations("destination", arrival)
-        .then((rows) => { if (active) setMatched({ source: arrival, rows }); })
-        .catch(() => { if (active) setMatched({ source: arrival, rows: [] }); });
+        .then((rows) => { if (active) setMatched({ source: arrival, status: "success", rows }); })
+        .catch(() => { if (active) setMatched({ source: arrival, status: "error", rows: [] }); });
     }
     return () => { active = false; };
-  }, [arrival]);
-  const matchingDestinations = matched?.source === arrival ? matched.rows : EMPTY_MATCHED_DESTINATIONS;
+  }, [arrival, retryCount]);
+  const currentMatch = matched?.source === arrival ? matched : null;
+  const matchingDestinations = currentMatch?.status === "success" ? currentMatch.rows : EMPTY_MATCHED_DESTINATIONS;
+  const departureLocationLoading = Boolean(arrival) && (!currentMatch || currentMatch.status === "loading");
+  const departureLocationError = currentMatch?.status === "error";
 
-  return useMemo(() => ({
+  const memoizedOptions = useMemo(() => ({
 agentOptions: agents.map((agent): AutoSuggestOption => {
   const details = [
     agent.agentPersonName,
@@ -91,4 +98,5 @@ hotelCategoryAutoOptions: hotelCategoryOptions
       label: item.label,
     })),
   }), [agents, locations, hotelCategoryOptions, hotelFacilityOptions, nationalities, matchingDestinations, arrival]);
+  return { ...memoizedOptions, departureLocationLoading, departureLocationError, retryDepartureLocationOptions };
 }

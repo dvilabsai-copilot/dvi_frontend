@@ -79,6 +79,7 @@ import {
 import { useItineraryPlanDates } from "./helpers/useItineraryPlanDates";
 import { useItineraryPlanDefaults } from "./helpers/useItineraryPlanDefaults";
 import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
+import { DepartureLocationLoadStatus } from "./helpers/DepartureLocationLoadStatus";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
 import { getAuthenticatedUser } from "@/services/accessControl";
 import { AddLocationDialog } from "@/pages/locations/components/AddLocationDialog";
@@ -1239,6 +1240,9 @@ const {
   agentOptions,
   locationOptions,
   departureLocationOptions,
+  departureLocationLoading,
+  departureLocationError,
+  retryDepartureLocationOptions,
   hotelCategoryAutoOptions,
   hotelFacilityAutoOptions,
   nationalityOptions,
@@ -2179,6 +2183,7 @@ const {
             ? (searched) => setTravelExpertLocationAdd({ field: "departure", searched })
             : undefined}
         />
+<DepartureLocationLoadStatus loading={departureLocationLoading} error={departureLocationError} onRetry={retryDepartureLocationOptions} />
         {validationErrors?.departureLocation && (
           <p className="mt-1 text-xs text-red-600">{validationErrors.departureLocation}</p>
         )}
@@ -2447,6 +2452,7 @@ className="h-9"
     ? (searched) => setTravelExpertLocationAdd({ field: "departure", searched })
     : undefined}
 />
+<DepartureLocationLoadStatus loading={departureLocationLoading} error={departureLocationError} onRetry={retryDepartureLocationOptions} />
             {validationErrors?.departureLocation && (
               <p className="mt-1 text-xs text-red-500">
                 {validationErrors.departureLocation}
