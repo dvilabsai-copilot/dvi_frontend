@@ -1791,12 +1791,59 @@ const getPdfOverallTripCost =
     );
   };
 
-  const hotelGroups =
-    Array.isArray(
-      itinerary?.hotelGroups,
+const allHotelGroups =
+  Array.isArray(itinerary?.hotelGroups)
+    ? itinerary.hotelGroups
+    : [];
+
+const recommendationParam =
+  new URLSearchParams(
+    window.location.search,
+  ).get("recommendations");
+
+const requestedGroups =
+  recommendationParam === null
+    ? null
+    : Array.from(
+        new Set(
+          recommendationParam
+            .split(",")
+            .map((value) => Number(value.trim()))
+            .filter(
+              (value) =>
+                Number.isInteger(value) &&
+                value >= 1 &&
+                value <= 4,
+            ),
+        ),
+      );
+
+const hotelGroups =
+  requestedGroups === null
+    ? allHotelGroups
+    : allHotelGroups.filter((group) =>
+        requestedGroups.includes(
+          Number(group.groupType),
+        ),
+      );
+
+if (
+  requestedGroups !== null &&
+  (
+    requestedGroups.length === 0 ||
+    requestedGroups.some(
+      (requestedGroup) =>
+        !hotelGroups.some(
+          (group) =>
+            Number(group.groupType) === requestedGroup,
+        ),
     )
-      ? itinerary.hotelGroups
-      : [];
+  )
+) {
+  throw new Error(
+    "One or more selected hotel recommendations are unavailable.",
+  );
+}
 
   if (
     hotelGroups.length >

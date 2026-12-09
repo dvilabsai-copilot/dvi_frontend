@@ -22,6 +22,7 @@ type QuotationPassengerFormProps = {
   defaultPassenger: (title: string) => AdditionalPassenger;
   getPassengerFieldError: (label: PassengerLabel, index: number, field: PassengerField) => string | undefined;
   roomCount?: number;
+showRoomCount?: boolean;
   staticGuestCounts?: {
     adults: number;
     children: number;
@@ -46,7 +47,8 @@ export function QuotationPassengerForm({
   defaultPassenger,
   getPassengerFieldError,
   roomCount = 1,
-  staticGuestCounts,
+showRoomCount = true,
+staticGuestCounts,
   compact = false,
   compactAction,
 }: QuotationPassengerFormProps) {
@@ -81,9 +83,9 @@ export function QuotationPassengerForm({
             {formErrors["primary-name"] && <p className="mt-1 text-[11px] text-red-600">{formErrors["primary-name"]}</p>}
           </div>
           <div>
-            <label htmlFor={primaryAgeInputId} className="mb-1 block text-[11px] font-semibold text-slate-700">Age <span className="text-red-500" aria-hidden="true">*</span></label>
+            <label htmlFor={primaryAgeInputId} className="mb-1 block text-[11px] font-semibold text-slate-700">Age <span className="text-slate-400">(Optional)</span></label>
             <div className="flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm focus-within:border-[#5c24e5]">
-              <input id={primaryAgeInputId} type="number" min="1" aria-required="true" className="w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Age" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} />
+              <input id={primaryAgeInputId} type="number" min="1" className="w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Age" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} />
             </div>
             {formErrors["primary-age"] && <p className="mt-1 text-[11px] text-red-600">{formErrors["primary-age"]}</p>}
           </div>
@@ -96,7 +98,9 @@ export function QuotationPassengerForm({
             {formErrors["primary-contactNo"] && <p className="mt-1 text-[11px] text-red-600">{formErrors["primary-contactNo"]}</p>}
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">Email ID <span className="text-red-500">*</span></label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+  Email ID <span className="text-slate-400">(Optional)</span>
+</label>
             <div className="flex items-center rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm focus-within:border-[#5c24e5]">
               <Mail className="mr-2 h-4 w-4 shrink-0 text-[#5c24e5]" />
               <input type="email" className="w-full border-0 p-0 text-xs font-medium text-slate-800 outline-none focus:ring-0" placeholder="Enter the Email ID" value={guestDetails.emailId} onChange={(event) => { setGuestDetails({ ...guestDetails, emailId: event.target.value }); clearError("primary-emailId"); }} />
@@ -122,7 +126,11 @@ export function QuotationPassengerForm({
             {!staticGuestCounts && <Button type="button" variant="outline" size="sm" onClick={() => setAdditionalChildren([...additionalChildren, defaultPassenger("Ms")])} className="h-7 px-2 text-[10px] text-[#5c24e5]">+ Child</Button>}
             <span className="rounded-md border border-purple-100 bg-white px-2 py-1 text-[10px] text-slate-600">Infants <strong>{guestCounts.infants}</strong></span>
             {!staticGuestCounts && <Button type="button" variant="outline" size="sm" onClick={() => setAdditionalInfants([...additionalInfants, defaultPassenger("Ms")])} className="h-7 px-2 text-[10px] text-[#5c24e5]">+ Infant</Button>}
-            <span className="rounded-md border border-purple-100 bg-white px-2 py-1 text-[10px] text-slate-600">Rooms <strong>{roomCount}</strong></span>
+            {showRoomCount && (
+  <span className="rounded-md border border-purple-100 bg-white px-2 py-1 text-[10px] text-slate-600">
+    Rooms <strong>{roomCount}</strong>
+  </span>
+)}
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <label htmlFor="quotation-remarks" className="sr-only">Remarks</label>
@@ -170,7 +178,7 @@ export function QuotationPassengerForm({
           <summary className="cursor-pointer text-xs font-semibold text-[#4a4260]">Additional guest details</summary>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <label className="text-[11px] text-slate-500">Salutation<select className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.salutation} onChange={(event) => setGuestDetails({ ...guestDetails, salutation: event.target.value })}>{ALLOWED_TITLES.map((title) => <option key={title} value={title}>{title}</option>)}</select></label>
-            <label className="text-[11px] text-slate-500">Age <span className="text-red-500" aria-hidden="true">*</span><input aria-required="true" className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} /></label>
+            <label className="text-[11px] text-slate-500">Age <span className="text-slate-400">(Optional)</span><input aria-required="true" className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.age} onChange={(event) => { setGuestDetails({ ...guestDetails, age: event.target.value }); clearError("primary-age"); }} /></label>
             <label className="text-[11px] text-slate-500">Alternative Contact<input className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.alternativeContactNo} onChange={(event) => setGuestDetails({ ...guestDetails, alternativeContactNo: event.target.value })} /></label>
             <label className="text-[11px] text-slate-500">PAN<input className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.panNo} onChange={(event) => setGuestDetails({ ...guestDetails, panNo: event.target.value.toUpperCase() })} /></label>
             <label className="text-[11px] text-slate-500">Passport<input className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-2 text-xs" value={guestDetails.passportNo} onChange={(event) => setGuestDetails({ ...guestDetails, passportNo: event.target.value.toUpperCase() })} /></label>
@@ -222,7 +230,7 @@ export function QuotationPassengerForm({
 
     <div className="sm:col-span-1">
       <label htmlFor={primaryAgeInputId} className="text-sm font-medium text-[#4a4260] mb-1 block">
-        Age <span className="text-red-500" aria-hidden="true">*</span>
+       Age <span className="text-slate-400">(Optional)</span>
       </label>
       <input
         id={primaryAgeInputId}
@@ -317,7 +325,7 @@ export function QuotationPassengerForm({
 
   <div>
     <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-      Email ID
+      Email ID (Optional)
     </label>
     <input
       type="email"

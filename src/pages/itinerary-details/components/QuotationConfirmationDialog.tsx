@@ -77,7 +77,6 @@ export function QuotationConfirmationDialog({
   passenger,
   footer,
   onHoldHotels,
-  onSaveGuestDetails,
   requestHotelListChange,
   isPrebooking,
   vsrConfirmationReview,
@@ -93,7 +92,6 @@ export function QuotationConfirmationDialog({
   const holdActionInFlight = useRef(false);
   const bookingOpen = useRef(open);
   bookingOpen.current = open;
-  const [isSavingGuestDetails, setIsSavingGuestDetails] = useState(false);
   const [holdPolicyMessage, setHoldPolicyMessage] = useState<string | null>(null);
   const [nonHoldableVsrHotels, setNonHoldableVsrHotels] = useState<string[]>([]);
   const [allHotelsHeld, setAllHotelsHeld] = useState(false);
@@ -382,15 +380,6 @@ export function QuotationConfirmationDialog({
       holdActionInFlight.current = false;
     }
   };
-
-  const handleSaveGuestDetails = async () => {
-    setIsSavingGuestDetails(true);
-    try {
-      await onSaveGuestDetails();
-    } finally {
-      setIsSavingGuestDetails(false);
-    }
-  };
   const validatePrimaryGuestBeforeOfflineHold = () => {
     if (!String(passenger.guestDetails.name || "").trim()) {
       passenger.setFormErrors((previous) => ({
@@ -467,7 +456,16 @@ export function QuotationConfirmationDialog({
               </div>
             </div>
           </div>
-          <QuotationPassengerForm {...passenger} compact roomCount={overview.confirmRoomCount} compactAction={<Button type="button" onClick={() => void handleSaveGuestDetails()} disabled={overview.isOpeningConfirmQuotation || isSavingGuestDetails} className="shrink-0 bg-[#5c24e5] px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#4d1ecc]">{isSavingGuestDetails ? "Saving..." : <>Save Guest Details &amp; Continue <span aria-hidden="true" className="ml-2">→</span></>}</Button>} />
+         <QuotationPassengerForm
+  {...passenger}
+  compact
+  roomCount={overview.confirmRoomCount}
+  showRoomCount={hasHotelBookingFlow}
+/>
+
+<p className="text-right text-[11px] text-slate-500">
+  Guest details save automatically when valid.
+</p>
         </section>
 
         {hasHotelBookingFlow && <section className="space-y-4">
@@ -509,7 +507,11 @@ export function QuotationConfirmationDialog({
             </div>
           </div>
           <details className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <summary className="cursor-pointer text-xs font-semibold text-[#4a4260]">View payment requirements and rooming preview</summary>
+            <summary className="cursor-pointer text-xs font-semibold text-[#4a4260]">
+  {hasHotelBookingFlow
+    ? "View payment requirements and rooming preview"
+    : "View payment requirements"}
+</summary>
             <div className="mt-3 border-t border-slate-100 pt-4">
               <QuotationConfirmationOverview {...overview} />
             </div>

@@ -35,7 +35,7 @@ export interface ValidatedQuotationPassengers {
     email?: string;
     paxType: number;
     leadPassenger: boolean;
-    age: number;
+    age?: number;
     panNo?: string;
     passportNo?: string;
     passportIssueDate?: string;
@@ -101,11 +101,13 @@ export const useQuotationPassengerValidation = ({
     nextErrors["primary-contactNo"] = "Primary guest contact number is required.";
   }
 
-  if (!primaryEmailText) {
-    nextErrors["primary-emailId"] = "Primary guest email is required.";
-  } else if (!emailRegex.test(primaryEmailText)) {
-    nextErrors["primary-emailId"] = "Primary guest email must be valid.";
-  }
+if (
+  primaryEmailText &&
+  !emailRegex.test(primaryEmailText)
+) {
+  nextErrors["primary-emailId"] =
+    "Primary guest email must be valid.";
+}
 
   if (!primaryNationalityText) {
     nextErrors["primary-nationality"] = "Primary guest nationality is required.";
@@ -120,11 +122,17 @@ export const useQuotationPassengerValidation = ({
   const primaryAgeText = String(guestDetails.age ?? "").trim();
   const primaryAge = Number(primaryAgeText);
 
-  if (!primaryAgeText) {
-    nextErrors["primary-age"] = "Primary guest age is required.";
-  } else if (!Number.isFinite(primaryAge) || primaryAge <= 0) {
-    nextErrors["primary-age"] = "Primary guest age must be a valid number.";
-  }
+if (
+  primaryAgeText &&
+  (
+    !Number.isInteger(primaryAge) ||
+    primaryAge <= 0 ||
+    primaryAge > 120
+  )
+) {
+  nextErrors["primary-age"] =
+    "Primary guest age must be between 1 and 120.";
+}
 
   const normalizedAdditionalAdults = sanitize(additionalAdults).filter((adult) => {
     const hasName = Boolean(adult.name.trim());
@@ -168,10 +176,12 @@ export const useQuotationPassengerValidation = ({
       firstName: primaryName.firstName,
       lastName: primaryName.lastName,
       nationality: guestDetails.nationality,
-      email: guestDetails.emailId || undefined,
+      email: primaryEmailText || undefined,
       paxType: 1,
       leadPassenger: true,
-      age: Number(guestDetails.age),
+      age: primaryAgeText
+  ? Number(primaryAgeText)
+  : undefined,
       panNo: undefined,
       passportNo: guestDetails.passportNo || undefined,
       passportIssueDate: undefined,

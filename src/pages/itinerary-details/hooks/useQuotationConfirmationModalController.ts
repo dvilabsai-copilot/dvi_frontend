@@ -127,13 +127,10 @@ confirmRequiredAmount,
   getHotelSelectionAmount,
 }: QuotationConfirmationModalControllerProps) {
   const lastPersistedGuestDetailsRef = useRef("");
-  const guestDetailsSignature = JSON.stringify({
-    salutation: String(guestDetails.salutation || "").trim(),
-    name: String(guestDetails.name || "").trim(),
-    age: String(guestDetails.age ?? "").trim(),
-    contactNo: String(guestDetails.contactNo || "").trim(),
-    emailId: String(guestDetails.emailId || "").trim().toLowerCase(),
-  });
+const guestDetailsSignature = JSON.stringify({
+  planId: Number(itinerary?.planId || 0),
+  guestDetails,
+});
 
   useEffect(() => {
     if (!isConfirmQuotationModalOpen || isOpeningConfirmQuotation || !itinerary?.planId
@@ -246,13 +243,6 @@ confirmRequiredAmount,
         const savedGuest = asRecord(savedGuestResponse.guest || savedGuestResponse.data || savedGuestResponse);
         if (Object.keys(savedGuest).length > 0) {
           setGuestDetails((previous) => ({ ...previous, ...savedGuest } as GuestDetails));
-          lastPersistedGuestDetailsRef.current = JSON.stringify({
-            salutation: String(savedGuest.salutation || "").trim(),
-            name: String(savedGuest.name || "").trim(),
-            age: String(savedGuest.age ?? "").trim(),
-            contactNo: String(savedGuest.contactNo || "").trim(),
-            emailId: String(savedGuest.emailId || "").trim().toLowerCase(),
-          });
         }
       } catch (error) {
         console.warn("Failed to load saved package guest details:", error);
