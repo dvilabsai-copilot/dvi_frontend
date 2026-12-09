@@ -178,6 +178,7 @@ export type ItineraryDay = {
   startTime: string; // "12:00 PM"
   endTime: string; // "08:00 PM"
   departureTime?: string | null; // actual departure time shown on final day
+  airportLeisureFitHereEligible?: boolean; // server-owned eligibility; absent means unavailable
   viaRoutes?: ViaRouteItem[];
   segments: ItinerarySegment[];
   needsRebuild?: boolean;

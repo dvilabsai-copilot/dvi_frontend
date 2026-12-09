@@ -7,6 +7,10 @@ type FitHereStepStatus = "pending" | "running" | "passed" | "warning" | "failed"
 
 export function ManualFitHerePreviewDialogView({ context }: { context: Record<string, any> }) {
   const { AttemptTimelinePreview, FIT_HERE_LOADING_STEPS, acknowledgedRemovedHotspotIds, allRemovalAcknowledged, attempt, attempted, attemptedVisitTime, baseTimeline, buildLoadingSteps, changesRequiredDisplay, config, confirmButtonLabel, confirmLoading, displayedRemovedItems, failedReason, formatPriorityText, getAttemptedTimeLabel, getHotspotDurationLabel, getHotspotTimingLabel, getRemovalExplanationText, getRowName, getRowOperatingHoursLabel, getRowTime, getStepIcon, getStepTextClass, hasDisplayedRemovals, hasOpeningHoursRescueAttempts, hasTimingRisk, hasUnauthorizedP3Removal, hasUnauthorizedProtectedRemoval, hasUnprovenProtectedRemoval, hotspotName, isSelectedClosedAtAttemptedTime, loading, loadingStepIndex, name, normalizeFitHereStatus, onClose, onConfirm, onRetry, open, openingHoursRescueAttempts, operating, operatingHours, plannedRemovalIds, reason, removalAcknowledgementLabel, removed, requiresRemovalAcknowledgement, resultMessage, selectedHotspot, selectedHotspotId, selectedOpeningConflict, setAcknowledgedRemovedHotspotIds, setShowRescueAttempts, shouldUseDangerConfirm, showRescueAttempts, timeline, timingRisk, value } = context;
+  const canAcknowledgeRemoval = requiresRemovalAcknowledgement && (
+    attempt?.canConfirm === true ||
+    (isSelectedClosedAtAttemptedTime && attempt?.canForceConflict === true)
+  );
   return (
     <Dialog
       open={open}
@@ -203,20 +207,20 @@ export function ManualFitHerePreviewDialogView({ context }: { context: Record<st
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="mb-3 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                            {changesRequiredDisplay?.title || "Changes Required"}
+                            {attempt?.canConfirm !== true && !canAcknowledgeRemoval && hasDisplayedRemovals ? "Attempted removals (not applied)" : (changesRequiredDisplay?.title || "Changes Required")}
                           </p>
                           <p className="text-xs font-semibold text-slate-600">
                             {changesRequiredDisplay?.removalOrderLabel || "Removal order checked: Priority 3 -> Priority 2 -> Priority 1"}
                           </p>
                         </div>
-                        {requiresRemovalAcknowledgement && !allRemovalAcknowledged ? (
+                        {canAcknowledgeRemoval && !allRemovalAcknowledged ? (
                           <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold uppercase text-amber-800">
                             Action needed
                           </span>
                         ) : null}
                       </div>
 
-                      {requiresRemovalAcknowledgement && !allRemovalAcknowledged ? (
+                      {canAcknowledgeRemoval && !allRemovalAcknowledged ? (
                         <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
                           Confirm is locked until you tick the checkbox below.
                         </div>
@@ -287,7 +291,7 @@ export function ManualFitHerePreviewDialogView({ context }: { context: Record<st
                         </p>
                       )}
                       </div>
-                      {requiresRemovalAcknowledgement ? (
+                      {canAcknowledgeRemoval ? (
                         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 shadow-sm">
                           <label className="flex cursor-pointer items-start gap-3 text-sm font-medium text-slate-800">
                           <input
@@ -727,7 +731,7 @@ onClick={() => {
                 }
                 className={shouldUseDangerConfirm ? "bg-red-600 text-white hover:bg-red-700" : "bg-emerald-700 text-white hover:bg-emerald-800"}
               >
-                {confirmButtonLabel}
+                {attempt?.canConfirm === true ? confirmButtonLabel : "Cannot Confirm This Position"}
                 <Sparkles className="ml-2 h-4 w-4" />
               </Button>
             )}
