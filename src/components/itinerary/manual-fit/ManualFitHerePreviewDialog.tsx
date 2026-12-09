@@ -668,8 +668,9 @@ export function ManualFitHerePreviewDialog({
   const removed = removedRows;
   const timeline = buildDisplayedPreviewTimeline(attempt, baseTimeline);
   const reason =
-    attempt?.acceptedReason ||
-    attempt?.rejectedReasons?.[0] ||
+    (attempt?.canConfirm === true
+      ? attempt?.acceptedReason || attempt?.rejectedReasons?.[0]
+      : attempt?.rejectedReasons?.[0] || attempt?.acceptedReason) ||
     "Fit Here preview calculated.";
   const resultMessage = getFitHereResultMessage(attempt);
   const timingRisk = attempt?.timingRisk || attempt?.resolution?.timingRisk || null;
