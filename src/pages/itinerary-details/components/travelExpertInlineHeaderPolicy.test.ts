@@ -25,7 +25,7 @@ describe("Travel Expert Latest Itinerary compact header", () => {
   });
 
   it("keeps the booking badge and cost, but does not clone login/legacy actions", () => {
-    const source = readFileSync(new URL("./TravelExpertItineraryHeader.tsx", import.meta.url), "utf8");
+    const source = readFileSync("src/pages/itinerary-details/components/TravelExpertItineraryHeader.tsx", "utf8");
     expect(source).toContain('data-dvi-te-inline-quote="true"');
     expect(source).toContain('data-dvi-te-inline-cost="true"');
     expect(source).toContain('data-testid="overall-trip-cost"');
@@ -36,7 +36,7 @@ describe("Travel Expert Latest Itinerary compact header", () => {
   });
 
   it("limits summary hiding to desktop, and removes legacy floating side rails", () => {
-    const css = readFileSync(new URL("./travelExpertPremiumItinerary.css", import.meta.url), "utf8");
+    const css = readFileSync("src/pages/itinerary-details/components/travelExpertPremiumItinerary.css", "utf8");
     expect(css).toContain("@media (min-width: 1280px)");
     expect(css).toContain(".dvi-premium-cards { display: none; }");
     expect(css).not.toContain(".dvi-v8-rails");
