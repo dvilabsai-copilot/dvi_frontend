@@ -443,3 +443,143 @@ section:has(> [data-dvi-premium-day=true]) {margin-bottom:8px!important;padding-
   [data-dvi-premium-summary=true] .dvi-v8-room-inline { display: none; }
 }
 /* DVI_EDGE_RAILS_V8_END */
+
+/* DVI_TE_LATEST_INLINE_CONTROLS_20261209_BEGIN
+   Only the Travel Expert Latest-Itinerary compact header. The normal header,
+   confirmed itineraries, other users, and other pages keep their layout. */
+[data-dvi-premium-summary="true"] [data-dvi-te-confirmed-head-row] {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+[data-dvi-premium-summary="true"] [data-dvi-te-inline-tools="true"] {
+  flex: 1 1 330px;
+  min-width: 0;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+[data-dvi-premium-summary="true"] [data-dvi-te-inline-tools="true"] > * {
+  flex-shrink: 0;
+}
+/* The old rails must never take space or hide the trip summary while
+   the new inline controls are active. */
+[data-dvi-premium-summary="true"] .dvi-v8-rails {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+/* In compact mode keep the screenshot's single-row summary, day shortcuts,
+   room chips, and a visible booking ID instead of vertical side rails. */
+[data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) .dvi-premium-cards {
+  display: none !important;
+}
+[data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) .dvi-v8-jump-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 4px 0 3px;
+  min-width: 0;
+}
+[data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) .dvi-v8-room-inline {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 4px;
+  margin-left: auto;
+}
+[data-dvi-premium-summary="true"] [data-dvi-te-inline-quote="true"] {
+  flex: none;
+  border-radius: 6px;
+  padding: 4px 7px;
+  background: #fce7f3;
+  color: #a32475;
+  font-size: 12px;
+  font-weight: 750;
+}
+/* Disable only the duplicated Topbar actions while their functional copies
+   are mounted in the compact Latest Itinerary header. */
+.dvi-mmt-root[data-dvi-mmt="true"]:has([data-dvi-te-inline-tools="true"])
+  .dvi-mmt-actions-slot [data-dvi-te-side-action="legacy"],
+.dvi-mmt-root[data-dvi-mmt="true"]:has([data-dvi-te-inline-tools="true"])
+  .dvi-mmt-actions-slot [data-dvi-te-side-action="logout"] {
+  display: none !important;
+}
+@media (max-width: 1279px) {
+  [data-dvi-premium-summary="true"] [data-dvi-te-inline-tools="true"] {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+}
+/* DVI_TE_LATEST_INLINE_CONTROLS_20261209_END */
+
+/* DVI_RESTORE_PREVIOUS_SIDE_BUTTONS_V1 */
+
+/* Keep trip cost in header, but remove duplicate account buttons */
+[data-dvi-premium-summary="true"] [data-dvi-te-inline-legacy="true"],
+[data-dvi-premium-summary="true"] [data-dvi-te-inline-logout="true"] {
+    display: none !important;
+}
+
+/* Restore original Topbar Logout */
+.dvi-mmt-root[data-dvi-mmt="true"]:has([data-dvi-te-inline-tools="true"])
+.dvi-mmt-actions-slot [data-dvi-te-side-action="logout"] {
+    display: inline-flex !important;
+}
+
+/* Restore original Old Site button */
+@media (min-width: 640px) {
+    .dvi-mmt-root[data-dvi-mmt="true"]:has([data-dvi-te-inline-tools="true"])
+    .dvi-mmt-actions-slot [data-dvi-te-side-action="legacy"] {
+        display: inline-flex !important;
+    }
+}
+
+/* Original vertical right-side appearance when scrolling */
+@media (min-width: 1360px) {
+    .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-scroll-mini="true"]:has([data-dvi-te-inline-tools="true"])
+    .dvi-mmt-actions-slot [data-dvi-te-side-action="legacy"],
+    .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-scroll-mini="true"]:has([data-dvi-te-inline-tools="true"])
+    .dvi-mmt-actions-slot [data-dvi-te-side-action="logout"] {
+        display: flex !important;
+    }
+}
+
+/* DVI_TE_BOOKING_ID_BADGE_V1 */
+/* Compact Latest Itinerary header only */
+[data-dvi-premium-summary="true"]
+[data-dvi-te-inline-tools="true"]
+[data-dvi-te-inline-quote="true"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 34px;
+    padding: 0 11px !important;
+    margin: 0 !important;
+    border: 1px solid #ebc7dd !important;
+    border-radius: 9px !important;
+    background: #fff3fa !important;
+    color: #a32475 !important;
+    font-size: 12px !important;
+    font-weight: 750 !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+    box-shadow: 0 1px 3px rgba(80, 40, 70, 0.07);
+}
+
+[data-dvi-premium-summary="true"]
+[data-dvi-te-inline-tools="true"]
+[data-dvi-te-inline-quote="true"]::before {
+    content: "Booking ID:";
+    margin-right: 6px;
+    color: #745a70;
+    font-size: 11px;
+    font-weight: 600;
+}
+/* DVI_TE_BOOKING_ID_BADGE_V1_END */

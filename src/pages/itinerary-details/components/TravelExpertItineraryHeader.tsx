@@ -1,8 +1,11 @@
 // DVI_TE_INTERNATIONAL_UI_V2
 import { useEffect as useDviPremiumEffect } from "react";
-import { useLocation as useDviPremiumLocation } from "react-router-dom";
+import { useLocation as useDviPremiumLocation, useNavigate as useDviPremiumNavigate } from "react-router-dom";
 import { Map as PremiumMap, CarFront as PremiumCar, Hotel as PremiumHotel, Wallet as PremiumWallet, BedDouble as PremiumBed, CalendarDays as PremiumCalendar } from "lucide-react";
 import "./travelExpertPremiumItinerary.css";
+import { clearToken } from "@/lib/api";
+import { LEGACY_B2B_URL, LEGACY_SSO_ENABLED, openLegacyB2B } from "@/services/legacySso";
+import { toast } from "sonner";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -12,7 +15,7 @@ import {
   ItineraryLegNavigation,
   type PreviousLegItem,
 } from "./PreviousLegHistory";
-import { ArrowLeft, Calendar, CreditCard, FileText, Plus, Receipt, Trash2 } from "lucide-react";
+import { ArrowLeft, Calendar, CreditCard, ExternalLink, FileText, Plus, Receipt, Trash2 } from "lucide-react";
 import type { ItineraryDetailsResponse, ItineraryPlanRouteOption } from "../itinerary-details.types";
 import { isItineraryDateExpired } from "../utils/itineraryDateStatus.utils";
 
@@ -90,6 +93,7 @@ setVoucherModal: (open: boolean) => void;
 
 export function ItineraryHeader(props: ItineraryHeaderProps) {
   const premiumLocation = useDviPremiumLocation();
+  const premiumNavigate = useDviPremiumNavigate();
   const premiumLatest = premiumLocation.pathname.toLowerCase().startsWith("/itinerary-details/") &&
     (new URLSearchParams(premiumLocation.search).get("dviFrom") ?? "latest") === "latest" &&
     !props.itinerary.isConfirmed;
@@ -97,8 +101,10 @@ export function ItineraryHeader(props: ItineraryHeaderProps) {
   const [premiumRailsFit, setPremiumRailsFit] = useState(false);
   const premiumCostRailRef = React.useRef<HTMLDivElement>(null);
   const premiumBookingRailRef = React.useRef<HTMLDivElement>(null);
-  const premiumSideRails = premiumLatest && premiumCompact && premiumRailsFit &&
+  const inlineHeaderControls = premiumLatest && premiumCompact &&
     !props.embeddedLeg && !props.hideCurrentSummary;
+  const premiumSideRails = premiumLatest && premiumCompact && premiumRailsFit &&
+    !props.embeddedLeg && !props.hideCurrentSummary && !inlineHeaderControls;
   useDviPremiumEffect(() => {
     if (!premiumLatest || props.embeddedLeg || props.hideCurrentSummary) {
       setPremiumCompact(false);
@@ -432,6 +438,58 @@ return (
                 <span className="text-[#6c6c6c]">)</span>
               </>}
 </h1>
+              {inlineHeaderControls && (
+                <div
+                  data-dvi-te-inline-tools="true"
+                  role="group"
+                  aria-label="Trip cost and account actions"
+                  className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-2" style={{ justifyContent: "flex-start" }}
+                >
+                  <span data-dvi-te-inline-quote="true" aria-label="Booking ID" style={{ minWidth: 174 }}>
+                    {displayJourneyQuoteId}
+                  </span>
+                  <span
+                    data-dvi-te-inline-cost="true"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-pink-200 bg-pink-50 px-2.5 py-1.5 text-xs font-semibold text-[#824263]"
+                  >
+                    <PremiumWallet aria-hidden="true" className="h-4 w-4" />
+                    Overall Trip Cost:
+                    <strong data-testid="overall-trip-cost" className="text-sm font-extrabold tabular-nums text-[#ba2578]">
+                      ₹ {overallTripCostWithHotels}
+                    </strong>
+                  </span>
+                  <a
+                    data-dvi-te-inline-legacy="true"
+                    href={LEGACY_B2B_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={LEGACY_SSO_ENABLED
+                      ? (event) => {
+                          event.preventDefault();
+                          void openLegacyB2B().catch(() => {
+                            toast.error("Unable to open the legacy B2B site. Please try again.");
+                          });
+                        }
+                      : undefined}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    Old Site (B2B)
+                  </a>
+                  <Button
+                    data-dvi-te-inline-logout="true"
+                    type="button"
+                    size="sm"
+                    className="h-8 bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
+                    onClick={() => {
+                      clearToken();
+                      premiumNavigate("/login");
+                    }}
+                  >
+                    Logout
+                  </Button>
+                </div>
+              )}
               <div data-dvi-te-confirmed-actions="true" className="flex flex-wrap gap-2">
                 {props.improveSightseeingAction}
                 <a href={backToListHref}>
@@ -542,7 +600,7 @@ return (
       <section className="dvi-premium-card dvi-premium-price"><div className="dvi-premium-label"><PremiumWallet aria-hidden="true" /> Overall trip cost</div><div className="dvi-premium-cost-value"><div className="flex min-w-0 flex-wrap items-center gap-3 xl:justify-self-center">
   <span className="shrink-0 whitespace-nowrap text-left text-base font-medium text-[#4a4260] xl:text-center">
     Overall Trip Cost :{" "}
-    <span data-testid={premiumSideRails ? undefined : "overall-trip-cost"} className="text-xl font-bold text-[#d546ab] sm:text-2xl">
+    <span data-testid={premiumSideRails || inlineHeaderControls ? undefined : "overall-trip-cost"} className="text-xl font-bold text-[#d546ab] sm:text-2xl">
       ₹ {overallTripCostWithHotels}
     </span>
   </span>
@@ -679,6 +737,7 @@ return (
     )}
     {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && (
     <div className="dvi-v8-jump-row">
+
     {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && !hasPreviousLeg && (itinerary.days?.length ?? 0) > 1 && (
       <nav className="dvi-premium-day-nav" aria-label="Jump to itinerary day">
         <span>Jump to day</span>
@@ -697,7 +756,7 @@ return (
         </div>
       </nav>
     )}
-    {premiumSideRails && itineraryPreference !== 2 && (
+    {(premiumSideRails || inlineHeaderControls) && itineraryPreference !== 2 && (
       <div className="dvi-v8-room-inline" aria-label="Rooms and beds summary">
         {[
           ["Room Count", itinerary.roomCount],
