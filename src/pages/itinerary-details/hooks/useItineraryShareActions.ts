@@ -64,38 +64,70 @@ export function useItineraryShareActions(
   }
 }, [createPublicShareUrl]);
 
-  const handleDownloadPdf = useCallback(async () => {
-  try {
-    const publicUrl =
-      await createPublicShareUrl();
+const handleDownloadPdf = useCallback(
+  async (selectedGroups?: number[]) => {
+    const groups = Array.from(
+      new Set(selectedGroups ?? []),
+    ).filter(
+      (group) =>
+        Number.isInteger(group) &&
+        group >= 1 &&
+        group <= 4,
+    );
 
-    const url =
-      new URL(
+    if (selectedGroups !== undefined && !groups.length) {
+      toast.error(
+        "Please select at least one recommendation.",
+      );
+      return;
+    }
+
+    const preview = window.open("", "_blank");
+
+    if (!preview) {
+      toast.error("Please allow popups to download PDF.");
+      return;
+    }
+
+    preview.opener = null;
+    preview.document.body.textContent =
+      "Preparing your itinerary PDF...";
+
+    try {
+      const publicUrl = await createPublicShareUrl();
+
+      const url = new URL(
         publicUrl,
         window.location.origin,
       );
 
-    url.searchParams.set(
-      "download",
-      "1",
-    );
+      url.searchParams.set("download", "1");
 
-    window.open(
-      url.toString(),
-      "_blank",
-      "noopener,noreferrer",
-    );
-  } catch (error) {
-    console.error(
-      "Failed to prepare itinerary PDF",
-      error,
-    );
+      if (groups.length) {
+        url.searchParams.set(
+          "recommendations",
+          groups.join(","),
+        );
+      } else {
+        url.searchParams.delete("recommendations");
+      }
 
-    toast.error(
-      "Failed to prepare itinerary PDF",
-    );
-  }
-}, [createPublicShareUrl]);
+      if (!preview.closed) {
+        preview.location.replace(url.toString());
+      }
+    } catch (error) {
+      preview.close();
+
+      console.error(
+        "Failed to prepare itinerary PDF",
+        error,
+      );
+
+      toast.error("Failed to prepare itinerary PDF");
+    }
+  },
+  [createPublicShareUrl],
+);
 
   const handleShareEmail = useCallback(
     () => setShareModal(true),

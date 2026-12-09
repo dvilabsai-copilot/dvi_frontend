@@ -2068,7 +2068,18 @@ actions: { isConfirmedPresentation, onCopyClipboard: handleClipboardModeWithLegS
   }
 }, modifyItineraryHref, continueItineraryHref, onDownloadInvoice: handleDownloadInvoice, readOnly: effectiveReadOnly, isConfirmedItinerary, onExtendTrip: () => setCancelModalOpen(true), onConfirmQuotation: () => { void openConfirmQuotationModal(); }, isOpeningConfirmQuotation, canConfirmQuotation, isExpiredItinerary, itineraryDateRange: itinerary.dateRange,
 onCopyLink: handleCopyLink,
+
 onDownloadPdf: handleDownloadPdf,
+
+itineraryPreference: Number(itineraryPreference),
+
+pdfRecommendations: paraRecommendations.map(
+  (item) => ({
+    groupType: Number(item.groupType),
+    label: item.label,
+  }),
+),
+
 onShareEmail: handleShareEmail,
 onBackToTop: () =>
   window.scrollTo({

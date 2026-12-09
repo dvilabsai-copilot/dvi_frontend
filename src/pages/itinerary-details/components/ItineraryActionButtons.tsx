@@ -11,6 +11,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useRef } from "react";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 
 export type ClipboardMode = "recommended" | "highlights" | "para";
 
@@ -33,7 +43,16 @@ onDownloadInvoice: (kind: "tax" | "proforma") => void | Promise<void>;
   isExpiredItinerary: boolean;
   itineraryDateRange?: string;
 onCopyLink: () => void;
-onDownloadPdf: () => void;
+onDownloadPdf: (
+  selectedGroups?: number[],
+) => void | Promise<void>;
+
+itineraryPreference: number;
+
+pdfRecommendations: Array<{
+  groupType: number;
+  label?: string;
+}>;
 onShareEmail: () => void;
 onBackToTop: () => void;
 };
@@ -57,12 +76,88 @@ onDownloadInvoice,
   canConfirmQuotation,
   isExpiredItinerary,
   itineraryDateRange,
- onCopyLink,
+onCopyLink,
 onDownloadPdf,
 onShareEmail,
 onBackToTop,
+itineraryPreference,
+pdfRecommendations,
 }) => {
   const [expiredAlertOpen, setExpiredAlertOpen] = useState(false);
+  const [pdfSelectionOpen, setPdfSelectionOpen] =
+  useState(false);
+
+const [selectedPdfGroups, setSelectedPdfGroups] =
+  useState<number[]>([]);
+
+const [pdfPreparing, setPdfPreparing] =
+  useState(false);
+
+const pdfBusyRef = useRef(false);
+
+const availablePdfGroups = Array.from(
+  new Set(
+    pdfRecommendations
+      .map((item) => Number(item.groupType))
+      .filter(
+        (group) =>
+          Number.isInteger(group) &&
+          group >= 1 &&
+          group <= 4,
+      ),
+  ),
+);
+
+const handleOpenPdfSelection = async () => {
+  if (pdfBusyRef.current) return;
+
+  // Transportation Only does not require hotel selection.
+  if (Number(itineraryPreference) === 2) {
+    pdfBusyRef.current = true;
+    setPdfPreparing(true);
+
+    try {
+      await onDownloadPdf();
+    } finally {
+      pdfBusyRef.current = false;
+      setPdfPreparing(false);
+    }
+
+    return;
+  }
+
+  setSelectedPdfGroups([...availablePdfGroups]);
+  setPdfSelectionOpen(true);
+};
+
+const togglePdfRecommendation = (group: number) => {
+  setSelectedPdfGroups((previous) =>
+    previous.includes(group)
+      ? previous.filter((item) => item !== group)
+      : [...previous, group].sort((a, b) => a - b),
+  );
+};
+
+const handleSelectedPdfDownload = async () => {
+  if (pdfBusyRef.current) return;
+
+  const validGroups = selectedPdfGroups.filter(
+    (group) => availablePdfGroups.includes(group),
+  );
+
+  if (!validGroups.length) return;
+
+  pdfBusyRef.current = true;
+  setPdfPreparing(true);
+
+  try {
+    await onDownloadPdf(validGroups);
+    setPdfSelectionOpen(false);
+  } finally {
+    pdfBusyRef.current = false;
+    setPdfPreparing(false);
+  }
+};
 
   return <>
     {!isConfirmedPresentation && (
@@ -158,13 +253,14 @@ onBackToTop,
       🔗 Copy Link
     </button>
 
-    <button
-      type="button"
-      className="w-full px-4 py-2 text-left text-[#4a4260] hover:bg-[#f8f5fc]"
-      onClick={onDownloadPdf}
-    >
-      📄 Download PDF
-    </button>
+   <button
+  type="button"
+  className="w-full px-4 py-2 text-left text-[#4a4260] hover:bg-[#f8f5fc] disabled:opacity-50"
+  disabled={pdfPreparing}
+  onClick={() => void handleOpenPdfSelection()}
+>
+  📄 Download PDF
+</button>
 
     <button
       type="button"
@@ -183,6 +279,140 @@ onBackToTop,
         ↑
       </button>
     </div>
+    <Dialog
+  open={pdfSelectionOpen}
+  onOpenChange={(open) => {
+    if (!pdfBusyRef.current) {
+      setPdfSelectionOpen(open);
+    }
+  }}
+>
+  <DialogContent className="sm:max-w-xl">
+
+    <DialogHeader>
+      <DialogTitle className="text-lg font-semibold">
+        Download Recommended Itinerary
+      </DialogTitle>
+
+      <DialogDescription>
+        Select the recommended hotel options to
+        include in your PDF.
+      </DialogDescription>
+    </DialogHeader>
+
+    {availablePdfGroups.length === 0 ? (
+      <p className="py-6 text-center text-sm text-gray-500">
+        No hotel recommendations available.
+      </p>
+    ) : (
+      <>
+        <div className="flex items-center justify-between border-b pb-3">
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[#5f259f]"
+              checked={availablePdfGroups.every(
+                (group) =>
+                  selectedPdfGroups.includes(group),
+              )}
+              disabled={pdfPreparing}
+              onChange={(event) =>
+                setSelectedPdfGroups(
+                  event.target.checked
+                    ? [...availablePdfGroups]
+                    : [],
+                )
+              }
+            />
+            Select All
+          </label>
+
+          <span className="text-xs text-gray-500">
+            {
+              selectedPdfGroups.filter(
+                (group) =>
+                  availablePdfGroups.includes(group),
+              ).length
+            } of {availablePdfGroups.length} selected
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 py-3 sm:grid-cols-2">
+          {availablePdfGroups.map((group) => {
+            const checked =
+              selectedPdfGroups.includes(group);
+
+            const recommendation =
+              pdfRecommendations.find(
+                (item) =>
+                  Number(item.groupType) === group,
+              );
+
+            return (
+              <label
+                key={group}
+                className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors ${
+                  checked
+                    ? "border-purple-400 bg-purple-50"
+                    : "border-gray-200 bg-white"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 accent-[#5f259f]"
+                  checked={checked}
+                  disabled={pdfPreparing}
+                  onChange={() =>
+                    togglePdfRecommendation(group)
+                  }
+                />
+
+                <span className="text-sm font-semibold text-[#d546ab]">
+                  {recommendation?.label ||
+                    `Recommended #${group}`}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </>
+    )}
+
+    <DialogFooter className="gap-2">
+      <Button
+        variant="outline"
+        disabled={pdfPreparing}
+        onClick={() => setPdfSelectionOpen(false)}
+      >
+        Cancel
+      </Button>
+
+      <Button
+        className="bg-[#8b43d1] hover:bg-[#7c37c1]"
+        disabled={
+          pdfPreparing ||
+          !selectedPdfGroups.some(
+            (group) =>
+              availablePdfGroups.includes(group),
+          )
+        }
+        onClick={() =>
+          void handleSelectedPdfDownload()
+        }
+      >
+        {pdfPreparing ? (
+          <>
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            Preparing PDF...
+          </>
+        ) : (
+          "Download PDF"
+        )}
+      </Button>
+    </DialogFooter>
+
+  </DialogContent>
+</Dialog>
     <AlertDialog open={expiredAlertOpen} onOpenChange={setExpiredAlertOpen}>
       <AlertDialogContent>
         <AlertDialogHeader>
