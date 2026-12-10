@@ -108,6 +108,18 @@ const availablePdfGroups = Array.from(
   ),
 );
 
+const handleDirectPdfDownload = async () => {
+  if (pdfBusyRef.current) return;
+  pdfBusyRef.current = true;
+  setPdfPreparing(true);
+  try {
+    await onDownloadPdf();
+  } finally {
+    pdfBusyRef.current = false;
+    setPdfPreparing(false);
+  }
+};
+
 const handleOpenPdfSelection = async () => {
   if (pdfBusyRef.current) return;
 
@@ -257,7 +269,7 @@ const handleSelectedPdfDownload = async () => {
   type="button"
   className="w-full px-4 py-2 text-left text-[#4a4260] hover:bg-[#f8f5fc] disabled:opacity-50"
   disabled={pdfPreparing}
-  onClick={() => void onDownloadPdf()}
+  onClick={() => void handleDirectPdfDownload()}
 >
   📄 Download PDF
 </button>

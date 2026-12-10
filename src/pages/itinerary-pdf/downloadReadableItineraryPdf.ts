@@ -1,6 +1,7 @@
 
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+import { firstAvailablePdfImage, getPdfVisibility, pdfImageCandidates, splitPdfLines } from './pdfRenderPolicy';
 import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import {
   formatPdfDate,
@@ -256,43 +257,24 @@ async function imageFromUrl(src: string): Promise<string> {
 
 export async function downloadReadableItineraryPdf(options: ReadablePdfOptions): Promise<void> {
   const { itinerary, isIssued } = options;
-  const preference = Number(itinerary.itineraryPreference ?? 3);
-  const hotelOnly = preference === 1;
-  const transportOnly = preference === 2;
+  const { hotelOnly, transportOnly } = getPdfVisibility(itinerary.itineraryPreference);
   const requested = selectedRecommendationIds(new URLSearchParams(window.location.search).get("recommendations"));
   const allGroups = Array.isArray(itinerary.hotelGroups) ? itinerary.hotelGroups : [];
-  const groups = requested === null ? allGroups : allGroups.filter((g) => requested.includes(Number(g.groupType)));
+  const groups = transportOnly ? [] :
+    requested === null ? allGroups : allGroups.filter((g) => requested.includes(Number(g.groupType)));
   if (requested && requested.some((number) => !groups.some((group) => Number(group.groupType) === number))) {
     throw new Error("One or more selected hotel recommendations are unavailable.");
   }
 
-  const candidatesFor = (segment: ActivitySegment): string[] => {
-    const values = [segment.image, ...(segment.galleryImages ?? []),
-      ...(segment.activities ?? []).flatMap((a) => [a.image, ...(a.galleryImages ?? [])])];
-    const urls: string[] = [];
-    for (const value of values) {
-      const raw = String(value ?? "").trim();
-      if (!raw) continue;
-      const resolved = options.resolveImageUrl(raw) || raw;
-      if (/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
-        try {
-          const u = new URL(resolved, window.location.href);
-          if (u.pathname.startsWith("/uploads/")) urls.push(u.pathname + u.search);
-        } catch {  }
-      }
-      urls.push(resolved);
-    }
-    return [...new Set(urls)];
-  };
+  const candidatesFor = (segment: ActivitySegment): string[] =>
+    pdfImageCandidates(segment, options.resolveImageUrl, window.location.href);
   const photoSegments = hotelOnly ? [] : (itinerary.days ?? [])
     .flatMap((day) => day.segments ?? [])
     .filter((s) => String(s.type ?? "").toLowerCase() === "attraction" && candidatesFor(s).length > 0);
   const thumbnails = new Map<ActivitySegment, string>();
   await Promise.all(photoSegments.map(async (segment) => {
-    for (const url of candidatesFor(segment)) {
-      const image = await imageFromUrl(url);
-      if (image) { thumbnails.set(segment, image); break; }
-    }
+    const photo = await firstAvailablePdfImage(candidatesFor(segment), imageFromUrl);
+    if (photo) thumbnails.set(segment, photo);
   }));
 
   const logo = await imageFromElement(options.logoElement);
@@ -438,18 +420,18 @@ export async function downloadReadableItineraryPdf(options: ReadablePdfOptions):
   const drawAttraction = (segment: ActivitySegment) => {
     const title = safe(segment.name || segment.title, "Attraction");
     const image = thumbnails.get(segment) || "";
-    const textWidth = image ? CONTENT - 54 : CONTENT - 10;
+    const showPhotoSlot = Boolean(image || candidatesFor(segment).length);
+    const textWidth = showPhotoSlot ? CONTENT - 54 : CONTENT - 10;
     const descriptionLines = linesFor(pdf, segment.description, textWidth, 9.25);
     const detail = [segment.visitTime || segment.timeRange || segment.time, segment.duration]
       .filter(Boolean).map((value) => safe(value)).join(" | ");
-    const chunks: string[][] = [];
     const sourceLines = descriptionLines.length ? descriptionLines : [""];
-    for (let start = 0; start < sourceLines.length; start += 13) chunks.push(sourceLines.slice(start, start + 13));
+    const chunks = splitPdfLines(sourceLines);
     chunks.forEach((descLines, chunkIndex) => {
       const heading = chunkIndex ? `${title} (continued)` : title;
       const titleLines = linesFor(pdf, heading, textWidth, 10.4);
       const metaLines = detail && chunkIndex === 0 ? linesFor(pdf, detail, textWidth, 8.25) : [];
-      const minHeight = image && chunkIndex === 0 ? 31 : 0;
+      const minHeight = showPhotoSlot && chunkIndex === 0 ? 31 : 0;
       const height = Math.max(
         9 + titleLines.length * lineHeight(10.4) +
           descLines.length * lineHeight(9.25) + metaLines.length * lineHeight(8.25),
@@ -466,11 +448,22 @@ export async function downloadReadableItineraryPdf(options: ReadablePdfOptions):
         textY += descLines.length * lineHeight(9.25) + 1.2;
       }
       if (metaLines.length) writeLines(pdf, metaLines, SIDE + 4, textY, 8.25, C.purple, true);
-      if (image && chunkIndex === 0) {
+      if (showPhotoSlot && chunkIndex === 0) {
         const imageWidth = 42; const imageHeight = 28;
-        try { pdf.addImage(image, "JPEG", A4_WIDTH - SIDE - imageWidth - 2,
-          y + (height - imageHeight) / 2, imageWidth, imageHeight); }
-        catch {  }
+        const imageX = A4_WIDTH - SIDE - imageWidth - 2;
+        const imageY = y + (height - imageHeight) / 2;
+        let drawn = false;
+        if (image) {
+          try { pdf.addImage(image, 'JPEG', imageX, imageY, imageWidth, imageHeight); drawn = true; }
+          catch { /* Show an explicit placeholder rather than an empty photo box. */ }
+        }
+        if (!drawn) {
+          rgb(pdf, C.grayPale, 'fill');
+          pdf.roundedRect(imageX, imageY, imageWidth, imageHeight, 1.5, 1.5, 'F');
+          font(pdf, 7.2, C.muted);
+          pdf.text('Photo unavailable', imageX + imageWidth / 2, imageY + imageHeight / 2,
+            { align: 'center', maxWidth: imageWidth - 4 });
+        }
       }
       y += height + 2.5;
     });
@@ -599,5 +592,6 @@ export async function downloadReadableItineraryPdf(options: ReadablePdfOptions):
     drawTagline(pdf, options, page, count, logo);
   }
   const filename = `${safe(itinerary.quoteId, "itinerary").replace(/[^A-Za-z0-9_-]/g, "_")}.pdf`;
-  pdf.save(filename);
+  // Await jsPDF's save promise before reporting completion to the Share menu.
+  await pdf.save(filename, { returnPromise: true });
 }

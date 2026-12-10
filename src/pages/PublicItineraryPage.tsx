@@ -1,3 +1,4 @@
+import { notifyPdfDownloadParent } from './itinerary-pdf/pdfDownloadBridge';
 import {
   useEffect,
   useRef,
@@ -1193,26 +1194,33 @@ const downloadPdf = async () => {
   setShareOpen(false);
   setBottomShareOpen(false);
   if (!itinerary) return;
-
-  // Shared A4 text-based PDF renderer for all itinerary roles.
   try {
-    const { downloadReadableItineraryPdf } = await import(
-      "./itinerary-pdf/downloadReadableItineraryPdf"
-    );
+    const { downloadReadableItineraryPdf } = await import('./itinerary-pdf/downloadReadableItineraryPdf');
     await downloadReadableItineraryPdf({
       itinerary,
       isIssued,
       pdfVehicleTotal,
       pdfProfitAmount,
       transportOnlyPackageCost,
-      logoElement: document.querySelector<HTMLImageElement>("[data-pdf-brand-logo]"),
+      logoElement: document.querySelector<HTMLImageElement>('[data-pdf-brand-logo]'),
       resolveImageUrl: mediaUrl,
     });
+    if (isPdfDownloadView) notifyPdfDownloadParent('success');
   } catch (error) {
-    console.error("Itinerary PDF export failed", error);
-    window.alert(error instanceof Error ? error.message : "Unable to download itinerary PDF.");
+    console.error('Itinerary PDF export failed', error);
+    const message = error instanceof Error ? error.message : 'Unable to download itinerary PDF.';
+    if (isPdfDownloadView) {
+      notifyPdfDownloadParent('error', message);
+      throw error; // The automatic-download effect must reset its retry guard.
+    }
+    window.alert(message);
   }
 };
+
+// Invalid or expired public links must report an error to the parent frame too.
+useEffect(() => {
+  if (isPdfDownloadView && message) notifyPdfDownloadParent('error', message);
+}, [isPdfDownloadView, message]);
 
 useEffect(() => {
   if (
