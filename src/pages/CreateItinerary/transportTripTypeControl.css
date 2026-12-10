@@ -1,0 +1,69 @@
+/* V2: vehicle-only form. The Partner and mode selector share ONE desktop row. */
+[data-dvi-transport-trip-row="true"] {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  align-items: start !important;
+  gap: 10px 14px !important;
+}
+[data-dvi-transport-trip-row="true"] > [data-field="agentId"] {
+  grid-column: auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+}
+[data-dvi-transport-trip-row="true"] > .dvi-transport-trip-type {
+  grid-column: auto !important;
+  width: 100%;
+  min-width: 0;
+}
+[data-dvi-transport-trip-row="true"] > .dvi-transport-trip-type[data-partner-locked="true"] {
+  grid-column: 1 / -1 !important;
+}
+[data-dvi-transport-trip-row="true"] > [data-dvi-transport-trip-guests="true"] {
+  grid-column: 1 / -1 !important;
+  min-width: 0;
+}
+.dvi-transport-trip-type-label {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: #374151;
+  margin-bottom: 4px;
+}
+.dvi-transport-trip-type-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.dvi-transport-trip-type-button {
+  min-width: 0;
+  min-height: 37px;
+  padding: 7px 5px;
+  border: 1px solid #e5d7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #51445d;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s;
+}
+.dvi-transport-trip-type-button:hover { background: #fdf2f8; border-color: #db2777; }
+.dvi-transport-trip-type-button[aria-pressed="true"] { background: #be185d; border-color: #be185d; color: #fff; }
+.dvi-transport-trip-type-button:focus-visible { outline: 2px solid #be185d; outline-offset: 2px; }
+@media (min-width: 768px) {
+  [data-dvi-transport-trip-row="true"] {
+    grid-template-columns: minmax(0, 45fr) minmax(0, 55fr) !important;
+  }
+}
+@media (max-width: 400px) {
+  .dvi-transport-trip-type-options { gap: 5px; }
+  .dvi-transport-trip-type-button { flex-direction: column; min-height: 52px; font-size: 12px; }
+}
