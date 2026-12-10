@@ -1565,16 +1565,28 @@ const handleEditExtraMarginRule = (
                   />
                 </Suspense>
               </div>
-              <div className="space-y-2">
-                <Label>Vehicle Voucher Terms and Condition *</Label>
-                <Suspense fallback={<div className="h-48 border rounded bg-gray-50 animate-pulse" />}>
-                  <RichTextEditor
-                    value={settings.vehicle_voucher_terms || ""}
-                    onChange={(value) => setSettings({ ...settings, vehicle_voucher_terms: value })}
-                    placeholder="Enter vehicle voucher terms and conditions..."
-                  />
-                </Suspense>
-              </div>
+            <div className="space-y-2">
+  <Label>Vehicle Voucher Terms and Condition *</Label>
+
+  <Suspense fallback={<div className="h-48 border rounded bg-gray-50 animate-pulse" />}>
+    <RichTextEditor
+      value={settings.vehicle_voucher_terms || ""}
+      onChange={(value) =>
+        setSettings({
+          ...settings,
+          vehicle_voucher_terms: value,
+        })
+      }
+      placeholder="Enter vehicle voucher terms and cancellation policy..."
+    />
+  </Suspense>
+
+  <p className="text-xs text-slate-500">
+    Add a "Cancellation Policy:" heading at the end
+    of the terms, followed by the cancellation rules.
+    This policy will appear in the Transport Voucher PDF.
+  </p>
+</div>
             </div>
           </CardContent>
         </Card>
