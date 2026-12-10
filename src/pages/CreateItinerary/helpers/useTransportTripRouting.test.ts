@@ -38,3 +38,32 @@ describe("localDestinationOptions", () => {
     expect(localDestinationOptions([row], "Chennai")).toEqual([]);
   });
 });
+
+describe('Local city-wide eligibility', () => {
+  it('includes a city location that appears under another route source', () => {
+    const rows = [
+      route('Chennai Central', 'Chennai', 'Marina Beach', 'Chennai'),
+      route('Egmore Station', 'Chennai', 'Valluvar Kottam', 'Chennai'),
+      route('Bangalore', 'Bangalore', 'Cubbon Park', 'Bangalore'),
+    ];
+    expect(localDestinationOptions(rows, 'Chennai Central').map(x => x.label)).toContain('Valluvar Kottam');
+    expect(localDestinationOptions(rows, 'Chennai Central').map(x => x.label)).not.toContain('Cubbon Park');
+  });
+  it('does not treat missing state metadata as a verified city match', () => {
+    const rows = [route('Chennai Central', 'Chennai', 'Unknown', 'Chennai')];
+    expect(localDestinationOptions([{ ...rows[0], destination_state: '' }], 'Chennai Central')).toEqual([]);
+  });
+  it('accepts city-name aliases only when both city IDs match', () => {
+    const row = route('Airport', 'Bengaluru', 'Railway Station', 'Bangalore');
+    const withIds = { ...row, source_city_id: 24, destination_city_id: 24 };
+    expect(localDestinationOptions([withIds], 'Airport').map(x => x.label)).toEqual(['Railway Station']);
+    expect(localDestinationOptions([{ ...withIds, destination_city_id: 99 }], 'Airport')).toEqual([]);
+  });
+  it('rejects duplicate pickup names mapped to different states', () => {
+    const rows = [
+      route('Salem', 'Salem', 'Destination A', 'Salem'),
+      { ...route('Salem', 'Salem', 'Destination B', 'Salem', 'Oregon'), source_state: 'Oregon' },
+    ];
+    expect(localDestinationOptions(rows, 'Salem')).toEqual([]);
+  });
+});
