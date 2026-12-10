@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 // Source-wiring regression check; not a substitute for browser E2E.
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
