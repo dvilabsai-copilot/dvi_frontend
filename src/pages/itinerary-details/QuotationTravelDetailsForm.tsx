@@ -1,111 +1,119 @@
 import type { Dispatch, SetStateAction } from "react";
+import { PlaneLanding, PlaneTakeoff } from "lucide-react";
 import type { GuestDetails } from "./hooks/useQuotationState";
 
 type QuotationTravelDetailsFormProps = {
   guestDetails: GuestDetails;
   setGuestDetails: Dispatch<SetStateAction<GuestDetails>>;
-  handleArrivalDateTimeChange: (value: string) => void | Promise<void>;
+  handleArrivalDateTimeChange: (
+    value: string
+  ) => void | Promise<void>;
+  disabled?: boolean;
 };
+
+function readTravelText(raw: string): string {
+  if (!raw?.trim()) return "";
+
+  try {
+    const parsed = JSON.parse(raw);
+
+    if (parsed && typeof parsed === "object") {
+      return [
+        parsed.mode === "train"
+          ? "Train"
+          : parsed.mode === "flight"
+            ? "Flight"
+            : "",
+        parsed.name || parsed.airline || parsed.trainName,
+        parsed.number || parsed.flightNo || parsed.trainNo,
+        [parsed.from, parsed.to].filter(Boolean).join(" → "),
+        parsed.date,
+        parsed.time,
+        parsed.notes,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+    }
+  } catch {
+    // Existing plain-text travel details.
+  }
+
+  return raw;
+}
 
 export function QuotationTravelDetailsForm({
   guestDetails,
   setGuestDetails,
-  handleArrivalDateTimeChange,
+  disabled = false,
 }: QuotationTravelDetailsFormProps) {
+  const inputClass =
+    "mt-2 w-full resize-y rounded-lg border " +
+    "border-[#e5d9f2] bg-white px-3 py-2.5 " +
+    "text-sm text-slate-700 outline-none " +
+    "focus:border-[#5c24e5] focus:ring-1 " +
+    "focus:ring-[#5c24e5]";
+
   return (
-    <>
-<div className="space-y-3">
-  <h3 className="font-semibold text-[#4a4260]">Arrival Details</h3>
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-    <div>
-      <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-        Date & Time
-      </label>
-      <input
-        type="text"
-        className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
-        placeholder="12-12-2025 9:00 AM"
-        value={guestDetails.arrivalDateTime}
-        onChange={(e) => {
-          void handleArrivalDateTimeChange(e.target.value);
-        }}
-      />
+      {/* Arrival Details */}
+
+      <div className="min-w-0">
+        <label
+          htmlFor="booking-arrival-details"
+          className="flex items-center gap-2 text-sm font-semibold text-[#4a4260]"
+        >
+          <PlaneLanding className="h-4 w-4 text-[#5c24e5]" />
+          Arrival Details
+        </label>
+
+        <textarea
+          id="booking-arrival-details"
+          rows={2}
+          disabled={disabled}
+          className={inputClass}
+          placeholder="Enter flight or train name, number, location, date and time..."
+          value={readTravelText(
+            guestDetails.arrivalFlightDetails
+          )}
+          onChange={(e) =>
+            setGuestDetails((previous) => ({
+              ...previous,
+              arrivalFlightDetails: e.target.value,
+            }))
+          }
+        />
+      </div>
+
+      {/* Departure Details */}
+
+      <div className="min-w-0">
+        <label
+          htmlFor="booking-departure-details"
+          className="flex items-center gap-2 text-sm font-semibold text-[#4a4260]"
+        >
+          <PlaneTakeoff className="h-4 w-4 text-[#5c24e5]" />
+          Departure Details
+        </label>
+
+        <textarea
+          id="booking-departure-details"
+          rows={2}
+          disabled={disabled}
+          className={inputClass}
+          placeholder="Enter flight or train name, number, location, date and time..."
+          value={readTravelText(
+            guestDetails.departureFlightDetails
+          )}
+          onChange={(e) =>
+            setGuestDetails((previous) => ({
+              ...previous,
+              departureFlightDetails: e.target.value,
+            }))
+          }
+        />
+      </div>
+
     </div>
-
-    <div>
-      <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-        Arrival Place
-      </label>
-      <input
-        type="text"
-        className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
-        placeholder="Chennai International Airport"
-        value={guestDetails.arrivalPlace}
-        onChange={(e) => setGuestDetails({ ...guestDetails, arrivalPlace: e.target.value })}
-      />
-    </div>
-  </div>
-
-  <div>
-    <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-      Flight Details
-    </label>
-    <textarea
-      className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
-      rows={2}
-      placeholder="Enter the Flight Details"
-      value={guestDetails.arrivalFlightDetails}
-      onChange={(e) => setGuestDetails({ ...guestDetails, arrivalFlightDetails: e.target.value })}
-    />
-  </div>
-</div>
-
-{/* Departure Details */}
-<div className="space-y-3">
-  <h3 className="font-semibold text-[#4a4260]">Departure Details</h3>
-
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-    <div>
-      <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-        Date & Time
-      </label>
-      <input
-        type="text"
-        className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
-        placeholder="19-12-2025 4:00 PM"
-        value={guestDetails.departureDateTime}
-        onChange={(e) => setGuestDetails({ ...guestDetails, departureDateTime: e.target.value })}
-      />
-    </div>
-
-    <div>
-      <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-        Departure Place
-      </label>
-      <input
-        type="text"
-        className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
-        placeholder="Trivandrum, Domestic Airport"
-        value={guestDetails.departurePlace}
-        onChange={(e) => setGuestDetails({ ...guestDetails, departurePlace: e.target.value })}
-      />
-    </div>
-  </div>
-
-  <div>
-    <label className="text-sm font-medium text-[#4a4260] mb-1 block">
-      Flight Details
-    </label>
-    <textarea
-      className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
-      rows={2}
-      placeholder="Enter the Flight Details"
-      value={guestDetails.departureFlightDetails}
-      onChange={(e) => setGuestDetails({ ...guestDetails, departureFlightDetails: e.target.value })}
-    />
-  </div>
-</div>
-    </>
   );
 }

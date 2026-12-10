@@ -73,10 +73,11 @@ export function QuotationConfirmationDialog({
   open,
   onOpenChange,
   overview,
-  hotelReview,
-  passenger,
-  footer,
-  onHoldHotels,
+hotelReview,
+passenger,
+travel,
+footer,
+onHoldHotels,
   requestHotelListChange,
   isPrebooking,
   vsrConfirmationReview,
@@ -456,7 +457,7 @@ export function QuotationConfirmationDialog({
               </div>
             </div>
           </div>
-         <QuotationPassengerForm
+<QuotationPassengerForm
   {...passenger}
   compact
   roomCount={overview.confirmRoomCount}
@@ -466,9 +467,36 @@ export function QuotationConfirmationDialog({
 <p className="text-right text-[11px] text-slate-500">
   Guest details save automatically when valid.
 </p>
-        </section>
 
-        {hasHotelBookingFlow && <section className="space-y-4">
+</section>
+
+<section
+  className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+  aria-labelledby="booking-travel-details-title"
+>
+  <div>
+    <h2
+      id="booking-travel-details-title"
+      className="text-sm font-bold text-[#1e1b4b]"
+    >
+      Arrival &amp; Departure Details
+    </h2>
+
+    <p className="mt-1 text-xs text-slate-500">
+      Optional flight or train information for the voucher.
+    </p>
+  </div>
+
+  <QuotationTravelDetailsForm
+    {...travel}
+    disabled={
+      overview.isOpeningConfirmQuotation ||
+      footer.isConfirmingQuotation
+    }
+  />
+</section>
+
+{hasHotelBookingFlow && <section className="space-y-4">
           <div id="hotel-review-details" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             {offlineLookupFailed && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="alert">Could not check offline confirmations. Reopen the popup to retry.</p>}
             {holdPolicyBlocked && !allHotelsHeld && holdStatusReady && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{holdPolicyCouldNotBeVerified ? "Hold eligibility could not be verified. Refresh the itinerary and try again; immediate payment remains available." : "Hold not available for this stay. Immediate payment is required."}</p>}

@@ -1,5 +1,36 @@
 import { api } from "../lib/api";
 
+function normalizeSettingsHtml(
+  value: string | null | undefined,
+): string {
+  const raw = value || "";
+
+  if (!/&(?:amp;)*lt;/i.test(raw)) {
+    return raw;
+  }
+
+  let decoded = raw;
+
+  for (let i = 0; i < 2; i++) {
+    const document = new DOMParser().parseFromString(
+      decoded,
+      "text/html",
+    );
+
+    const next = document.body.textContent || "";
+
+    if (next === decoded) break;
+
+    decoded = next;
+
+    if (/<(?:p|div|span|strong|ul|ol|li)\b/i.test(decoded)) {
+      return decoded;
+    }
+  }
+
+  return raw;
+}
+
 // ---------- Shared DTO helpers (same style as rolePermissionService) ----------
 
 type ListResponseDTO<T> = { data: T[]; meta?: any } | T[];
@@ -464,10 +495,21 @@ const toGlobalSettings = (r: GlobalSettingsDTO): GlobalSettings => {
     journey_start_text: r.itinerary_break_time || "",
     between_day_start_text: r.itinerary_hotel_start || "",
     between_day_end_text: r.itinerary_hotel_return || "",
-    hotel_terms_condition: r.hotel_terms_condition || "",
-    vehicle_terms_condition: r.vehicle_terms_condition || "",
-    hotel_voucher_terms: r.hotel_voucher_terms_condition || "",
-    vehicle_voucher_terms: r.vehicle_voucher_terms_condition || "",
+ hotel_terms_condition: normalizeSettingsHtml(
+  r.hotel_terms_condition,
+),
+
+vehicle_terms_condition: normalizeSettingsHtml(
+  r.vehicle_terms_condition,
+),
+
+hotel_voucher_terms: normalizeSettingsHtml(
+  r.hotel_voucher_terms_condition,
+),
+
+vehicle_voucher_terms: normalizeSettingsHtml(
+  r.vehicle_voucher_terms_condition,
+),
 
     local_travel_speed_limit: toNumber(r.itinerary_local_speed_limit, 40),
     outstation_travel_speed_limit: toNumber(r.itinerary_outstation_speed_limit, 60),
