@@ -3,6 +3,7 @@ import { useEffect as useDviPremiumEffect } from "react";
 import { useLocation as useDviPremiumLocation } from "react-router-dom";
 import { Map as PremiumMap, CarFront as PremiumCar, Hotel as PremiumHotel, Wallet as PremiumWallet, BedDouble as PremiumBed, CalendarDays as PremiumCalendar } from "lucide-react";
 import "./travelExpertPremiumItinerary.css";
+import { shouldShowTravelExpertInlineHeader } from "./travelExpertInlineHeaderPolicy";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -94,93 +95,52 @@ export function ItineraryHeader(props: ItineraryHeaderProps) {
     (new URLSearchParams(premiumLocation.search).get("dviFrom") ?? "latest") === "latest" &&
     !props.itinerary.isConfirmed;
   const [premiumCompact, setPremiumCompact] = useState(false);
-  const [premiumRailsFit, setPremiumRailsFit] = useState(false);
-  const premiumCostRailRef = React.useRef<HTMLDivElement>(null);
-  const premiumBookingRailRef = React.useRef<HTMLDivElement>(null);
-  const premiumSideRails = premiumLatest && premiumCompact && premiumRailsFit &&
-    !props.embeddedLeg && !props.hideCurrentSummary;
+  const [premiumViewportWidth, setPremiumViewportWidth] = useState(
+    typeof window === "undefined" ? 0 : window.innerWidth,
+  );
+  const inlineHeaderControls = shouldShowTravelExpertInlineHeader({
+    isLatest: premiumLatest,
+    compact: premiumCompact,
+    viewportWidth: premiumViewportWidth,
+    embeddedLeg: props.embeddedLeg,
+    hideCurrentSummary: props.hideCurrentSummary,
+  });
+
   useDviPremiumEffect(() => {
     if (!premiumLatest || props.embeddedLeg || props.hideCurrentSummary) {
       setPremiumCompact(false);
-      setPremiumRailsFit(false);
       return;
     }
-    // DVI_EDGE_RAILS_SCROLL_V8: independent rails; measure natural height, never scroll a rail.
     let frame = 0;
-    let measuredPage: HTMLElement | null = null;
-    const edgeProperties = ["--dvi-edge-left", "--dvi-edge-right"];
-    const clearEdges = () => {
-      if (measuredPage) edgeProperties.forEach(key => measuredPage?.style.removeProperty(key));
-      measuredPage = null;
-    };
     const update = () => {
       frame = 0;
-      const summary = props.summaryStickyRef.current;
       let offset = Math.max(0, window.scrollY, document.scrollingElement?.scrollTop ?? 0);
-      let clipLeft = 0;
-      let clipRight = document.documentElement.clientWidth;
-      let clipBottom = document.documentElement.clientHeight;
-      for (let parent = summary?.parentElement; parent; parent = parent.parentElement) {
-        const style = window.getComputedStyle(parent);
-        const rect = parent.getBoundingClientRect();
-        if (/^(auto|scroll|overlay|hidden|clip)$/.test(style.overflowX)) {
-          clipLeft = Math.max(clipLeft, rect.left + parent.clientLeft);
-          clipRight = Math.min(clipRight, rect.left + parent.clientLeft + parent.clientWidth);
-        }
-        if (/^(auto|scroll|overlay|hidden|clip)$/.test(style.overflowY)) {
-          clipBottom = Math.min(clipBottom, rect.top + parent.clientTop + parent.clientHeight);
-        }
-        if (/^(auto|scroll|overlay)$/.test(style.overflowY)) {
+      for (let parent = props.summaryStickyRef.current?.parentElement; parent; parent = parent.parentElement) {
+        if (/^(auto|scroll|overlay)$/.test(window.getComputedStyle(parent).overflowY)) {
           offset = Math.max(offset, parent.scrollTop);
         }
       }
-      const page = summary?.parentElement;
-      let railsFit = false;
-      if (summary && page?.matches(".w-full.max-w-full.space-y-1.pb-8")) {
-        if (measuredPage !== page) { clearEdges(); measuredPage = page; }
-        const rect = page.getBoundingClientRect();
-        const values = [Math.floor(rect.left - clipLeft - 4), Math.floor(clipRight - rect.right - 4)];
-        const costRail = premiumCostRailRef.current;
-        const bookingRail = premiumBookingRailRef.current;
-        const summaryTop = summary.getBoundingClientRect().top;
-        const availableHeight = Math.floor(clipBottom - summaryTop - 12);
-        const railWidth = Math.max(costRail?.offsetWidth ?? 50, bookingRail?.offsetWidth ?? 50);
-        const remainingWidth = rect.width - Math.max(0, railWidth + 6 - values[0]) -
-          Math.max(0, railWidth + 6 - values[1]);
-        // Preserve the full value on shorter screens/longer IDs: fall back to the horizontal summary.
-        // Leave space at the bottom right for the existing scroll-to-top control.
-        railsFit = window.matchMedia("(min-width: 1000px) and (min-height: 480px)").matches &&
-          remainingWidth >= 780 && !!costRail && !!bookingRail &&
-          costRail.offsetHeight > 0 && bookingRail.offsetHeight > 0 &&
-          costRail.offsetHeight <= availableHeight && bookingRail.offsetHeight <= availableHeight - 64;
-        edgeProperties.forEach((key, index) => {
-          const value = `${values[index]}px`;
-          if (page.style.getPropertyValue(key) !== value) page.style.setProperty(key, value);
-        });
-      } else { clearEdges(); }
-      setPremiumRailsFit(railsFit);
       setPremiumCompact(previous => offset > (previous ? 65 : 160));
     };
     const schedule = () => {
       if (!frame) frame = window.requestAnimationFrame(update);
     };
     update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    const page = props.summaryStickyRef.current?.parentElement;
-    if (page) observer?.observe(page);
-    if (props.summaryStickyRef.current) observer?.observe(props.summaryStickyRef.current);
-    if (premiumCostRailRef.current) observer?.observe(premiumCostRailRef.current);
-    if (premiumBookingRailRef.current) observer?.observe(premiumBookingRailRef.current);
     window.addEventListener("scroll", schedule, { capture: true, passive: true });
     window.addEventListener("resize", schedule, { passive: true });
     return () => {
       window.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
       if (frame) window.cancelAnimationFrame(frame);
-      observer?.disconnect();
-      clearEdges();
     };
   }, [premiumLatest, props.embeddedLeg, props.hideCurrentSummary, props.summaryStickyRef]);
+
+  useDviPremiumEffect(() => {
+    const update = () => setPremiumViewportWidth(window.innerWidth);
+    update();
+    window.addEventListener("resize", update, { passive: true });
+    return () => window.removeEventListener("resize", update);
+  }, []);
  const {
   summaryStickyRef,
   itineraryRouteOptions,
@@ -297,7 +257,6 @@ return (
   />
 )}
     <div data-dvi-premium-summary={premiumLatest ? "true" : undefined} data-dvi-compact={premiumLatest && premiumCompact ? "true" : undefined}
-      data-dvi-side-rails-v8={premiumSideRails ? "true" : undefined}
       hidden={props.hideCurrentSummary === true}
       ref={summaryStickyRef}
       className="sticky top-0 md:top-[76px] z-40 bg-white/95 backdrop-blur-sm"
@@ -432,6 +391,28 @@ return (
                 <span className="text-[#6c6c6c]">)</span>
               </>}
 </h1>
+              {inlineHeaderControls && (
+                <div
+                  data-dvi-te-inline-tools="true"
+                  role="group"
+                  aria-label="Booking ID and trip cost"
+                  className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-2"
+                >
+                  <span data-dvi-te-inline-quote="true" aria-label="Booking ID">
+                    {displayJourneyQuoteId}
+                  </span>
+                  <span
+                    data-dvi-te-inline-cost="true"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-pink-200 bg-pink-50 px-2.5 py-1.5 text-xs font-semibold text-[#824263]"
+                  >
+                    <PremiumWallet aria-hidden="true" className="h-4 w-4" />
+                    Overall Trip Cost:
+                    <strong data-testid="overall-trip-cost" className="text-sm font-extrabold tabular-nums text-[#ba2578]">
+                      ₹ {overallTripCostWithHotels}
+                    </strong>
+                  </span>
+                </div>
+              )}
               <div data-dvi-te-confirmed-actions="true" className="flex flex-wrap gap-2">
                 {props.improveSightseeingAction}
                 <a href={backToListHref}>
@@ -542,7 +523,7 @@ return (
       <section className="dvi-premium-card dvi-premium-price"><div className="dvi-premium-label"><PremiumWallet aria-hidden="true" /> Overall trip cost</div><div className="dvi-premium-cost-value"><div className="flex min-w-0 flex-wrap items-center gap-3 xl:justify-self-center">
   <span className="shrink-0 whitespace-nowrap text-left text-base font-medium text-[#4a4260] xl:text-center">
     Overall Trip Cost :{" "}
-    <span data-testid={premiumSideRails ? undefined : "overall-trip-cost"} className="text-xl font-bold text-[#d546ab] sm:text-2xl">
+    <span data-testid={inlineHeaderControls ? undefined : "overall-trip-cost"} className="text-xl font-bold text-[#d546ab] sm:text-2xl">
       ₹ {overallTripCostWithHotels}
     </span>
   </span>
@@ -666,19 +647,8 @@ return (
               </div>
             </div>)}
     {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && (
-      <div className="dvi-v8-rails" aria-hidden={!premiumSideRails}>
-        <div ref={premiumCostRailRef} className="dvi-v8-rail dvi-v8-rail--cost" aria-label="Overall trip cost">
-          <span className="dvi-v8-rail-text">
-            Overall Trip Cost : <strong data-testid={premiumSideRails ? "overall-trip-cost" : undefined}>₹ {overallTripCostWithHotels}</strong>
-          </span>
-        </div>
-        <div ref={premiumBookingRailRef} className="dvi-v8-rail dvi-v8-rail--booking" aria-label="Booking ID">
-          <span className="dvi-v8-rail-text">{displayJourneyQuoteId}</span>
-        </div>
-      </div>
-    )}
-    {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && (
     <div className="dvi-v8-jump-row">
+
     {premiumLatest && !props.embeddedLeg && !props.hideCurrentSummary && !hasPreviousLeg && (itinerary.days?.length ?? 0) > 1 && (
       <nav className="dvi-premium-day-nav" aria-label="Jump to itinerary day">
         <span>Jump to day</span>
@@ -697,7 +667,7 @@ return (
         </div>
       </nav>
     )}
-    {premiumSideRails && itineraryPreference !== 2 && (
+    {inlineHeaderControls && itineraryPreference !== 2 && (
       <div className="dvi-v8-room-inline" aria-label="Rooms and beds summary">
         {[
           ["Room Count", itinerary.roomCount],

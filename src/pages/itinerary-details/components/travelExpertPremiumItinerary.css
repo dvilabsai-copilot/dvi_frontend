@@ -292,94 +292,29 @@ section:has(> [data-dvi-premium-day=true]) {margin-bottom:8px!important;padding-
 }
 /* DVI_ROOMS_BEDS_V4_END */
 
-/* DVI_EDGE_RAILS_V8_BEGIN */
-/* The top summary stays unchanged. Measure the two independent text rails before
-   activating them; no rail has an internal scrollbar or a fixed-height cap. */
-[data-dvi-premium-summary=true] .dvi-v8-rails {
-  position: absolute;
-  inset: 0;
-  visibility: hidden;
-  overflow: hidden;
-  pointer-events: none;
-}
-[data-dvi-premium-summary=true] .dvi-v8-rail {
-  position: absolute;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  writing-mode: vertical-rl;
-  text-orientation: mixed;
-  box-sizing: border-box;
-  width: var(--dvi-v8-rail-width, 50px);
-  height: max-content;
-  max-height: none;
-  padding: 12px 7px;
-  border: 1px solid;
-  border-top-width: 3px;
-  border-radius: 10px;
-  white-space: nowrap;
-  overflow: visible;
-  box-shadow: 0 2px 7px #17365318;
-  font-size: 16px;
-  font-weight: 750;
-  line-height: 1.25;
-}
-[data-dvi-premium-summary=true] .dvi-v8-rail--cost {
-  left: 0;
-  background: linear-gradient(180deg, #fce4f2, #fff3f8);
-  border-color: #edc5df;
-  border-top-color: #bd3187;
-  color: #92245f;
-}
-[data-dvi-premium-summary=true] .dvi-v8-rail--cost .dvi-v8-rail-text {
-  display: block;
-  transform: rotate(180deg);
-}
-[data-dvi-premium-summary=true] .dvi-v8-rail--cost strong {
-  color: #a91f73;
-  font-size: 18px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-[data-dvi-premium-summary=true] .dvi-v8-rail--booking {
-  right: 0;
-  background: linear-gradient(180deg, #e0f1ff, #f2f9ff);
-  border-color: #bddaf0;
-  border-top-color: #247bbb;
-  color: #174b79;
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: .015em;
-}
-/* Keep the original row in normal/compact-fallback mode. */
-[data-dvi-premium-summary=true] .dvi-v8-jump-row { display: contents; }
-/* No layout changes to the itinerary/day cards themselves. */
-@media (min-width: 1000px) and (min-height: 480px) {
-  .w-full.max-w-full.space-y-1.pb-8:has(> [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true]:not([hidden])) {
-    --dvi-v8-rail-width: 50px;
-    --dvi-v8-rail-gap: 6px;
-    box-sizing: border-box;
-    padding-left: max(0px, calc(var(--dvi-v8-rail-width) + var(--dvi-v8-rail-gap) - var(--dvi-edge-left, 0px)));
-    padding-right: max(0px, calc(var(--dvi-v8-rail-width) + var(--dvi-v8-rail-gap) - var(--dvi-edge-right, 0px)));
-    overflow-anchor: none;
+/* DVI_TE_LATEST_COMPACT_HEADER_REVIEW_FIX_20261209_BEGIN
+ * Latest-Itinerary desktop compact header only. Keep the mobile/normal trip
+ * and guest summary visible; the original Topbar owns Old Site and Logout. */
+[data-dvi-premium-summary="true"] .dvi-v8-jump-row { display: contents; }
+[data-dvi-premium-summary="true"] .dvi-v8-room-inline { display: none; }
+
+@media (min-width: 1280px) {
+  [data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) [data-dvi-te-confirmed-head-row] {
+    flex-wrap: wrap;
+    gap: 6px 10px;
   }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true]:not([hidden]) {
-    overflow: visible;
-    backdrop-filter: none;
+  [data-dvi-premium-summary="true"] [data-dvi-te-inline-tools="true"] {
+    flex: 1 1 330px;
+    min-width: 0;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 6px;
   }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true]:not([hidden]) .dvi-premium-cards { display: none; }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true]:not([hidden]) .dvi-v8-rails {
-    visibility: visible;
-    overflow: visible;
+  [data-dvi-premium-summary="true"] [data-dvi-te-inline-tools="true"] > * {
+    flex-shrink: 0;
   }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true]:not([hidden]) .dvi-v8-rail--cost {
-    left: calc(-1 * max(calc(var(--dvi-v8-rail-width, 50px) + var(--dvi-v8-rail-gap, 6px)), var(--dvi-edge-left, 0px)));
-  }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true]:not([hidden]) .dvi-v8-rail--booking {
-    right: calc(-1 * max(calc(var(--dvi-v8-rail-width, 50px) + var(--dvi-v8-rail-gap, 6px)), var(--dvi-edge-right, 0px)));
-  }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true] .dvi-v8-jump-row {
+  [data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) .dvi-premium-cards { display: none; }
+  [data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) .dvi-v8-jump-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -388,13 +323,12 @@ section:has(> [data-dvi-premium-day=true]) {margin-bottom:8px!important;padding-
     margin: 4px 0 3px;
     min-width: 0;
   }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true] .dvi-v8-jump-row:empty { display: none; }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true] .dvi-premium-day-nav {
+  [data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) .dvi-premium-day-nav {
     margin: 0;
     min-width: 0;
     flex: 0 1 auto;
   }
-  [data-dvi-premium-summary=true][data-dvi-side-rails-v8=true] .dvi-v8-room-inline {
+  [data-dvi-premium-summary="true"]:has([data-dvi-te-inline-tools="true"]) .dvi-v8-room-inline {
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -403,7 +337,7 @@ section:has(> [data-dvi-premium-day=true]) {margin-bottom:8px!important;padding-
     gap: 4px;
     margin-left: auto;
   }
-  [data-dvi-premium-summary=true] .dvi-v8-room-chip {
+  [data-dvi-premium-summary="true"] .dvi-v8-room-chip {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -418,12 +352,12 @@ section:has(> [data-dvi-premium-day=true]) {margin-bottom:8px!important;padding-
     line-height: 1.2;
     white-space: nowrap;
   }
-  [data-dvi-premium-summary=true] .dvi-v8-room-chip:first-child {
+  [data-dvi-premium-summary="true"] .dvi-v8-room-chip:first-child {
     background: #e4d6fc;
     border-color: #baa0e7;
     color: #51288d;
   }
-  [data-dvi-premium-summary=true] .dvi-v8-room-value {
+  [data-dvi-premium-summary="true"] .dvi-v8-room-value {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -438,8 +372,33 @@ section:has(> [data-dvi-premium-day=true]) {margin-bottom:8px!important;padding-
     font-variant-numeric: tabular-nums;
   }
 }
-/* Guard the brief resize interval before React remeasures the rails. */
-@media (max-width: 999px), (max-height: 479px) {
-  [data-dvi-premium-summary=true] .dvi-v8-room-inline { display: none; }
+
+/* Compact Booking ID badge before Overall Trip Cost. */
+[data-dvi-premium-summary="true"] [data-dvi-te-inline-tools="true"] [data-dvi-te-inline-quote="true"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 11px;
+  margin: 0;
+  border: 1px solid #ebc7dd;
+  border-radius: 9px;
+  background: #fff3fa;
+  color: #a32475;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(80, 40, 70, 0.07);
 }
-/* DVI_EDGE_RAILS_V8_END */
+[data-dvi-premium-summary="true"] [data-dvi-te-inline-tools="true"] [data-dvi-te-inline-quote="true"]::before {
+  content: "Booking ID:";
+  margin-right: 6px;
+  color: #745a70;
+  font-size: 11px;
+  font-weight: 600;
+}
+/* DVI_TE_LATEST_COMPACT_HEADER_REVIEW_FIX_20261209_END */
