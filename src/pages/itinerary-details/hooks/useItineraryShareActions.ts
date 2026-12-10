@@ -66,63 +66,32 @@ export function useItineraryShareActions(
 
 const handleDownloadPdf = useCallback(
   async (selectedGroups?: number[]) => {
-    const groups = Array.from(
-      new Set(selectedGroups ?? []),
-    ).filter(
-      (group) =>
-        Number.isInteger(group) &&
-        group >= 1 &&
-        group <= 4,
-    );
-
+    const groups = Array.from(new Set(selectedGroups ?? []))
+      .filter((group) => Number.isInteger(group) && group >= 1 && group <= 4);
     if (selectedGroups !== undefined && !groups.length) {
-      toast.error(
-        "Please select at least one recommendation.",
-      );
+      toast.error("Please select at least one recommendation.");
       return;
     }
-
-    const preview = window.open("", "_blank");
-
-    if (!preview) {
-      toast.error("Please allow popups to download PDF.");
-      return;
-    }
-
-    preview.opener = null;
-    preview.document.body.textContent =
-      "Preparing your itinerary PDF...";
 
     try {
       const publicUrl = await createPublicShareUrl();
-
-      const url = new URL(
-        publicUrl,
-        window.location.origin,
-      );
-
+      const url = new URL(publicUrl, window.location.origin);
       url.searchParams.set("download", "1");
+      if (groups.length) url.searchParams.set("recommendations", groups.join(","));
+      else url.searchParams.delete("recommendations");
 
-      if (groups.length) {
-        url.searchParams.set(
-          "recommendations",
-          groups.join(","),
-        );
-      } else {
-        url.searchParams.delete("recommendations");
-      }
-
-      if (!preview.closed) {
-        preview.location.replace(url.toString());
-      }
+      // Keep the itinerary page visible while its same-origin page saves the PDF.
+      document.querySelector('iframe[data-dvi-itinerary-pdf-download="true"]')?.remove();
+      const frame = document.createElement("iframe");
+      frame.dataset.dviItineraryPdfDownload = "true";
+      frame.title = "Preparing itinerary PDF";
+      frame.style.cssText =
+        "position:fixed;left:-10000px;top:0;width:1100px;height:800px;border:0;opacity:0;pointer-events:none;";
+      frame.src = url.toString();
+      document.body.appendChild(frame);
+      window.setTimeout(() => frame.remove(), 180000);
     } catch (error) {
-      preview.close();
-
-      console.error(
-        "Failed to prepare itinerary PDF",
-        error,
-      );
-
+      console.error("Failed to prepare itinerary PDF", error);
       toast.error("Failed to prepare itinerary PDF");
     }
   },
