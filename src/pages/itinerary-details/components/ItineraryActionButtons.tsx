@@ -257,10 +257,21 @@ const handleSelectedPdfDownload = async () => {
   type="button"
   className="w-full px-4 py-2 text-left text-[#4a4260] hover:bg-[#f8f5fc] disabled:opacity-50"
   disabled={pdfPreparing}
-  onClick={() => void handleOpenPdfSelection()}
+  onClick={() => void onDownloadPdf()}
 >
   📄 Download PDF
 </button>
+
+{Number(itineraryPreference) !== 2 && availablePdfGroups.length > 0 && (
+  <button
+    type="button"
+    className="w-full px-4 py-2 text-left text-[#4a4260] hover:bg-[#f8f5fc] disabled:opacity-50"
+    disabled={pdfPreparing}
+    onClick={() => void handleOpenPdfSelection()}
+  >
+    Choose Recommendations
+  </button>
+)}
 
     <button
       type="button"
