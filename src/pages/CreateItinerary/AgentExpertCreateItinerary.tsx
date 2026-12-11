@@ -32,6 +32,7 @@ fetchHotelFacilities,
 
 import { locationsApi } from "@/services/locations";
 import { ItineraryPlanBlock } from "./AgentExpertItineraryPlanBlock";
+import type { TransportTripType } from "./helpers/useTransportTripRouting";
 import { RouteDetailsBlock } from "./TravelExpertRouteDetailsBlock";
 import { VehicleBlock } from "./TravelExpertVehicleBlock";
 import { ViaRouteDialog } from "./ViaRouteDialog";
@@ -325,6 +326,7 @@ const continueFromPlanId =
   const [itineraryPreference, setItineraryPreference] = useState<"vehicle" | "hotel" | "both">(
     "both"
   );
+  const [transportTripType, setTransportTripType] = useState<TransportTripType>("outstation");
   const effectiveItineraryPreference = getEffectiveItineraryPreference(
     loggedInUser as any,
     itineraryPreference,
@@ -1313,6 +1315,7 @@ const [savedLegRetry, setSavedLegRetry] = useState(0);
 const isPersistedEmbeddedLeg = Boolean(embeddedDraft && initialDraft?.savedLeg);
 
 useCreateItineraryEffects({
+  setTransportTripType,
   pageMode, startTime, endTime, embeddedDraft,
   savedEmbeddedLeg: embeddedDraft ? initialDraft?.savedLeg : undefined,
   savedEditLookups: embeddedDraft ? initialDraft?.savedEditLookups : undefined,
@@ -1738,6 +1741,7 @@ setInlineDrafts((previous) => [
     handleSaveClick,
     handleConfirmClose,
 } = useCreateItinerarySave({
+  transportTripType,
   isAddRouteContinuation,
   continuationSource,
   agentId,
@@ -2407,6 +2411,7 @@ arrivalLocation,
   <>
    <CreateItineraryView
   context={{
+    transportTripType, setTransportTripType,
     embeddedDraft,
     protectVehicleSelection: Boolean(itineraryPlanId || continueFromPlanId || initialDraft?.savedLeg?.plan),
     dviFreezeDuringSave: Boolean(dviFreezeDuringSave || (dviFreezeApprovedRole && (

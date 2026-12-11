@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, no-irregular-whitespace */
 import { useEffect } from "react";
+import { readSavedTransportTripType } from "./transportTripTypePersistence";
 import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { fetchAgents } from "@/services/accountsManagerApi";
@@ -48,6 +49,7 @@ import { restoreDailyVehicleUsage } from "./dailyVehicleUsagePreview.utils";
 export function useCreateItineraryEffects(context: Record<string, any>) {
   const {
     isAddRouteContinuation = false,
+    setTransportTripType,
     setValidationErrors, agentId, pendingNewAgent, arrivalLocation, departureLocation, tripStartDate, tripEndDate,
 itineraryTypeSelect, arrivalType, departureType, budget, entryTicketRequired, guideRequired,
     nationality, foodPreference, itineraryPreference, selectedHotelCategoryIds, routeDetails,
@@ -368,6 +370,8 @@ setFoodPreference(
 
 
       setSpecialInstructions(p.special_instructions ?? "");
+      // Restore only this saved leg. An absent field means an older Out Station itinerary.
+      setTransportTripType?.(readSavedTransportTripType(p.transport_trip_type));
 
 setTransportOvernightLocationName(
   String(p.transport_overnight_location_name ?? ""),

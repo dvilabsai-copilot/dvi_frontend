@@ -86,7 +86,7 @@ import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
 import { DepartureLocationLoadStatus } from "./helpers/DepartureLocationLoadStatus";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
 import { TransportTripTypeControl } from "./TransportTripTypeControl";
-import { useTransportTripRouting } from "./helpers/useTransportTripRouting";
+import { useTransportTripRouting, type TransportTripType } from "./helpers/useTransportTripRouting";
 import { AgentCreateModeTabs } from "./AgentCreateModeTabs";
 import { getAuthenticatedUser } from "@/services/accessControl";
 import { TravelExpertHotelSearchRepeater } from "./TravelExpertHotelSearchRepeater";
@@ -110,6 +110,8 @@ import { TravelExpertToursStepInstructions } from "./TravelExpertToursStepInstru
 // };
 
 type ItineraryPlanBlockProps = {
+  transportTripType: TransportTripType;
+  setTransportTripType: (value: TransportTripType) => void;
   travelExpertCabs?: boolean;
   pageMode?: "create-itinerary" | "smart-booking";
   itineraryPreference: "vehicle" | "hotel" | "both";
@@ -237,6 +239,8 @@ const EMPTY_NEW_AGENT: PendingNewAgentInput = {
   mobile: "",
 };
 export const ItineraryPlanBlock = ({
+  transportTripType,
+  setTransportTripType,
   travelExpertCabs = false,
   pageMode = "create-itinerary",  itineraryPreference,
   setItineraryPreference,
@@ -1206,6 +1210,8 @@ const {
 });
   // DVI_TRIPTYPE: Cabs-only local and one-way routing.
 const transportRouting = useTransportTripRouting({
+  tripType: transportTripType,
+  setTripType: setTransportTripType,
   enabled: hideTravelExpertCabsDetails,
   arrivalLocation,
   departureLocation,

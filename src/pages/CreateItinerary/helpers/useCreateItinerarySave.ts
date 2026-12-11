@@ -7,6 +7,7 @@ import type { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { parseDDMMYYYY, toISOFromDDMMYYYY, toISOFromDDMMYYYYAndTime } from "./itineraryUtils";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { isAddRouteStartValid } from "./addRoutePrefill.utils";
+import { transportTripTypePlanField } from "./transportTripTypePersistence";
 import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
 
 export function useCreateItinerarySave(context: Record<string, any>) {
@@ -45,6 +46,7 @@ export function useCreateItinerarySave(context: Record<string, any>) {
     noOfNights,
     noOfDays,
     specialInstructions,
+    transportTripType,
 itineraryPlanId,
 continueFromPlanId,
 buildTravellers,
@@ -613,6 +615,7 @@ const meal_plan_code = shouldUseMealPlan
   departure_point: departureLocation || "",
 
   itinerary_preference,
+  ...transportTripTypePlanField(itineraryPreference, transportTripType),
     itinerary_type,
     preferred_hotel_category,
     hotel_facilities,

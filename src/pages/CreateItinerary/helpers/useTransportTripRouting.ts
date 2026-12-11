@@ -84,12 +84,16 @@ export async function getLocalDepartureOptions(source: string): Promise<AutoSugg
 }
 
 export function useTransportTripRouting({
+  tripType,
+  setTripType,
   enabled,
   arrivalLocation,
   departureLocation,
   setDepartureLocation,
   standardOptions,
 }: {
+  tripType: TransportTripType;
+  setTripType: (value: TransportTripType) => void;
   enabled: boolean;
   arrivalLocation: string;
   departureLocation: string;
@@ -97,18 +101,19 @@ export function useTransportTripRouting({
   standardOptions: AutoSuggestOption[];
 }) {
   // Preserve the legacy full destination list on existing bookings; Local is opt-in.
-  const [tripType, setTripType] = useState<TransportTripType>("outstation");
   const [localLoad, setLocalLoad] = useState<LocalLoad | null>(null);
   const [retry, setRetry] = useState(0);
   const sourceKey = normalize(arrivalLocation);
   const previousSource = useRef(sourceKey);
+  const previousTripType = useRef(tripType);
   // Parent-side resets and restored drafts may change Arrival without the dropdown handler.
   // Only clear for an explicitly chosen non-legacy mode.
   useEffect(() => {
-    if (enabled && tripType !== "outstation" && previousSource.current !== sourceKey && departureLocation) {
+    if (enabled && tripType !== "outstation" && previousTripType.current === tripType && previousSource.current !== sourceKey && departureLocation) {
       setDepartureLocation("");
     }
     previousSource.current = sourceKey;
+    previousTripType.current = tripType;
   }, [enabled, tripType, sourceKey, departureLocation, setDepartureLocation]);
 
   useEffect(() => {
