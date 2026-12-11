@@ -50,17 +50,33 @@ it("keeps an unsuccessful attempt out of the proposed route diagram", () => {
   expect(screen.queryByRole("button", {name: "Confirm this route"})).toBeNull();
 });
 
-it("toggles the reference image only for a local Trivandrum proposal", () => {
+it("plots a proposal for any city with ordered visit times, road legs, and the inserted stop", () => {
   const view = render(preview(result));
   expect(screen.queryByRole("button", { name: "Show Map" })).toBeNull();
   view.rerender(preview({ ...result, review: { ...result.review!, after: [
-    { ...day, route: { from: "Trivandrum, Domestic Airport", to: "Thiruvananthapuram" } },
+    { ...day, mapStops: [
+      { kind: "start", name: "Mysuru Station", point: {lat:12.3,lon:76.6}, hotspotId:null, start:480,end:480,incoming:null },
+      { kind: "visit", name: "Palace", point: {lat:12.31,lon:76.61}, hotspotId:44, start:540,end:580,
+        incoming:{ start:480,end:510,km:3.4 } },
+      { kind: "visit", name: "Temple", point: {lat:12.31,lon:76.61}, hotspotId:208,start:600,end:660,
+        incoming:{start:580,end:585,km:0} },
+      { kind: "end", name: "Hotel", point:null, hotspotId:null,start:690,end:690,incoming:{start:660,end:690,km:5} },
+    ] },
   ] } }));
   const show = screen.getByRole("button", { name: "Show Map" });
   expect(show).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(show);
-  expect(screen.getByRole("img", { name: /Illustrated route/ })).toBeVisible();
+  const map = within(screen.getByRole("figure", {name:"Proposed route map"}));
+  expect(map.getByRole("img")).toBeVisible();
+  const [start, palace, temple, hotel] = map.getAllByRole("listitem").map(row => within(row));
+  expect(start.getByText("Mysuru Station")).toBeVisible();
+  expect(palace.getByText("Drive 08:00–08:30 · 3.4 km")).toBeVisible();
+  expect(palace.queryByText("Inserted")).toBeNull();
+  expect(temple.getByText("Inserted")).toBeVisible();
+  expect(temple.getByText("10:00–11:00")).toBeVisible();
+  expect(temple.getByText("Drive 09:40–09:45 · 0 km")).toBeVisible();
+  expect(hotel.getByText("Coordinates unavailable")).toBeVisible();
   expect(screen.getByRole("region", { name: "Day 1 proposed route" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Hide Map" }));
-  expect(screen.queryByRole("img", { name: /Illustrated route/ })).toBeNull();
+  expect(screen.queryByRole("figure", { name: "Proposed route map" })).toBeNull();
 });
