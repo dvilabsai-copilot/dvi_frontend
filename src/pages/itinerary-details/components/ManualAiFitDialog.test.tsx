@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+vi.mock("@/lib/api", () => ({ api: vi.fn() }));
 import { ManualAiFitDialog, type ManualFitResult } from "./ManualAiFitDialog";
 
 const day = { day: 1, entry: 0, parking: 100, arrival: 700, target: 900, timeline: [
@@ -50,7 +52,9 @@ it("keeps an unsuccessful attempt out of the proposed route diagram", () => {
   expect(screen.queryByRole("button", {name: "Confirm this route"})).toBeNull();
 });
 
-it("plots a proposal for any city with ordered visit times, road legs, and the inserted stop", () => {
+it("plots returned roads on demand, retries a missing route and reuses it on reopening", async () => {
+  const road = { coordinates: [[76.6,12.3],[76.61,12.29],[76.61,12.31]], km:3.4 };
+  vi.mocked(api).mockResolvedValueOnce({ legs: null }).mockResolvedValueOnce({ legs: [road, road, road] });
   const view = render(preview(result));
   expect(screen.queryByRole("button", { name: "Show Map" })).toBeNull();
   view.rerender(preview({ ...result, review: { ...result.review!, after: [
@@ -68,6 +72,13 @@ it("plots a proposal for any city with ordered visit times, road legs, and the i
   fireEvent.click(show);
   const map = within(screen.getByRole("figure", {name:"Proposed route map"}));
   expect(map.getByRole("img")).toBeVisible();
+  const retry = await map.findByRole("button", {name:"Retry map"});
+  expect(map.getByRole("img").querySelector("polyline")).toBeNull();
+  fireEvent.click(retry);
+  await map.findByText("Driving route · OSRM");
+  const paths = map.getByRole("img").querySelectorAll("polyline");
+  expect(paths.length).toBe(3);
+  expect(paths[0].getAttribute("points")?.split(" ")).toHaveLength(3);
   const [start, palace, temple, hotel] = map.getAllByRole("listitem").map(row => within(row));
   expect(start.getByText("Mysuru Station")).toBeVisible();
   expect(palace.getByText("Drive 08:00–08:30 · 3.4 km")).toBeVisible();
@@ -79,4 +90,7 @@ it("plots a proposal for any city with ordered visit times, road legs, and the i
   expect(screen.getByRole("region", { name: "Day 1 proposed route" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Hide Map" }));
   expect(screen.queryByRole("figure", { name: "Proposed route map" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name:"Show Map"}));
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(api).toHaveBeenCalledWith("itineraries/1/manual-ai-fit/reviews/99/road-map", {redirectOnForbidden:false});
 });
