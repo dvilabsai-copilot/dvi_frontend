@@ -44,19 +44,19 @@ export function HotspotDialogListColumn({
   const navigate = useNavigate();
   const [selection, setSelection] = useState<{ id: number; name: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [fit, setFit] = useState<{ name: string; result?: ManualFitResult; failure?: string } | null>(null);
+  const [fit, setFit] = useState<{ id: number; name: string; result?: ManualFitResult; failure?: string } | null>(null);
   const requestNumber = useRef(0);
   const findFit = async (hotspot: AvailableHotspot) => {
     const plan = returnContext?.planId, route = returnContext?.routeId;
     if (!plan || !route) { toast.error("Reopen the quotation to select a route day."); return; }
     const request = ++requestNumber.current;
-    setFit({ name: hotspot.name });
+    setFit({ id: Number(hotspot.id), name: hotspot.name });
     try {
       const result = await api(`itineraries/${plan}/manual-ai-fit/routes/${route}/preview`, {
         method: "POST", body: { selectedHotspotId: hotspot.id } }) as ManualFitResult;
-      if (request === requestNumber.current) setFit({ name: hotspot.name, result });
+      if (request === requestNumber.current) setFit({ id: Number(hotspot.id), name: hotspot.name, result });
     } catch (error) {
-      if (request === requestNumber.current) setFit({ name: hotspot.name, failure: error instanceof Error ? error.message : "AI preview is unavailable." });
+      if (request === requestNumber.current) setFit({ id: Number(hotspot.id), name: hotspot.name, failure: error instanceof Error ? error.message : "AI preview is unavailable." });
     }
   };
   const schedule = async () => {
@@ -89,7 +89,7 @@ export function HotspotDialogListColumn({
 
   return (
     <div ref={hotspotListRef} className="w-full min-h-0 overflow-y-auto lg:w-1/2">
-      {fit && <ManualAiFitDialog key={requestNumber.current} name={fit.name} planId={Number(returnContext?.planId)} result={fit.result} failure={fit.failure} onClose={() => { requestNumber.current++; setFit(null); }} />}
+      {fit && <ManualAiFitDialog key={requestNumber.current} name={fit.name} selectedId={fit.id} planId={Number(returnContext?.planId)} result={fit.result} failure={fit.failure} onClose={() => { requestNumber.current++; setFit(null); }} />}
       {onScheduleSelected && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-background px-2 py-2">
           <span className="text-sm text-muted-foreground">{selection.length ? `${selection.length} selected` : "Select hotspots for this stay"}</span>
