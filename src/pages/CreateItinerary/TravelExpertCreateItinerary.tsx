@@ -529,6 +529,7 @@ const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
     viaRoutes,
     /* DVI_TE_VIA_450_INLINE_ERROR_V1 */ viaValidationError, clearViaValidationError,
     viaRoutesLoading,
+    viaRoutesError,
     activeViaRouteRow,
     activeViaRouteIds,
     openViaRoutes,
@@ -2497,7 +2498,7 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
         isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
         setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
         continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
-        viaValidationError, clearViaValidationError, viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+        viaValidationError, clearViaValidationError, viaRoutesLoading, viaRoutesError, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
     }}
   />
 

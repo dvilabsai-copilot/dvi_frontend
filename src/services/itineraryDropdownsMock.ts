@@ -424,17 +424,21 @@ export async function fetchViaRouteForm(args: {
   // api() usually returns the JSON body; handle both shapes:
   //  1) { success, data: { existing, options } }
   //  2) { existing, options }
+  if ((res as any)?.success === false) throw new Error("Via Route form request failed");
   const raw = (res as any)?.data ?? (res as any) ?? {};
+  if (raw.success === false) throw new Error("Via Route form request failed");
 
   const optionsRaw =
     raw.options ??
-    (raw.data && Array.isArray(raw.data.options) ? raw.data.options : []);
+    raw.data?.options;
+  if (!Array.isArray(optionsRaw)) throw new Error("Invalid Via Route options response");
 
   const existingRaw =
     raw.existing ??
     (raw.data && Array.isArray(raw.data.existing) ? raw.data.existing : []);
 
   const options = normalizeSimpleArray(optionsRaw);
+  if (options.length !== optionsRaw.length) throw new Error("Invalid Via Route option");
 
   const existingLabels: string[] = (existingRaw as any[])
     .map((v: any) =>

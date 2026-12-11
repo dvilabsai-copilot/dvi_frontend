@@ -528,6 +528,7 @@ const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
     viaDialogOpen,
     viaRoutes,
     viaRoutesLoading,
+    viaRoutesError,
     activeViaRouteRow,
     activeViaRouteIds,
     openViaRoutes,
@@ -2472,7 +2473,7 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
         isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
         setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
         continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
-        viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+        viaRoutesLoading, viaRoutesError, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
     }}
   />
 

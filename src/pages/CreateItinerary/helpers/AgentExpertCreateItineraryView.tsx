@@ -94,7 +94,7 @@ transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes,
     isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
     setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
     continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
-    viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+    viaRoutesLoading, viaRoutesError, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
   } = context;
   // Hide the original itinerary/route editor only for the authorized
   // Travel Expert hotel-search view. Never change other roles or modes.
@@ -2737,6 +2737,8 @@ enableToursOptimization={
         onOpenChange={handleViaDialogOpenChange}
         routes={viaRoutes}
         loading={viaRoutesLoading}
+        routesLoadError={viaRoutesError}
+        onRetryRoutes={() => { if (activeViaRouteRow) void openViaRoutes(activeViaRouteRow); }}
         activeRoute={
           activeViaRouteRow
             ? {
