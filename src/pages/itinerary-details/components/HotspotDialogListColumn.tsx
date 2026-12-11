@@ -1,4 +1,6 @@
-import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { ManualAiFitDialog, type ManualFitResult } from "./ManualAiFitDialog";
+import { api } from "@/lib/api";
+import { useState, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { HotspotCityTabs } from "./HotspotCityTabs";
@@ -36,12 +38,27 @@ export function HotspotDialogListColumn({
   hotspotSearchQuery, visibleHotspotsForActiveTab, selectedFitHotspot, excludedHotspotIds, currentRouteAttractionHotspotIds,
   currentRouteManualHotspotIds, addedInModalHotspotIds, currentRouteManualHotspotMetaById, previewTimelinesByHotspot,
   isFitHereSelectionMode, isPreviewingHotspotId, isBuildingMatrix, isApplyingPreviewHotspot, autoPreviewLoading, toImgSrc,
-  openGalleryModal, openVideoModal, onDeleteManual, onSelectFitHotspot, onPreviewHotspot, onAutoPreviewFitHere, toast, returnContext, onScheduleSelected,
+  openGalleryModal, openVideoModal, onDeleteManual, onSelectFitHotspot, onPreviewHotspot, toast, returnContext, onScheduleSelected,
 }: HotspotDialogListColumnProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [selection, setSelection] = useState<{ id: number; name: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [fit, setFit] = useState<{ name: string; result?: ManualFitResult; failure?: string } | null>(null);
+  const requestNumber = useRef(0);
+  const findFit = async (hotspot: AvailableHotspot) => {
+    const plan = returnContext?.planId, route = returnContext?.routeId;
+    if (!plan || !route) { toast.error("Reopen the quotation to select a route day."); return; }
+    const request = ++requestNumber.current;
+    setFit({ name: hotspot.name });
+    try {
+      const result = await api(`itineraries/${plan}/manual-ai-fit/routes/${route}/preview`, {
+        method: "POST", body: { selectedHotspotId: hotspot.id } }) as ManualFitResult;
+      if (request === requestNumber.current) setFit({ name: hotspot.name, result });
+    } catch (error) {
+      if (request === requestNumber.current) setFit({ name: hotspot.name, failure: error instanceof Error ? error.message : "AI preview is unavailable." });
+    }
+  };
   const schedule = async () => {
     if (!onScheduleSelected || !selection.length || submitting) return;
     setSubmitting(true);
@@ -72,6 +89,7 @@ export function HotspotDialogListColumn({
 
   return (
     <div ref={hotspotListRef} className="w-full min-h-0 overflow-y-auto lg:w-1/2">
+      {fit && <ManualAiFitDialog key={requestNumber.current} name={fit.name} planId={Number(returnContext?.planId)} result={fit.result} failure={fit.failure} onClose={() => { requestNumber.current++; setFit(null); }} />}
       {onScheduleSelected && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-background px-2 py-2">
           <span className="text-sm text-muted-foreground">{selection.length ? `${selection.length} selected` : "Select hotspots for this stay"}</span>
@@ -96,7 +114,7 @@ export function HotspotDialogListColumn({
               Select {hotspot.name}
             </label>
           )}
-          <HotspotSelectionCard hotspot={hotspot} selected={Number(selectedFitHotspot?.id || 0) === id} excludedHotspotIds={excludedHotspotIds} currentRouteAttractionHotspotIds={currentRouteAttractionHotspotIds} currentRouteManualHotspotIds={currentRouteManualHotspotIds} addedInModalHotspotIds={addedInModalHotspotIds} manualMetaById={currentRouteManualHotspotMetaById} getPreviewTimeline={(hotspotId) => previewTimelinesByHotspot[hotspotId] || []} isFitHereSelectionMode={isFitHereSelectionMode} isPreviewingHotspotId={isPreviewingHotspotId} isBuildingMatrix={isBuildingMatrix} isApplyingPreviewHotspot={isApplyingPreviewHotspot} autoPreviewLoading={autoPreviewLoading} toImgSrc={toImgSrc} openGalleryModal={openGalleryModal} openVideoModal={openVideoModal} onDeleteManual={onDeleteManual} onSelectFitHotspot={onSelectFitHotspot} onPreviewHotspot={onPreviewHotspot} onAutoPreviewFitHere={onAutoPreviewFitHere} toast={toast} />
+          <HotspotSelectionCard hotspot={hotspot} selected={Number(selectedFitHotspot?.id || 0) === id} excludedHotspotIds={excludedHotspotIds} currentRouteAttractionHotspotIds={currentRouteAttractionHotspotIds} currentRouteManualHotspotIds={currentRouteManualHotspotIds} addedInModalHotspotIds={addedInModalHotspotIds} manualMetaById={currentRouteManualHotspotMetaById} getPreviewTimeline={(hotspotId) => previewTimelinesByHotspot[hotspotId] || []} isFitHereSelectionMode={isFitHereSelectionMode} isPreviewingHotspotId={isPreviewingHotspotId} isBuildingMatrix={isBuildingMatrix} isApplyingPreviewHotspot={isApplyingPreviewHotspot} autoPreviewLoading={autoPreviewLoading} toImgSrc={toImgSrc} openGalleryModal={openGalleryModal} openVideoModal={openVideoModal} onDeleteManual={onDeleteManual} onSelectFitHotspot={onSelectFitHotspot} onPreviewHotspot={onPreviewHotspot} onAutoPreviewFitHere={findFit} toast={toast} />
         </div>;
       })}</div>}
     </div>
