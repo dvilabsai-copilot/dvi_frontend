@@ -1,4 +1,6 @@
 type Point = { lat: number; lon: number };
+export type RoadShape = { coordinates: [number, number][]; km: number };
+const legColors = ['#7c3aed', '#2563eb', '#0e7490', '#059669', '#d35400', '#475569'];
 export type MapStop = {
   kind: 'start' | 'via' | 'visit' | 'fixed' | 'end';
   name: string;
@@ -15,38 +17,46 @@ function usable(point: Point | null): point is Point {
 }
 
 // Project nearby places at the same scale along both axes, with north at the top.
-function plot(stops: MapStop[]) {
+function plot(stops: MapStop[], roads: RoadShape[]) {
   const points = stops.map(stop => stop.point).filter(usable);
-  if (!points.length) return [];
-  const lats = points.map(p => p.lat);
-  const midLat = (Math.max(...lats) + Math.min(...lats)) / 2;
-  const east = (p: Point) => (((p.lon - points[0].lon + 540) % 360) - 180) * Math.cos(midLat * Math.PI / 180);
-  const xs = points.map(east);
-  const midX = (Math.max(...xs) + Math.min(...xs)) / 2;
-  const scale = Math.min(310 / Math.max(0.00001, Math.max(...xs) - Math.min(...xs)),
-    168 / Math.max(0.00001, Math.max(...lats) - Math.min(...lats)));
+  if (!points.length) return { pins: [], legs: [] };
+  const long = (lon: number) => ((lon - points[0].lon + 540) % 360) - 180;
+  let west = 0, east = 0, south = points[0].lat, north = south;
+  const bound = (lon: number, lat: number) => {
+    west = Math.min(west, long(lon)); east = Math.max(east, long(lon));
+    south = Math.min(south, lat); north = Math.max(north, lat);
+  };
+  points.forEach(p => bound(p.lon, p.lat));
+  roads.forEach(leg => leg.coordinates.forEach(([lon, lat]) => bound(lon, lat)));
+  const midLat = (north + south) / 2;
+  const lonScale = Math.cos(midLat * Math.PI / 180);
+  const scale = Math.min(380 / Math.max(0.00001, (east - west) * lonScale), 212 / Math.max(0.00001, north - south));
+  const project = (lon: number, lat: number) => ({
+    x: 260 + (long(lon) - (east + west) / 2) * lonScale * scale, y: 150 - (lat - midLat) * scale,
+  });
+  const legs = roads.map(leg => leg.coordinates.map(([lon, lat]) => project(lon, lat)));
   const pins: { x: number; y: number }[] = [];
-  return stops.map(({ point }) => {
+  const markers = stops.map(({ point }) => {
     if (!usable(point)) return null;
-    const x = 210 + (east(point) - midX) * scale;
-    const y = 128 - (point.lat - midLat) * scale;
+    const { x, y } = project(point.lon, point.lat);
     // Keep nearby or co-located labels readable and tether each label to its true coordinate.
     let pin = { x, y };
     for (let i = 1; i <= 320 && pins.some(p => Math.hypot(p.x - pin.x, p.y - pin.y) < 24); i++) {
       const angle = i * 2.4;
       const radius = 7 * Math.sqrt(i);
-      pin = { x: Math.max(14, Math.min(406, x + radius * Math.cos(angle))),
-        y: Math.max(14, Math.min(242, y + radius * Math.sin(angle))) };
+      pin = { x: Math.max(14, Math.min(506, x + radius * Math.cos(angle))),
+        y: Math.max(14, Math.min(286, y + radius * Math.sin(angle))) };
     }
     pins.push(pin);
     return { x, y, pin };
   });
+  return { pins: markers, legs };
 }
 
-export function ProposedRouteMap({ stops, selectedId, clock }: {
-  stops: MapStop[]; selectedId: number; clock: (minutes: number) => string;
+export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock }: {
+  stops: MapStop[]; roads?: RoadShape[] | null; onRetry: () => void; selectedId: number; clock: (minutes: number) => string;
 }) {
-  const points = plot(stops);
+  const { pins: points, legs } = plot(stops, roads ?? []);
   let visit = 0;
   const labels = stops.map(stop => {
     if (stop.kind === 'start') return 'S';
@@ -54,15 +64,35 @@ export function ProposedRouteMap({ stops, selectedId, clock }: {
     if (stop.kind === 'via') return 'V';
     return String(++visit);
   });
+  // Use the side margins for callouts so close city-centre stops can have distinct labels.
+  const callouts = points.map((pin, i) => ({ pin, i })).filter(item => item.pin);
+  const sides = [callouts.filter(item => item.pin!.pin.x < 260), callouts.filter(item => item.pin!.pin.x >= 260)];
   return <figure id="fit-route-map" aria-label="Proposed route map" className="rounded-xl border bg-white">
     <figcaption className="px-4 pt-3 text-sm font-semibold">{stops[0].name} → {stops[stops.length - 1].name}</figcaption>
-    <div className="grid items-start gap-3 p-3 md:grid-cols-2">
+    <div className="grid items-start gap-3 p-3 lg:grid-cols-[3fr_2fr]">
       <div className="rounded-lg bg-slate-50">
-        {points.length > 0 && <svg viewBox="0 0 420 256" className="block w-full" role="img" aria-label="Numbered stops at their route coordinates">
-          <text x="9" y="18" fontSize="11" fill="#475569">↑ N</text>
-          {points.map((p, i) => {
-            const prev = points[i - 1];
-            return p && prev && <line key={i} x1={prev.x} y1={prev.y} x2={p.x} y2={p.y} stroke="#6355a4" strokeWidth="2.5" />;
+        {points.length > 0 && <svg viewBox="0 0 520 300" className="block w-full rounded-t-lg bg-white" role="img" aria-label="Numbered stops at their route coordinates">
+          <defs><pattern id="fit-map-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M20 0H0V20" fill="none" stroke="#e2e8f0" strokeWidth="0.8" />
+          </pattern></defs>
+          <rect width="520" height="300" fill="url(#fit-map-grid)" />
+          <text x="12" y="20" fontSize="12" fontWeight="bold" fill="#475569">↑ N</text>
+          {legs.map((path, i) => {
+            const color = legColors[i % legColors.length];
+            return <polyline key={i} aria-label={`Road from ${stops[i].name} to ${stops[i + 1].name}`}
+              points={path.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}
+              fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />;
+          })}
+          {legs.map((path, i) => {
+            const middle = Math.floor(path.length / 2), p = path[middle], before = path[middle - 1];
+            if (!before || points.some(pin => pin && Math.hypot(pin.pin.x - p.x, pin.pin.y - p.y) < 18)) return null;
+            const angle = Math.atan2(p.y - before.y, p.x - before.x) * 180 / Math.PI;
+            const color = legColors[i % legColors.length];
+            return <g key={i}>
+              <path d="M6 0L-4 -4L-2 0L-4 4Z" fill={color} transform={`translate(${p.x} ${p.y}) rotate(${angle})`} />
+              <text x={p.x} y={p.y - 7} textAnchor="middle" fontSize="10" fontWeight="bold" stroke="white" strokeWidth="3"
+                paintOrder="stroke" fill={color}>{roads?.[i].km} km</text>
+            </g>;
           })}
           {points.map((p, i) => p && <g key={i}>
             <title>{labels[i]} · {stops[i].name}</title>
@@ -72,8 +102,28 @@ export function ProposedRouteMap({ stops, selectedId, clock }: {
               fill={stops[i].hotspotId === selectedId ? '#047857' : '#403773'} />
             <text x={p.pin.x} y={p.pin.y + 4} fontSize="11" textAnchor="middle" fill="white" fontWeight="bold">{labels[i]}</text>
           </g>)}
+          {sides.map((side, sideIndex) => {
+            if (side.length > 6) return null;
+            const sorted = [...side].sort((a, b) => a.pin!.pin.y - b.pin!.pin.y);
+            let previous = 0;
+            return sorted.map(({ pin, i }, rank) => {
+              const y = Math.min(284 - 30 * (sorted.length - rank - 1), Math.max(40, previous + 30, pin!.pin.y));
+              previous = y;
+              const x = sideIndex ? 514 : 6;
+              const name = stops[i].name;
+              const title = name.length > 24 ? name.slice(0, 23).trimEnd() + '…' : name;
+              return <text key={i} x={x} y={y} textAnchor={sideIndex ? 'end' : 'start'} fontSize="9" fontWeight="bold"
+                stroke="white" strokeWidth="3" paintOrder="stroke" fill={stops[i].hotspotId === selectedId ? '#047857' : '#1e293b'}>
+                <tspan>{labels[i]} · {title}</tspan><tspan x={x} dy="11" fontWeight="normal">{clock(stops[i].start)}</tspan>
+              </text>;
+            });
+          })}
         </svg>}
-        <p className="px-3 py-2 text-xs text-slate-600">{points.length ? 'Lines show visit order. Distances are by road.' : 'Coordinates unavailable for this route.'}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-600">
+          {roads === undefined ? <span role="status">Loading driving route…</span> : roads === null ?
+            <><span>Road geometry unavailable for this proposal.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
+            <><span>Driving route · OSRM</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
+        </div>
       </div>
       <ol aria-label="Map stops in route order" className="space-y-1">
         {stops.map((stop, i) => {
@@ -83,6 +133,8 @@ export function ProposedRouteMap({ stops, selectedId, clock }: {
             <div><p className="font-semibold">{stop.name} {inserted && <span className="text-xs text-emerald-800">Inserted</span>}</p>
               <p className="tabular-nums">{clock(stop.start)}{stop.end !== stop.start && '–' + clock(stop.end)}</p>
               {stop.incoming && <p className="text-xs text-slate-600">Drive {clock(stop.incoming.start)}–{clock(stop.incoming.end)} · {stop.incoming.km} km</p>}
+              {roads?.[i - 1] && stop.incoming && roads[i - 1].km !== stop.incoming.km &&
+                <p className="text-xs text-slate-600">Mapped road · {roads[i - 1].km} km</p>}
               {!usable(stop.point) && <p className="text-xs text-slate-600">Coordinates unavailable</p>}
             </div>
           </li>;

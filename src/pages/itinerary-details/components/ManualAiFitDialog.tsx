@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttemptTimelinePreview } from "@/components/itinerary/manual-fit/ManualFitHerePreviewDialog";
 import { api } from "@/lib/api";
-import { ProposedRouteMap, type MapStop } from "./ProposedRouteMap";
+import { ProposedRouteMap, type MapStop, type RoadShape } from "./ProposedRouteMap";
 
 type TimelineRow = { kind: string; name: string; start: number; end: number; km: number | null;
   hotspotId?: number; openingWindows?: { start: number; end: number }[]; hoursStatus?: string };
@@ -28,6 +28,21 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
   const [confirmedRemoval, setConfirmedRemoval] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [roads, setRoads] = useState<RoadShape[] | null>();
+  const roadPending = useRef(false);
+  const loadRoads = async () => {
+    if (!result?.review || roadPending.current || roads?.length) return;
+    roadPending.current = true;
+    setRoads(undefined);
+    try {
+      const data = await api(`itineraries/${planId}/manual-ai-fit/reviews/${result.review.id}/road-map`, { redirectOnForbidden: false });
+      setRoads(mapStops && data?.legs?.length === mapStops.length - 1 ? data.legs : null);
+    } catch {
+      setRoads(null);
+    } finally {
+      roadPending.current = false;
+    }
+  };
   const [error, setError] = useState("");
   const after = result?.review?.after?.[0], before = result?.review?.before?.[0];
   const mapStops = after?.mapStops;
@@ -66,11 +81,11 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">{after ? `Day ${after.day} · Proposed route` : "No verified fit found"}</h3>
             {!!mapStops?.length && <Button type="button" variant="outline" size="sm" aria-expanded={mapOpen}
-              aria-controls="fit-route-map" onClick={() => setMapOpen(open => !open)}>
+              aria-controls="fit-route-map" onClick={() => { if (!mapOpen) void loadRoads(); setMapOpen(open => !open); }}>
               {mapOpen ? "Hide Map" : "Show Map"}
             </Button>}
           </div>
-          {!!mapStops?.length && mapOpen && <ProposedRouteMap stops={mapStops} selectedId={selectedId} clock={clock} />}
+          {!!mapStops?.length && mapOpen && <ProposedRouteMap stops={mapStops} roads={roads} onRetry={loadRoads} selectedId={selectedId} clock={clock} />}
           {after && routeCards && <>
             <AttemptTimelinePreview rows={routeCards} label={`Day ${after.day} proposed route`} wrap />
             <section aria-label="Hotspots removed to fit this visit" className="space-y-2 rounded-lg border p-3">
