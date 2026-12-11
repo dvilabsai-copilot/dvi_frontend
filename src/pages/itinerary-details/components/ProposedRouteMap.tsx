@@ -18,7 +18,7 @@ function usable(point: Point | null): point is Point {
 }
 
 // Project nearby places at the same scale along both axes, with north at the top.
-function plot(stops: MapStop[], roads: RoadShape[]) {
+function plot(stops: MapStop[], roads: (RoadShape | null)[]) {
   const points = stops.map(stop => stop.point).filter(usable);
   if (!points.length) return { pins: [], legs: [] };
   const long = (lon: number) => ((lon - points[0].lon + 540) % 360) - 180;
@@ -28,14 +28,14 @@ function plot(stops: MapStop[], roads: RoadShape[]) {
     south = Math.min(south, lat); north = Math.max(north, lat);
   };
   points.forEach(p => bound(p.lon, p.lat));
-  roads.forEach(leg => leg.coordinates.forEach(([lon, lat]) => bound(lon, lat)));
+  roads.forEach(leg => leg?.coordinates.forEach(([lon, lat]) => bound(lon, lat)));
   const midLat = (north + south) / 2;
   const lonScale = Math.cos(midLat * Math.PI / 180);
   const scale = Math.min(380 / Math.max(0.00001, (east - west) * lonScale), 212 / Math.max(0.00001, north - south));
   const project = (lon: number, lat: number) => ({
     x: 260 + (long(lon) - (east + west) / 2) * lonScale * scale, y: 150 - (lat - midLat) * scale,
   });
-  const legs = roads.map(leg => leg.coordinates.map(([lon, lat]) => project(lon, lat)));
+  const legs = roads.map(leg => leg?.coordinates.map(([lon, lat]) => project(lon, lat)));
   const pins: { x: number; y: number }[] = [];
   const markers = stops.map(({ point }) => {
     if (!usable(point)) return null;
@@ -55,7 +55,7 @@ function plot(stops: MapStop[], roads: RoadShape[]) {
 }
 
 export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, saved = false }: {
-  stops: MapStop[]; roads?: RoadShape[] | null; onRetry: () => void; selectedId?: number; saved?: boolean; clock: (minutes: number) => string;
+  stops: MapStop[]; roads?: (RoadShape | null)[] | null; onRetry: () => void; selectedId?: number; saved?: boolean; clock: (minutes: number) => string;
 }) {
   const time = (value: number | null) => value == null ? '—' : clock(value);
   const highlighted = (stop: MapStop) => saved ? stop.manual === true : stop.hotspotId === selectedId;
@@ -81,12 +81,14 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, sav
           <rect width="520" height="300" fill="url(#fit-map-grid)" />
           <text x="12" y="20" fontSize="12" fontWeight="bold" fill="#475569">↑ N</text>
           {legs.map((path, i) => {
+            if (!path?.length) return null;
             const color = legColors[i % legColors.length];
             return <polyline key={i} aria-label={`Road from ${stops[i].name} to ${stops[i + 1].name}`}
               points={path.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}
               fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />;
           })}
           {legs.map((path, i) => {
+            if (!path?.length) return null;
             const middle = Math.floor(path.length / 2), p = path[middle], before = path[middle - 1];
             if (!before || points.some(pin => pin && Math.hypot(pin.pin.x - p.x, pin.pin.y - p.y) < 18)) return null;
             const angle = Math.atan2(p.y - before.y, p.x - before.x) * 180 / Math.PI;
@@ -94,7 +96,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, sav
             return <g key={i}>
               <path d="M6 0L-4 -4L-2 0L-4 4Z" fill={color} transform={`translate(${p.x} ${p.y}) rotate(${angle})`} />
               <text x={p.x} y={p.y - 7} textAnchor="middle" fontSize="10" fontWeight="bold" stroke="white" strokeWidth="3"
-                paintOrder="stroke" fill={color}>{roads?.[i].km} km</text>
+                paintOrder="stroke" fill={color}>{roads?.[i]?.km} km</text>
             </g>;
           })}
           {points.map((p, i) => p && <g key={i}>
@@ -123,7 +125,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, sav
           })}
         </svg>}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-600">
-          {roads === undefined ? <span role="status">Loading driving route…</span> : roads === null ?
+          {roads === undefined ? <span role="status">Loading driving route…</span> : !roads?.some(Boolean) ?
             <><span>Road geometry unavailable for this route.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
             <><span>Driving route · OSRM</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
         </div>
@@ -131,13 +133,15 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, sav
       <ol aria-label="Map stops in route order" className="space-y-1">
         {stops.map((stop, i) => {
           const inserted = highlighted(stop);
+          const road = roads?.[i - 1];
           return <li key={i} className={`flex gap-2 rounded-md px-2 py-1.5 text-sm ${inserted ? 'border border-emerald-500 bg-emerald-50' : ''}`}>
             <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${inserted ? 'bg-emerald-700' : 'bg-[#403773]'}`}>{labels[i]}</span>
             <div><p className="font-semibold">{stop.name} {saved && stop.kind === 'visit' && !inserted && <span className="text-xs text-slate-600">Automatic</span>} {inserted && <span className="text-xs text-emerald-800">{saved ? 'Manual' : 'Inserted'}</span>}</p>
               <p className="tabular-nums">{time(stop.start)}{stop.end !== stop.start && '–' + time(stop.end)}</p>
               {stop.incoming && <p className="text-xs text-slate-600">Drive {time(stop.incoming.start)}–{time(stop.incoming.end)}{stop.incoming.km != null && ` · ${stop.incoming.km} km`}</p>}
-              {roads?.[i - 1] && stop.incoming && roads[i - 1].km !== stop.incoming.km &&
-                <p className="text-xs text-slate-600">Mapped road · {roads[i - 1].km} km</p>}
+              {saved && i > 0 && !road && <p className="text-xs text-slate-600">Road geometry unavailable for this saved leg</p>}
+              {road && stop.incoming && road.km !== stop.incoming.km &&
+                <p className="text-xs text-slate-600">Mapped road · {road.km} km</p>}
               {!usable(stop.point) && <p className="text-xs text-slate-600">Coordinates unavailable</p>}
             </div>
           </li>;

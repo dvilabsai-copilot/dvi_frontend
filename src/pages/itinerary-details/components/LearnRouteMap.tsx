@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { LearnMapContext } from "@/services/itinerary";
 import { ProposedRouteMap, type MapStop, type RoadShape } from "./ProposedRouteMap";
 
-type Result = { stops: MapStop[]; legs: RoadShape[] | null };
+type Result = { stops: MapStop[]; legs: (RoadShape | null)[] | null };
 const clock = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
 
 function MapVersion({ url }: { url: string }) {
