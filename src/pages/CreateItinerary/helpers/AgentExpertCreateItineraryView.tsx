@@ -59,7 +59,7 @@ departureLocation,
 setDepartureLocation,
     calendarLocationNames,
     itineraryTypes, itineraryTypeSelect, setItineraryTypeSelect,
-    itineraryPreference, setItineraryPreference, travelTypes, arrivalType, setArrivalType,
+    itineraryPreference, setItineraryPreference, transportTripType, setTransportTripType, travelTypes, arrivalType, setArrivalType,
     departureType, setDepartureType, entryTicketOptions, entryTicketRequired,
     setEntryTicketRequired, budget, setBudget, rooms, setRooms, addRoom, removeRoom,
     defaultRoomTemplate, setDefaultRoomTemplate,
@@ -2199,6 +2199,8 @@ return (
 )}
 <fieldset ref={dviFreezePlanRef} disabled={isItinerarySaveFrozen} className="contents" data-dvi-save-freeze={isItinerarySaveFrozen ? "locked" : "editable"}>
 <ItineraryPlanBlock
+  transportTripType={transportTripType}
+  setTransportTripType={setTransportTripType}
   travelExpertCabs={isTravelExpertCabs}
   pageMode={pageMode}
   agents={agents}
