@@ -49,3 +49,18 @@ it("keeps an unsuccessful attempt out of the proposed route diagram", () => {
   expect(screen.queryByText("No hotspots removed.")).toBeNull();
   expect(screen.queryByRole("button", {name: "Confirm this route"})).toBeNull();
 });
+
+it("toggles the reference image only for a local Trivandrum proposal", () => {
+  const view = render(preview(result));
+  expect(screen.queryByRole("button", { name: "Show Map" })).toBeNull();
+  view.rerender(preview({ ...result, review: { ...result.review!, after: [
+    { ...day, route: { from: "Trivandrum, Domestic Airport", to: "Thiruvananthapuram" } },
+  ] } }));
+  const show = screen.getByRole("button", { name: "Show Map" });
+  expect(show).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(show);
+  expect(screen.getByRole("img", { name: /Illustrated route/ })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Day 1 proposed route" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide Map" }));
+  expect(screen.queryByRole("img", { name: /Illustrated route/ })).toBeNull();
+});
