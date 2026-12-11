@@ -6,12 +6,14 @@ import { api } from "@/lib/api";
 
 type TimelineRow = { kind: string; name: string; start: number; end: number; km: number | null;
   hotspotId?: number; openingWindows?: { start: number; end: number }[]; hoursStatus?: string };
-type Day = { day: number; entry: number; parking: number; arrival: number | null; target: number; timeline: TimelineRow[] };
+type Day = { day: number; route?: { from: string; to: string }; entry: number; parking: number; arrival: number | null; target: number; timeline: TimelineRow[] };
 export type ManualFitResult = { fits: boolean; reason?: string; reasons: string[]; removed?: string[];
   order?: { id: number; name: string }[]; aiProposed?: boolean;
   review?: { id: number; state: string; after?: Day[]; before?: Day[] } };
 const clock = (m: number) => [Math.floor(m / 60), m % 60].map(part => String(part).padStart(2, "0")).join(":");
 const amount = (n: number) => n.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
+const trivandrum = /\b(?:trivandrum|thiruvananthapuram)\b/i;
+const referenceMap = "/assets/maps/trivandrum-sightseeing.png";
 
 function openingHours(row: TimelineRow) {
   if (row.kind !== "Visit") return undefined;
@@ -26,8 +28,10 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
 }) {
   const [confirmedRemoval, setConfirmedRemoval] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [error, setError] = useState("");
   const after = result?.review?.after?.[0], before = result?.review?.before?.[0];
+  const hasMap = after?.route && trivandrum.test(after.route.from) && trivandrum.test(after.route.to);
   const remainingVisits = [...(result?.order ?? [])];
   const routeCards = after?.timeline.map(row => {
     const drive = row.kind === "Drive";
@@ -60,7 +64,21 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
       <DialogDescription>{name}</DialogDescription>
       <div className="min-h-0 min-w-0 space-y-4 overflow-y-auto" aria-live="polite">
         {failure ? <p role="alert">{failure}</p> : !result ? <p>Checking route options, travel and opening hours…</p> : <>
-          <h3 className="font-semibold">{after ? `Day ${after.day} · Proposed route` : "No verified fit found"}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">{after ? `Day ${after.day} · Proposed route` : "No verified fit found"}</h3>
+            {hasMap && <Button type="button" variant="outline" size="sm" aria-expanded={mapOpen}
+              aria-controls="fit-reference-map" onClick={() => setMapOpen(open => !open)}>
+              {mapOpen ? "Hide Map" : "Show Map"}
+            </Button>}
+          </div>
+          {hasMap && mapOpen && <figure id="fit-reference-map" className="overflow-hidden rounded-xl border bg-white">
+            <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-sm">
+              <span>Trivandrum reference map · Illustrative times and distances</span>
+              <a href={referenceMap} target="_blank" rel="noreferrer" className="text-primary underline">Open full size</a>
+            </figcaption>
+            <img src={referenceMap} width={1512} height={912} className="block h-auto w-full"
+              alt="Illustrated route from Trivandrum Airport through Padmanabhaswamy Temple, Napier Museum, Shangumugham Beach and Ganapathy Temple" />
+          </figure>}
           {after && routeCards && <>
             <AttemptTimelinePreview rows={routeCards} label={`Day ${after.day} proposed route`} wrap />
             <section aria-label="Hotspots removed to fit this visit" className="space-y-2 rounded-lg border p-3">
