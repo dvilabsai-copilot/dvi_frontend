@@ -1,6 +1,6 @@
-import { useCallback, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
-import { ItineraryService, type LearnComparison } from "@/services/itinerary";
+import { ItineraryService, type LearnComparison, type LearnMapContext } from "@/services/itinerary";
 
 type SourcePreviewControllerOptions = {
   activeRouteQuoteId: string | null | undefined;
@@ -11,6 +11,7 @@ type SourcePreviewControllerOptions = {
   setError: Dispatch<SetStateAction<string | null>>;
   setMarkdown: Dispatch<SetStateAction<string>>;
   setComparison: Dispatch<SetStateAction<LearnComparison | undefined>>;
+  setMap: Dispatch<SetStateAction<LearnMapContext | undefined>>;
   setHeading: Dispatch<SetStateAction<string>>;
 };
 
@@ -24,37 +25,37 @@ export const useSourcePreviewController = ({
   setError,
   setMarkdown,
   setComparison,
+  setMap,
   setHeading,
-}: SourcePreviewControllerOptions) => useCallback(async (dayNo: number) => {
-  const currentQuoteId = String(activeRouteQuoteId || quoteId || itineraryQuoteId || "").trim();
- if (!currentQuoteId) {
-  toast.error("Quote ID is not available for learn preview.");
-  return;
-}
-
-  setOpen(true);
-  setLoading(true);
-  setError(null);
-  setMarkdown("");
-  setComparison(undefined);
-  setHeading("");
-
-  try {
-    const result = await ItineraryService.getHotspotScenarioMarkdown(currentQuoteId, dayNo);
-    setMarkdown(String(result.markdown || ""));
-    setComparison(result.comparison);
-    setHeading(String(result.heading || `${currentQuoteId} Day ${dayNo}`));
-} catch (error) {
-  const message =
-    error && typeof error === "object" && "message" in error
-      ? String(
-          (error as { message?: unknown }).message ||
-            "Failed to load learn preview."
-        )
-      : "Failed to load learn preview.";
-
-  setError(message);
-}finally {
-    setLoading(false);
-  }
-}, [activeRouteQuoteId, itineraryQuoteId, quoteId, setError, setHeading, setLoading, setMarkdown, setComparison, setOpen]);
+}: SourcePreviewControllerOptions) => {
+  const generation = useRef(0);
+  return useCallback(async (dayNo: number) => {
+    const currentQuoteId = String(activeRouteQuoteId || quoteId || itineraryQuoteId || "").trim();
+    if (!currentQuoteId) {
+      toast.error("Quote ID is not available for learn preview.");
+      return;
+    }
+    const request = ++generation.current;
+    setOpen(true);
+    setLoading(true);
+    setError(null);
+    setMarkdown("");
+    setComparison(undefined);
+    setMap(undefined);
+    setHeading("");
+    try {
+      const result = await ItineraryService.getHotspotScenarioMarkdown(currentQuoteId, dayNo);
+      if (request !== generation.current) return;
+      setMarkdown(String(result.markdown || ""));
+      setComparison(result.comparison);
+      setMap({ quoteId: currentQuoteId, day: dayNo, versions: result.mapVersions ?? [] });
+      setHeading(String(result.heading || `${currentQuoteId} Day ${dayNo}`));
+    } catch (error) {
+      if (request !== generation.current) return;
+      const reason = error && typeof error === "object" && "message" in error && error.message;
+      setError(String(reason || "Failed to load learn preview."));
+    } finally {
+      if (request === generation.current) setLoading(false);
+    }
+  }, [activeRouteQuoteId, itineraryQuoteId, quoteId, setError, setHeading, setLoading, setMarkdown, setComparison, setMap, setOpen]);
+};

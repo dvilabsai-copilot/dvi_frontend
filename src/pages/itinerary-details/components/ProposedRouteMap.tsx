@@ -6,9 +6,10 @@ export type MapStop = {
   name: string;
   point: Point | null;
   hotspotId: number | null;
-  start: number;
-  end: number;
-  incoming: { start: number; end: number; km: number } | null;
+  manual?: boolean;
+  start: number | null;
+  end: number | null;
+  incoming: { start: number | null; end: number | null; km: number | null } | null;
 };
 
 function usable(point: Point | null): point is Point {
@@ -53,9 +54,11 @@ function plot(stops: MapStop[], roads: RoadShape[]) {
   return { pins: markers, legs };
 }
 
-export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock }: {
-  stops: MapStop[]; roads?: RoadShape[] | null; onRetry: () => void; selectedId: number; clock: (minutes: number) => string;
+export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, saved = false }: {
+  stops: MapStop[]; roads?: RoadShape[] | null; onRetry: () => void; selectedId?: number; saved?: boolean; clock: (minutes: number) => string;
 }) {
+  const time = (value: number | null) => value == null ? '—' : clock(value);
+  const highlighted = (stop: MapStop) => saved ? stop.manual === true : stop.hotspotId === selectedId;
   const { pins: points, legs } = plot(stops, roads ?? []);
   let visit = 0;
   const labels = stops.map(stop => {
@@ -67,7 +70,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock }: {
   // Use the side margins for callouts so close city-centre stops can have distinct labels.
   const callouts = points.map((pin, i) => ({ pin, i })).filter(item => item.pin);
   const sides = [callouts.filter(item => item.pin!.pin.x < 260), callouts.filter(item => item.pin!.pin.x >= 260)];
-  return <figure id="fit-route-map" aria-label="Proposed route map" className="rounded-xl border bg-white">
+  return <figure id={saved ? 'learn-route-map' : 'fit-route-map'} aria-label={saved ? 'Saved route map' : 'Proposed route map'} className="rounded-xl border bg-white">
     <figcaption className="px-4 pt-3 text-sm font-semibold">{stops[0].name} → {stops[stops.length - 1].name}</figcaption>
     <div className="grid items-start gap-3 p-3 lg:grid-cols-[3fr_2fr]">
       <div className="rounded-lg bg-slate-50">
@@ -99,7 +102,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock }: {
             <line x1={p.x} y1={p.y} x2={p.pin.x} y2={p.pin.y} stroke="#64748b" />
             <circle cx={p.x} cy={p.y} r="2" fill="#334155" />
             <circle cx={p.pin.x} cy={p.pin.y} r="10" stroke="white" strokeWidth="1.5"
-              fill={stops[i].hotspotId === selectedId ? '#047857' : '#403773'} />
+              fill={highlighted(stops[i]) ? '#047857' : '#403773'} />
             <text x={p.pin.x} y={p.pin.y + 4} fontSize="11" textAnchor="middle" fill="white" fontWeight="bold">{labels[i]}</text>
           </g>)}
           {sides.map((side, sideIndex) => {
@@ -113,26 +116,26 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock }: {
               const name = stops[i].name;
               const title = name.length > 24 ? name.slice(0, 23).trimEnd() + '…' : name;
               return <text key={i} x={x} y={y} textAnchor={sideIndex ? 'end' : 'start'} fontSize="9" fontWeight="bold"
-                stroke="white" strokeWidth="3" paintOrder="stroke" fill={stops[i].hotspotId === selectedId ? '#047857' : '#1e293b'}>
-                <tspan>{labels[i]} · {title}</tspan><tspan x={x} dy="11" fontWeight="normal">{clock(stops[i].start)}</tspan>
+                stroke="white" strokeWidth="3" paintOrder="stroke" fill={highlighted(stops[i]) ? '#047857' : '#1e293b'}>
+                <tspan>{labels[i]} · {title}</tspan><tspan x={x} dy="11" fontWeight="normal">{time(stops[i].start)}</tspan>
               </text>;
             });
           })}
         </svg>}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-600">
           {roads === undefined ? <span role="status">Loading driving route…</span> : roads === null ?
-            <><span>Road geometry unavailable for this proposal.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
+            <><span>Road geometry unavailable for this route.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
             <><span>Driving route · OSRM</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
         </div>
       </div>
       <ol aria-label="Map stops in route order" className="space-y-1">
         {stops.map((stop, i) => {
-          const inserted = stop.hotspotId === selectedId;
+          const inserted = highlighted(stop);
           return <li key={i} className={`flex gap-2 rounded-md px-2 py-1.5 text-sm ${inserted ? 'border border-emerald-500 bg-emerald-50' : ''}`}>
             <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${inserted ? 'bg-emerald-700' : 'bg-[#403773]'}`}>{labels[i]}</span>
-            <div><p className="font-semibold">{stop.name} {inserted && <span className="text-xs text-emerald-800">Inserted</span>}</p>
-              <p className="tabular-nums">{clock(stop.start)}{stop.end !== stop.start && '–' + clock(stop.end)}</p>
-              {stop.incoming && <p className="text-xs text-slate-600">Drive {clock(stop.incoming.start)}–{clock(stop.incoming.end)} · {stop.incoming.km} km</p>}
+            <div><p className="font-semibold">{stop.name} {saved && stop.kind === 'visit' && !inserted && <span className="text-xs text-slate-600">Automatic</span>} {inserted && <span className="text-xs text-emerald-800">{saved ? 'Manual' : 'Inserted'}</span>}</p>
+              <p className="tabular-nums">{time(stop.start)}{stop.end !== stop.start && '–' + time(stop.end)}</p>
+              {stop.incoming && <p className="text-xs text-slate-600">Drive {time(stop.incoming.start)}–{time(stop.incoming.end)}{stop.incoming.km != null && ` · ${stop.incoming.km} km`}</p>}
               {roads?.[i - 1] && stop.incoming && roads[i - 1].km !== stop.incoming.km &&
                 <p className="text-xs text-slate-600">Mapped road · {roads[i - 1].km} km</p>}
               {!usable(stop.point) && <p className="text-xs text-slate-600">Coordinates unavailable</p>}

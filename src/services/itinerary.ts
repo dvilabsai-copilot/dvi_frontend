@@ -78,7 +78,9 @@ export type LearnComparison = {
     changes: { name: string; type: string; reason: string }[] }[];
 };
 
+export type LearnMapContext = { quoteId: string; day: number; versions: { id: number; label: string }[] };
 export type HotspotScenarioMarkdownResponse = {
+  mapVersions?: LearnMapContext['versions'];
   quoteId: string;
   dayNo: number | null;
   markdown: string;
