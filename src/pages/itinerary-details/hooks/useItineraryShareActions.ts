@@ -1,4 +1,5 @@
-import { useCallback, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
+import { buildDirectPdfUrl, isExpectedPdfStatus } from "../../itinerary-pdf/pdfDownloadBridge";
 import { toast } from "sonner";
 import { ItineraryService } from "@/services/itinerary";
 
@@ -64,66 +65,60 @@ export function useItineraryShareActions(
   }
 }, [createPublicShareUrl]);
 
+const downloadInFlightRef = useRef(false);
+
 const handleDownloadPdf = useCallback(
   async (selectedGroups?: number[]) => {
-    const groups = Array.from(
-      new Set(selectedGroups ?? []),
-    ).filter(
-      (group) =>
-        Number.isInteger(group) &&
-        group >= 1 &&
-        group <= 4,
-    );
-
+    if (downloadInFlightRef.current) return;
+    const groups = Array.from(new Set(selectedGroups ?? []))
+      .filter((group) => Number.isInteger(group) && group >= 1 && group <= 4);
     if (selectedGroups !== undefined && !groups.length) {
-      toast.error(
-        "Please select at least one recommendation.",
-      );
+      toast.error('Please select at least one recommendation.');
       return;
     }
-
-    const preview = window.open("", "_blank");
-
-    if (!preview) {
-      toast.error("Please allow popups to download PDF.");
-      return;
-    }
-
-    preview.opener = null;
-    preview.document.body.textContent =
-      "Preparing your itinerary PDF...";
-
+    downloadInFlightRef.current = true;
     try {
       const publicUrl = await createPublicShareUrl();
-
-      const url = new URL(
-        publicUrl,
-        window.location.origin,
-      );
-
-      url.searchParams.set("download", "1");
-
-      if (groups.length) {
-        url.searchParams.set(
-          "recommendations",
-          groups.join(","),
-        );
-      } else {
-        url.searchParams.delete("recommendations");
-      }
-
-      if (!preview.closed) {
-        preview.location.replace(url.toString());
-      }
+      const requestId = window.crypto?.randomUUID?.() ??
+        'pdf-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      const url = buildDirectPdfUrl(publicUrl, window.location.origin, requestId, groups);
+      await new Promise<void>((resolve, reject) => {
+        const frame = document.createElement('iframe');
+        frame.dataset.dviItineraryPdfDownload = 'true';
+        frame.title = 'Preparing itinerary PDF';
+        frame.style.cssText =
+          'position:fixed;left:-10000px;top:0;width:1100px;height:800px;border:0;opacity:0;pointer-events:none;';
+        let completed = false;
+        let timeout = 0;
+        const cleanup = () => {
+          window.removeEventListener('message', onMessage);
+          window.clearTimeout(timeout);
+          frame.remove();
+        };
+        const finish = (error?: Error) => {
+          if (completed) return;
+          completed = true;
+          cleanup();
+          if (error) reject(error);
+          else resolve();
+        };
+        const onMessage = (event: MessageEvent) => {
+          if (!isExpectedPdfStatus(event, window.location.origin, frame.contentWindow, requestId)) return;
+          if (event.data.status === 'success') finish();
+          else finish(new Error(event.data.message || 'The itinerary PDF could not be downloaded.'));
+        };
+        window.addEventListener('message', onMessage);
+        frame.onerror = () => finish(new Error('The public itinerary could not be loaded.'));
+        timeout = window.setTimeout(() => finish(new Error('PDF export did not respond. Please retry.')), 180000);
+        document.body.appendChild(frame);
+        frame.src = url;
+      });
+      toast.success('Itinerary PDF download started.');
     } catch (error) {
-      preview.close();
-
-      console.error(
-        "Failed to prepare itinerary PDF",
-        error,
-      );
-
-      toast.error("Failed to prepare itinerary PDF");
+      console.error('Failed to download itinerary PDF', error);
+      toast.error(error instanceof Error ? error.message : 'Unable to download itinerary PDF.');
+    } finally {
+      downloadInFlightRef.current = false;
     }
   },
   [createPublicShareUrl],
