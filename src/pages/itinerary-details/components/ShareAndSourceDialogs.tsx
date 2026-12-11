@@ -4,7 +4,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { MarkdownPreview } from "@/components/itinerary/MarkdownPreview";
-import type { LearnComparison } from "@/services/itinerary";
+import { LearnRouteMap } from "./LearnRouteMap";
+import type { LearnComparison, LearnMapContext } from "@/services/itinerary";
 import { LearnTimelineComparison } from "./LearnTimelineComparison";
 
 export function SourcePreviewDialog({
@@ -15,6 +16,7 @@ export function SourcePreviewDialog({
   error,
   markdown,
   comparison,
+  map,
 }: {
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
@@ -23,6 +25,7 @@ export function SourcePreviewDialog({
   error: string | null;
   markdown: string;
   comparison?: LearnComparison;
+  map?: LearnMapContext;
 }) {
   const learnHeading = (heading || "Loading learn details...").replace(
     /\bSource Preview\b/gi,
@@ -53,6 +56,7 @@ export function SourcePreviewDialog({
         </div>
 
         <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+          {!loading && !error && map && <LearnRouteMap key={map.quoteId + '/' + map.day} context={map} />}
           {loading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-[#d546ab]" />
