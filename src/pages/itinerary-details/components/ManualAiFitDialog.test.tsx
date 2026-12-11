@@ -29,6 +29,20 @@ it("lists actual replacements and requires acknowledgment before confirmation", 
   fireEvent.click(removals.getByRole("checkbox"));
   expect(confirm).toBeEnabled();
 });
+
+it("shows the day's full opening windows inside existing and inserted visit cards", () => {
+  const museum = { kind: "Visit", name: "Museum", start: 825, end: 885, km: null, hotspotId: 3,
+    openingWindows: [{ start: 540, end: 750 }, { start: 780, end: 990 }] };
+  const beach = { ...museum, name: "Beach", hotspotId: 208, openingWindows: [{ start: 0, end: 1440 }] };
+  render(preview({ ...result, review: { ...result.review!, after: [{ ...day,
+    timeline: [day.timeline[0], museum, beach, { ...museum, name: "Garden", openingWindows: [] }] }] } }));
+  const [drive, existing, inserted, missing] = screen.getAllByRole("listitem");
+  expect(within(drive).queryByText(/Op Hours/)).toBeNull();
+  expect(within(existing).getByText("Op Hours 09:00–12:30, 13:00–16:30")).toBeVisible();
+  expect(within(inserted).getByText("Op Hours Open 24 hours")).toBeVisible();
+  expect(within(inserted).getByText("INSERTED")).toBeVisible();
+  expect(within(missing).getByText("Op Hours Unavailable")).toBeVisible();
+});
 it("keeps an unsuccessful attempt out of the proposed route diagram", () => {
   render(preview({fits: false, reasons: ["Closed"], order: result.order}));
   expect(screen.getByText("Closed")).toBeVisible();

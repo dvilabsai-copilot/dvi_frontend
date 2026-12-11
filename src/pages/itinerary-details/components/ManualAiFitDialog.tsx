@@ -4,13 +4,22 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { AttemptTimelinePreview } from "@/components/itinerary/manual-fit/ManualFitHerePreviewDialog";
 import { api } from "@/lib/api";
 
-type Day = { day: number; entry: number; parking: number; arrival: number | null; target: number; timeline: {
-  kind: string; name: string; start: number; end: number; km: number | null }[] };
+type TimelineRow = { kind: string; name: string; start: number; end: number; km: number | null;
+  hotspotId?: number; openingWindows?: { start: number; end: number }[]; hoursStatus?: string };
+type Day = { day: number; entry: number; parking: number; arrival: number | null; target: number; timeline: TimelineRow[] };
 export type ManualFitResult = { fits: boolean; reason?: string; reasons: string[]; removed?: string[];
   order?: { id: number; name: string }[]; aiProposed?: boolean;
   review?: { id: number; state: string; after?: Day[]; before?: Day[] } };
 const clock = (m: number) => [Math.floor(m / 60), m % 60].map(part => String(part).padStart(2, "0")).join(":");
 const amount = (n: number) => n.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
+
+function openingHours(row: TimelineRow) {
+  if (row.kind !== "Visit") return undefined;
+  if (row.hoursStatus === "closed") return "Closed";
+  if (!row.openingWindows?.length) return "Unavailable";
+  if (row.openingWindows.some(w => w.start === 0 && w.end === 1440)) return "Open 24 hours";
+  return row.openingWindows.map(w => `${clock(w.start)}–${clock(w.end)}`).join(", ");
+}
 
 export function ManualAiFitDialog({ name, selectedId, planId, result, failure, onClose }: {
   name: string; selectedId: number; planId: number; result?: ManualFitResult; failure?: string; onClose: () => void;
@@ -23,13 +32,14 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
   const routeCards = after?.timeline.map(row => {
     const drive = row.kind === "Drive";
     const title = drive && !/transfer|^travel$/i.test(row.name) ? `Travel to ${row.name}` : row.name;
-    const index = row.kind === "Visit" ? remainingVisits.findIndex(stop => stop.name === row.name) : -1;
+    const index = row.kind === "Visit" ? remainingVisits.findIndex(stop => row.hotspotId != null ? stop.id === row.hotspotId : stop.name === row.name) : -1;
     const visit = index >= 0 ? remainingVisits.splice(index, 1)[0] : undefined;
     return {
       type: row.kind,
       name: title,
       timeRange: `${clock(row.start)}–${clock(row.end)}${row.km != null ? ` · ${row.km} km` : ""}`,
-      isInserted: visit?.id === selectedId,
+      operatingHours: openingHours(row),
+      isInserted: row.kind === "Visit" && (row.hotspotId ?? visit?.id) === selectedId,
     };
   });
   const confirm = async () => {
