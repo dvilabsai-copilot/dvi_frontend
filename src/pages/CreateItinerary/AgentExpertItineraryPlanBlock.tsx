@@ -2386,10 +2386,10 @@ className="h-9"
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 0–5)"
-    value={vehicleOnlyTravellerTotals.children}
+    value={vehicleOnlyTravellerTotals.infants}
     min={0}
     max={5}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
   />
 ) : (
 <Input
@@ -2411,10 +2411,10 @@ className="h-9"
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 5–11)"
-    value={vehicleOnlyTravellerTotals.infants}
+    value={vehicleOnlyTravellerTotals.children}
     min={0}
     max={11}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
   />
 ) : (
 <Input
@@ -3684,10 +3684,10 @@ day:
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 0–5)"
-    value={vehicleOnlyTravellerTotals.children}
+    value={vehicleOnlyTravellerTotals.infants}
     min={0}
     max={5}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
   />
 ) : (
 <Input
@@ -3709,10 +3709,10 @@ day:
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 5–11)"
-    value={vehicleOnlyTravellerTotals.infants}
+    value={vehicleOnlyTravellerTotals.children}
     min={0}
     max={11}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
   />
 ) : (
 <Input
