@@ -4,7 +4,7 @@ import { USER_ROLES } from "@/constants/systemRoles";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +13,6 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { hotspotService, type HotspotListItem } from "@/services/hotspotService";
@@ -77,10 +76,12 @@ type MatchingHotspotsProps = {
   selectedIds: number[];
   onSelectedIdsChange: (ids: number[]) => void;
   onRetry: () => void;
+  expanded: boolean;
+  onToggle: () => void;
 };
 
 function MatchingViaRouteHotspots({
-  route, hotspotsByRoute, loading, error, selectedIds, onSelectedIdsChange, onRetry,
+  route, hotspotsByRoute, loading, error, selectedIds, onSelectedIdsChange, onRetry, expanded, onToggle,
 }: MatchingHotspotsProps) {
   const hotspots = route ? (hotspotsByRoute.get(normalizeViaHotspotKey(route.label)) ?? []) : [];
   const validIds = new Set(hotspots.map(spot => Number(spot.id)).filter(id => Number.isSafeInteger(id) && id > 0));
@@ -90,10 +91,15 @@ function MatchingViaRouteHotspots({
   return (
     <section aria-label={`Matching Hotspots for ${route?.label || "selected Via Route"}`}
       className="min-w-0 rounded-lg border border-[#eadff6] bg-[#faf8ff] px-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4a4260]">
+      <button type="button" aria-expanded={expanded}
+        aria-label={`Expand or collapse matching hotspots for ${route?.label || "selected Via Route"}`}
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-2 text-left text-xs text-[#4a4260]">
         <span className="font-semibold">Matching Hotspots</span>
-        {!loading && !error && <span aria-live="polite" className="text-muted-foreground">{hotspots.length} found · {selectedCount} selected</span>}
-      </div>
+        {!loading && !error && <span aria-live="polite" className="ml-auto text-muted-foreground">{hotspots.length} found · {selectedCount} selected</span>}
+        <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
+      </button>
+      {expanded && <>
       {!loading && !error && selectedIds.some(id => !validIds.has(id)) && (
         <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-700">
           <span>Some saved hotspots are no longer linked to this Via Route. Clear the unavailable selections before saving.</span>
@@ -137,13 +143,14 @@ function MatchingViaRouteHotspots({
                       }} />
                     <span className="min-w-0 break-words text-[#4a4260]">{hotspot.name}</span>
                   </span>
-                  {hotspot.priority > 0 && <span className="shrink-0 text-muted-foreground">Priority {hotspot.priority}</span>}
+
                 </label>
               );
             })}
           </div>
         </>
       )}
+      </>}
     </section>
   );
 }
@@ -173,7 +180,9 @@ export const ViaRouteDialog = ({
   }, [isTravelExpert, open, validationError]);
 
   const [creatorOpen, setCreatorOpen] = useState(false);
-  const [viaSearch, setViaSearch] = useState("");
+  const [routeAvailabilityError, setRouteAvailabilityError] = useState("");
+  const [expandedHotspotRowId, setExpandedHotspotRowId] = useState<number | null>(null);
+  const hotspotAreaRef = useRef<HTMLDivElement>(null);
   const [createdOptions, setCreatedOptions] = useState<SimpleOption[]>([]);
   const availableRoutes = [...routes, ...createdOptions.filter((option) =>
     !routes.some((existing) => String(existing.id) === String(option.id))
@@ -236,6 +245,18 @@ export const ViaRouteDialog = ({
   const [hotspotsRetry, setHotspotsRetry] = useState(0);
   const hotspotsByRoute = useMemo(() => buildViaHotspotIndex(hotspotRows), [hotspotRows]);
   const [selectedHotspotIdsByVia, setSelectedHotspotIdsByVia] = useState<Record<string, number[]>>({});
+  // A single matching-hotspot panel stays open. Another control/outside click closes it,
+  // without discarding the selected IDs stored separately above.
+  useEffect(() => {
+    if (!open || expandedHotspotRowId === null) return;
+    const onOtherControl = (event: PointerEvent) => {
+      if (event.target instanceof Node && !hotspotAreaRef.current?.contains(event.target)) {
+        setExpandedHotspotRowId(null);
+      }
+    };
+    document.addEventListener("pointerdown", onOtherControl);
+    return () => document.removeEventListener("pointerdown", onOtherControl);
+  }, [open, expandedHotspotRowId]);
   const selectionsLoadedForLegRef = useRef<string | null>(null);
   useEffect(() => {
     if (!open) { selectionsLoadedForLegRef.current = null; return; }
@@ -346,7 +367,8 @@ export const ViaRouteDialog = ({
   const rowsEditedRef = useRef(false);
   useEffect(() => {
     if (!open) {
-      setViaSearch("");
+      setRouteAvailabilityError("");
+      setExpandedHotspotRowId(null);
       setCreatedOptions([]);
       setCreatorOpen(false);
     }
@@ -372,7 +394,8 @@ export const ViaRouteDialog = ({
 
     if (activeLegRef.current !== legKey) {
       activeLegRef.current = legKey;
-      setViaSearch("");
+      setRouteAvailabilityError("");
+      setExpandedHotspotRowId(null);
       rowsEditedRef.current = false;
     }
 
@@ -400,6 +423,8 @@ export const ViaRouteDialog = ({
     const choice = availableRoutes.find(option => String(option.id) === newId);
     if (isTravelExpert && (!choice || optionTaken(choice, rowId))) return;
     onRouteSelectionChange?.();
+    setRouteAvailabilityError("");
+    setExpandedHotspotRowId(rowId);
     rowsEditedRef.current = true;
 
     setRows((previous) =>
@@ -411,30 +436,32 @@ export const ViaRouteDialog = ({
     );
   };
 
-  // Add one new Via Route dropdown.
+  // Never open a second blank selector unless there is a different available route.
   const handleAddRow = () => {
+    setExpandedHotspotRowId(null);
+    if (loading || rows.length >= effectiveMaxRoutes) return;
+    if (rows.some((row) => !row.selectedId)) {
+      setRouteAvailabilityError("Please choose a Via Route in the existing empty row first.");
+      return;
+    }
+    if (!availableRoutes.some((option) => !optionTaken(option))) {
+      setRouteAvailabilityError(isTravelExpert
+        ? 'No more Via Routes available. Click "+ Add Via Route" to create one.'
+        : "No more Via Routes available. Add a Via Route in Locations before continuing.");
+      return;
+    }
+    setRouteAvailabilityError("");
     rowsEditedRef.current = true;
-
     setRows((previous) => {
-      if (previous.length >= effectiveMaxRoutes) {
-        return previous;
-      }
-
-      const nextId =
-        Math.max(0, ...previous.map((row) => row.id)) + 1;
-
-      return [
-        ...previous,
-        {
-          id: nextId,
-          selectedId: "",
-        },
-      ];
+      if (previous.length >= effectiveMaxRoutes) return previous;
+      const nextId = Math.max(0, ...previous.map((row) => row.id)) + 1;
+      return [...previous, { id: nextId, selectedId: "" }];
     });
   };
 
   const handleMoveRow = (rowId: number, direction: -1 | 1) => {
     if (needsOrder) return;
+    setExpandedHotspotRowId(null);
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
     setRows((previous) => {
@@ -450,6 +477,8 @@ export const ViaRouteDialog = ({
   // Delete only the clicked Via Route row.
   // Always keep one empty input when all rows are removed.
   const handleDeleteRow = (rowId: number) => {
+    setExpandedHotspotRowId(null);
+    setRouteAvailabilityError("");
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
 
@@ -470,6 +499,8 @@ export const ViaRouteDialog = ({
     // Add only server-confirmed, stored via-route IDs. Preserve other row selections.
   const handleCreatedRoute = (option: SimpleOption) => {
     if (isTravelExpert && optionTaken(option)) return;
+    setRouteAvailabilityError("");
+    setExpandedHotspotRowId(null);
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
     setCreatedOptions((prev) => [...prev.filter((existing) => String(existing.id) !== String(option.id)), option]);
@@ -588,14 +619,12 @@ const handleSubmit = () => {
             </div>
           )}
 
-          {!loading && (
-            <Input
-              aria-label="Search Via Routes"
-              placeholder="Search Via Routes…"
-              value={viaSearch}
-              onChange={(event) => setViaSearch(event.target.value)}
-              className="h-9 border-[#e5d7f6]"
-            />
+          {!loading && (availableRoutes.length === 0 || routeAvailabilityError) && (
+            <p role="alert" aria-live="polite" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {routeAvailabilityError || (isTravelExpert
+                ? 'No Via Routes available for this journey. Click "+ Add Via Route" to create one.'
+                : "No Via Routes available for this journey. Add a Via Route in Locations before continuing.")}
+            </p>
           )}
 
           {!loading &&
@@ -620,15 +649,14 @@ const handleSubmit = () => {
                     </SelectTrigger>
 
                     <SelectContent
-                      position="popper"
+                      position="popper" avoidCollisions={true} collisionPadding={12}
                       side="bottom"
                       align="start"
-                      className="z-[10002] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)]"
+                      className="z-[10002] max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)]"
                     >
                       {availableRoutes.filter((option) =>
                         String(option.id) === row.selectedId ||
-                        ((!isTravelExpert || !optionTaken(option, row.id)) &&
-                         String(option.label || "").toLowerCase().includes(viaSearch.trim().toLowerCase()))
+                        (!isTravelExpert || !optionTaken(option, row.id))
                       ).map((option) => (
                         <SelectItem
                           key={option.id}
@@ -687,7 +715,7 @@ const handleSubmit = () => {
                   </Button>
                 )}
                 {showMatchingHotspots && row.selectedId && (
-                  <div className="basis-full min-w-0">
+                  <div className="basis-full min-w-0" ref={expandedHotspotRowId === row.id ? hotspotAreaRef : null}>
                     <MatchingViaRouteHotspots
                       route={availableRoutes.find((option) => String(option.id) === row.selectedId)}
                       hotspotsByRoute={hotspotsByRoute}
@@ -696,6 +724,8 @@ const handleSubmit = () => {
                       selectedIds={selectedHotspotIdsByVia[String(row.selectedId)] ?? []}
                       onSelectedIdsChange={(ids) => setSelectedHotspotIdsByVia(prev => ({ ...prev, [String(row.selectedId)]: ids }))}
                       onRetry={() => setHotspotsRetry((attempt) => attempt + 1)}
+                      expanded={expandedHotspotRowId === row.id}
+                      onToggle={() => setExpandedHotspotRowId((current) => current === row.id ? null : row.id)}
                     />
                   </div>
                 )}
