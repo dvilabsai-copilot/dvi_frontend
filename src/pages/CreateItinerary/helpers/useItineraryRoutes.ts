@@ -88,6 +88,8 @@ export function useItineraryRoutes({
   );
     const [viaRoutes, setViaRoutes] = useState<SimpleOption[]>([]);
   const [viaRoutesLoading, setViaRoutesLoading] = useState(false);
+  const [viaRoutesError, setViaRoutesError] = useState("");
+  const viaRoutesRequestRef = useRef(0);
   /* DVI_TE_VIA_450_INLINE_ERROR_V1: visible, accessible Via Route error inside popup. */
   const [viaValidationError, setViaValidationError] = useState("");
 
@@ -139,6 +141,9 @@ export function useItineraryRoutes({
     // If the Via Route dialog is currently open for Day 1,
     // close it immediately when the route becomes unavailable.
     if (activeViaRouteRow?.id === firstRoute.id) {
+      ++viaRoutesRequestRef.current;
+      setViaRoutesLoading(false);
+      setViaRoutesError("");
       setViaDialogOpen(false);
       setActiveViaRouteRow(null);
       setActiveViaRouteIds([]);
@@ -374,12 +379,16 @@ const routeChanged =
       return;
     }
 
+    const requestId = ++viaRoutesRequestRef.current;
     setViaValidationError("");
+    setViaRoutesError("");
+    setViaRoutesLoading(true);
+    setViaRoutes([]);
+    setActiveViaRouteIds((row.via_routes ?? []).map(v => String(v.itinerary_via_location_ID)));
     setActiveViaRouteRow(row);
     setViaDialogOpen(true);
 
     try {
-      setViaRoutesLoading(true);
 
       const form = await fetchViaRouteForm({
         dayNo: row.day,
@@ -389,6 +398,7 @@ const routeChanged =
         itineraryPlanId,
       });
 
+      if (requestId !== viaRoutesRequestRef.current) return;
       setViaRoutes(form.options);
 
       // For EDIT mode: use IDs from backend (form.existingIds)
@@ -425,15 +435,16 @@ const routeChanged =
         );
       }
     } catch (err) {
+      if (requestId !== viaRoutesRequestRef.current) return;
       console.error("Failed to open via routes form", err);
-      setViaRoutes([]);
-      setActiveViaRouteIds([]);
+      setViaRoutesError("Via Routes could not be loaded. Check the connection and retry.");
     } finally {
-      setViaRoutesLoading(false);
+      if (requestId === viaRoutesRequestRef.current) setViaRoutesLoading(false);
     }
   };
 
   const handleViaDialogSubmit = async (selectedOptions: SimpleOption[], selectedViaHotspots: Record<string, number[]> = {}) => {
+  if (viaRoutesLoading || viaRoutesError) return;
   if (!activeViaRouteRow) {
     setViaDialogOpen(false);
     return;
@@ -621,6 +632,9 @@ toast({
     setViaDialogOpen(isOpen);
     if (!isOpen) setViaValidationError("");
     if (!isOpen) {
+      ++viaRoutesRequestRef.current;
+      setViaRoutesLoading(false);
+      setViaRoutesError("");
       setActiveViaRouteRow(null);
       setActiveViaRouteIds([]);
     }
@@ -636,6 +650,7 @@ toast({
     viaValidationError,
     clearViaValidationError: () => setViaValidationError(""),
     viaRoutesLoading,
+    viaRoutesError,
     activeViaRouteRow,
     activeViaRouteIds,
     openViaRoutes,

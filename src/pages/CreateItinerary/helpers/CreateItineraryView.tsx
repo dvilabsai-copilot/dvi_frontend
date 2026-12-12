@@ -81,7 +81,7 @@ transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes,
     isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
     setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
     continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
-    viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+    viaRoutesLoading, viaRoutesError, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
   } = context;
 
 const [
@@ -1992,6 +1992,8 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
         onOpenChange={handleViaDialogOpenChange}
         routes={viaRoutes}
         loading={viaRoutesLoading}
+        routesLoadError={viaRoutesError}
+        onRetryRoutes={() => { if (activeViaRouteRow) void openViaRoutes(activeViaRouteRow); }}
         activeRoute={
           activeViaRouteRow
             ? {
