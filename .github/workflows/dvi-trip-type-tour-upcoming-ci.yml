@@ -6,6 +6,8 @@ on:
       - 'src/pages/CreateItinerary/TransportTripTypeControl.tsx'
       - 'src/pages/CreateItinerary/transportTripTypeControl.css'
       - 'src/pages/CreateItinerary/TransportTripTypeControl.test.tsx'
+      - 'src/pages/CreateItinerary/helpers/TransportTripTypeRoleWiring.test.ts'
+      - 'tests/browser/tour-trip-type/**'
       - '.github/workflows/dvi-trip-type-tour-upcoming-ci.yml'
 permissions:
   contents: read
@@ -21,7 +23,11 @@ jobs:
           cache: npm
       - name: Install existing locked dependencies
         run: npm ci --no-audit --no-fund
-      - name: Verify four-panel Trip Type UI and existing role wiring
+      - name: Verify four-panel Trip Type UI, saved legacy modes and role wiring
         run: node node_modules/vitest/vitest.mjs run src/pages/CreateItinerary/TransportTripTypeControl.test.tsx src/pages/CreateItinerary/helpers/TransportTripTypeRoleWiring.test.ts --maxWorkers=1 --no-file-parallelism
+      - name: Install Chromium browser for real browser smoke tests
+        run: npx playwright install --with-deps chromium
+      - name: Verify shared component in browser for four roles on desktop/mobile
+        run: npx playwright test --config tests/browser/tour-trip-type/playwright.config.ts
       - name: Verify full frontend build
         run: npm run build

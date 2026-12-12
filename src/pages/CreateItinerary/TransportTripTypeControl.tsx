@@ -1,17 +1,16 @@
-// DVI_TRIP_TYPE_TOUR_UPCOMING_V1
-import { useEffect } from "react";
+// DVI_TRIP_TYPE_TOUR_UPCOMING_V2 - preserve existing bookings until user confirms.
 import { CarFront } from "lucide-react";
 import type { TransportTripType } from "./helpers/useTransportTripRouting";
 import "./transportTripTypeControl.css";
 
-// Keep backend/plan value "outstation" for compatibility. The UI label is "Tour".
+// The UI shows "Tour" while the existing persisted/backend value stays "outstation".
 const OPTIONS = [
   { value: "local", label: "Local", upcoming: true },
   { value: "outstation", label: "Tour", upcoming: false },
   { value: "transfer", label: "One Way", upcoming: true },
 ] as const;
 
-/** Shared Cabs-only control: Accounts, Travel Expert, Agent and Super Admin. */
+/** The shared Cabs selector used by Accounts, Travel Expert, Agent and Super Admin. */
 export function TransportTripTypeControl({
   value,
   onChange,
@@ -21,11 +20,18 @@ export function TransportTripTypeControl({
   onChange: (value: TransportTripType) => void;
   partnerLocked?: boolean;
 }) {
-  // Older saved drafts can contain Local/One Way. New bookings must not run
-  // invisible legacy routing when those options are marked "upcoming".
-  useEffect(() => {
-    if (value !== "outstation") onChange("outstation");
-  }, [value, onChange]);
+  const existingMode = value === "local" ? "Local" : value === "transfer" ? "One Way" : null;
+  const selectTour = () => {
+    if (existingMode) {
+      // Never rewrite a restored Local/One Way booking during mount or render.
+      // An explicit click AND explicit confirmation are needed to switch it.
+      const approved = window.confirm(
+        `Change this saved ${existingMode} booking to Tour? This can update the available departure options. Select Cancel to preserve the original trip type.`,
+      );
+      if (!approved) return;
+    }
+    onChange("outstation");
+  };
 
   return (
     <section className="dvi-transport-trip-type" data-partner-locked={partnerLocked ? "true" : "false"}>
@@ -37,12 +43,12 @@ export function TransportTripTypeControl({
             type="button"
             className="dvi-transport-trip-type-button"
             aria-pressed={!upcoming && value === option}
-            aria-label={upcoming ? label + ", upcoming" : label}
-            title={upcoming ? label + " - coming soon" : undefined}
+            aria-label={upcoming ? `${label}, upcoming` : label}
+            title={upcoming ? `${label} - coming soon` : undefined}
             data-upcoming={upcoming ? "true" : "false"}
             disabled={upcoming}
             onClick={() => {
-              if (!upcoming) onChange("outstation");
+              if (!upcoming) selectTour();
             }}
           >
             {upcoming ? (
@@ -53,6 +59,11 @@ export function TransportTripTypeControl({
           </button>
         ))}
       </div>
+      {existingMode && (
+        <p className="dvi-transport-trip-type-legacy-note" role="status">
+          Existing {existingMode} booking preserved. Select Tour and confirm to change its trip type.
+        </p>
+      )}
     </section>
   );
 }

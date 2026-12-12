@@ -94,3 +94,11 @@
   border-color: #be185d;
 }
 .dvi-transport-trip-type-button:disabled:focus-visible { outline: none; }
+
+/* Existing Local/One Way drafts keep their saved mode until the user confirms Tour. */
+.dvi-transport-trip-type-legacy-note {
+  margin: 6px 0 0;
+  color: #6b4566;
+  font-size: 12px;
+  line-height: 1.45;
+}
