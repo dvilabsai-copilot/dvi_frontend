@@ -1,6 +1,7 @@
 /** Travel Expert only: verify actual road kilometres before the 450 km/day save guard. */
 export type TravelExpertKmResult = {
   error: string;
+  lookupWarnings: string[];
   /** Distances newly resolved from the stored direct-route API, keyed by route identity. */
   resolvedDirectKm: Map<string, number>;
 };
@@ -63,7 +64,8 @@ export async function validateTravelExpertDailyKm(
   const resolvedDirectKm = new Map<string, number>();
   const totalsByDate = new Map<string, number>();
   const requestCache = new Map<string, Promise<unknown>>();
-  const failure = (error: string): TravelExpertKmResult => ({ error, resolvedDirectKm: new Map() });
+  const lookupWarnings: string[] = [];
+  const failure = (error: string): TravelExpertKmResult => ({ error, lookupWarnings: [], resolvedDirectKm: new Map() });
 
   for (const row of rows) {
     const source = normalized(row.source ?? row.location_name);
@@ -89,10 +91,12 @@ export async function validateTravelExpertDailyKm(
         const measured = await requestCache.get(key);
         km = Number(measured);
       } catch {
-        return failure(`Day ${day}: Could not verify the road distance for ${source} → ${destination}. Retry after the Locations API is available.`);
+        lookupWarnings.push(`Day ${day}. The road distance from ${source} to ${destination} could not be checked by the Locations service.`);
+        continue;
       }
       if (!Number.isFinite(km) || km <= 0) {
-        return failure(`Day ${day}: Road distance is unavailable for ${source} → ${destination}. Recalculate the route before saving.`);
+        lookupWarnings.push(`Day ${day}. The Locations service had no road distance from ${source} to ${destination}.`);
+        continue;
       }
       const routeKey = travelExpertRouteKey(row);
       const previous = resolvedDirectKm.get(routeKey);
@@ -109,5 +113,5 @@ export async function validateTravelExpertDailyKm(
     totalsByDate.set(date, daily);
   }
 
-  return { error: "", resolvedDirectKm };
+  return { error: "", lookupWarnings, resolvedDirectKm };
 }

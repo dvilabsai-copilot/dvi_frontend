@@ -20,7 +20,7 @@ import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
 import { locationsApi } from "@/services/locations";
 import { applyResolvedTravelExpertKm, validateTravelExpertDailyKm } from "./travelExpertMeasuredDailyKm";
 import { withSelectedViaHotspots, explicitSelectedViaHotspotIds } from "./viaRouteSelectedOnlyPayload";
-import type { AirportPickupNotice } from "./AirportPickupWarningDialog";
+import type { ItinerarySaveNotice } from "./ItinerarySaveNoticeDialog";
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -62,7 +62,20 @@ pendingNewAgent,
 
 const isSavingRef =
   useRef(false);
-const [airportPickupNotice, setAirportPickupNotice] = useState<AirportPickupNotice | null>(null);
+const [saveNotice, setSaveNotice] = useState<ItinerarySaveNotice | null>(null);
+
+const acknowledgeSaveNotice = (notice: Omit<ItinerarySaveNotice, "onContinue">) => {
+  if (context.dviEnableJourneyAnimation) cancelDviJourney();
+  return new Promise<void>((resolve) => {
+    setSaveNotice({
+      ...notice,
+      onContinue: () => {
+        setSaveNotice(null);
+        resolve();
+      },
+    });
+  });
+};
 
 const verifiedTravelExpertKmRef = useRef(new Map<string, number>());
 
@@ -388,6 +401,7 @@ const handleSaveWithType = async (
     }
   }
 
+  if (isSavingRef.current) return;
   if (partialSaveRef.current) {
     const { quoteId } = partialSaveRef.current;
     navigate(`/itinerary-details/${quoteId}`, {
@@ -396,10 +410,9 @@ const handleSaveWithType = async (
     });
     return;
   }
-if (isSavingRef.current) return; // sync guard prevents double-fire before setState re-render
-
 /* DVI_TE_DAILY_450KM_RESOLVE_MISSING_DIRECT_V6: measured road km before saving; never skip a travelled segment. */
 isSavingRef.current = true; // Guard double-clicks BEFORE awaiting the distance API.
+const itineraryReviewWarnings = new Set<string>();
 verifiedTravelExpertKmRef.current.clear();
 if (isTravelExpertUIAccount()) {
   const teRows: any[] = Array.isArray(routeDetails) ? [...routeDetails] : [];
@@ -418,7 +431,15 @@ if (isTravelExpertUIAccount()) {
       return result.rows[0]?.distance_km ?? null;
     });
     validationError = outcome.error;
-    if (!validationError) verifiedTravelExpertKmRef.current = outcome.resolvedDirectKm;
+    if (!validationError && outcome.lookupWarnings.length && (
+      inlineRouteStarts.length > 1 || savedEditPlanIds.length > 1 || teRows.length > routeDetails.length
+    )) {
+      validationError = outcome.lookupWarnings[0] + " Verify the distances before saving the linked route legs.";
+    }
+    if (!validationError) {
+      verifiedTravelExpertKmRef.current = outcome.resolvedDirectKm;
+      outcome.lookupWarnings.forEach(warning => itineraryReviewWarnings.add(warning));
+    }
   } catch {
     validationError = "Unable to verify itinerary route kilometres. Please retry when the Locations API is available.";
   }
@@ -457,13 +478,21 @@ let pendingAgentForActivation:
   | null = null;
 
 const airportPickupWarnings = new Set<string>();
-const saveItinerary = async (payload: any, requestType: typeof type) => {
-  const saved = await itineraryService.create(payload, requestType);
-  if (Array.isArray(saved?.airportPickupWarnings)) {
-    for (const warning of saved.airportPickupWarnings) {
+const collectSaveWarnings = (response: any) => {
+  if (Array.isArray(response?.itineraryReviewWarnings)) {
+    for (const warning of response.itineraryReviewWarnings) {
+      if (typeof warning === "string" && warning.trim()) itineraryReviewWarnings.add(warning);
+    }
+  }
+  if (Array.isArray(response?.airportPickupWarnings)) {
+    for (const warning of response.airportPickupWarnings) {
       if (typeof warning === "string" && warning.trim()) airportPickupWarnings.add(warning);
     }
   }
+};
+const saveItinerary = async (payload: any, requestType: typeof type) => {
+  const saved = await itineraryService.create(payload, requestType);
+  collectSaveWarnings(saved);
   return saved;
 };
 
@@ -598,6 +627,9 @@ try {
 
   const decision =
     arrivalPolicyDecisionRef.current;
+  if (decision.reviewRequired) {
+    itineraryReviewWarnings.add("The arrival hotel policy could not be checked. Review early check-in in Itinerary Details before arranging the stay.");
+  }
 
   /*
    * The EXISTING itinerary payload receives
@@ -1445,16 +1477,14 @@ if (isUpdate) {
 setSaveErrorMessage(null);
 setShowRouteConfirm(false);
 
-if (airportPickupWarnings.size > 0) {
-  if (context.dviEnableJourneyAnimation) cancelDviJourney();
-  await new Promise<void>((continueSave) => {
-    setAirportPickupNotice({
-      messages: [...airportPickupWarnings],
-      onContinue: () => {
-        setAirportPickupNotice(null);
-        continueSave();
-      },
-    });
+if (quoteId && (airportPickupWarnings.size || itineraryReviewWarnings.size)) {
+  const airportOnly = itineraryReviewWarnings.size === 0;
+  await acknowledgeSaveNotice({
+    title: airportOnly ? "Review airport pickup" : "Review itinerary before continuing",
+    description: airportOnly
+      ? "Your itinerary is saved. You can review the airport transfer and change the pickup time in Itinerary Details."
+      : "Your itinerary is saved. You can review these items in Itinerary Details.",
+    messages: [...itineraryReviewWarnings, ...airportPickupWarnings],
   });
 }
 
@@ -1589,9 +1619,22 @@ if (addRouteAfterSaveRef) {
    */
   setShowRouteConfirm(false);
 
+  const errorPayload = err instanceof ApiError ? err.payload as any : null;
+  const lastSaved = errorPayload?.savedItinerary;
+  if (errorPayload?.code === "ITINERARY_LUNCH_CONFLICT" && lastSaved?.quoteId &&
+      (Number(lastSaved.planId) === Number(itineraryPlanId) || savedEditPlanIds.includes(Number(lastSaved.planId)))) {
+    await acknowledgeSaveNotice({
+      title: "Review itinerary timing",
+      description: "Your changes could not be saved. You can open the last saved itinerary and review its timing.",
+      messages: [getItinerarySaveErrorMessage(err)],
+    });
+    navigate(`/itinerary-details/${encodeURIComponent(lastSaved.quoteId)}`, { replace: true });
+    return;
+  }
+
   const partialPayload =
     err instanceof ApiError && err.status === 422
-      ? (err.payload as any)
+      ? errorPayload
       : null;
     if (partialPayload?.creationStatus === "PARTIAL") {
       const partialPlanId = Number(partialPayload.planId || 0);
@@ -1630,23 +1673,31 @@ if (addRouteAfterSaveRef) {
           hotelSearch: partialHotelSearch,
         };
         partialSaveRef.current = partialSaveState;
+        collectSaveWarnings(partialPayload);
         if (partialPayload.code === "VEHICLE_BUILD_FAILED") {
-          setSaveErrorMessage(
-            `Itinerary ${partialQuoteId} was saved, but vehicle pricing failed. No further legs were submitted. Click Save & Continue to open the saved itinerary and recover pricing before adding any remaining legs.`,
-          );
-          return;
+          itineraryReviewWarnings.add("Vehicle pricing could not be completed. Retry pricing in Itinerary Details before adding any remaining route legs.");
+        } else if (partialHotelSearch?.status === "FAILED" && (itineraryReviewWarnings.size || airportPickupWarnings.size)) {
+          itineraryReviewWarnings.add("Hotel availability could not be checked. Open the saved itinerary to retry.");
         }
-        setSaveErrorMessage(
-          partialHotelSearch?.status === "FAILED" && !partialVehicleBuild
-            ? "The itinerary was saved, but hotel availability could not be checked. Open the saved itinerary to retry automatically."
-            : `Itinerary saved (plan ${partialPlanId}, quote ${partialQuoteId}), but vehicle pricing failed. Opening the recovery page for an explicit retry.`,
-        );
-        toast({
-          title: "Itinerary saved",
-          description: partialHotelSearch?.status === "FAILED" && !partialVehicleBuild
-            ? "Open the saved itinerary to retry hotel availability automatically."
-            : "Vehicle pricing failed. Use the explicit retry on the recovery page.",
-        });
+        if (itineraryReviewWarnings.size || airportPickupWarnings.size) {
+          await acknowledgeSaveNotice({
+            title: "Review itinerary before continuing",
+            description: "Your itinerary is saved. You can review these items in Itinerary Details.",
+            messages: [...itineraryReviewWarnings, ...airportPickupWarnings],
+          });
+        } else {
+          setSaveErrorMessage(
+            partialHotelSearch?.status === "FAILED" && !partialVehicleBuild
+              ? "The itinerary was saved, but hotel availability could not be checked. Open the saved itinerary to retry automatically."
+              : `Itinerary saved (plan ${partialPlanId}, quote ${partialQuoteId}), but vehicle pricing failed. Opening the recovery page for an explicit retry.`,
+          );
+          toast({
+            title: "Itinerary saved",
+            description: partialHotelSearch?.status === "FAILED" && !partialVehicleBuild
+              ? "Open the saved itinerary to retry hotel availability automatically."
+              : "Vehicle pricing failed. Use the explicit retry on the recovery page.",
+          });
+        }
         awaitDviJourneyDetails(partialQuoteId);
         navigate(`/itinerary-details/${partialQuoteId}`, {
           replace: true,
@@ -1679,5 +1730,5 @@ if (addRouteAfterSaveRef) {
 
 
 
-  return { handleSaveWithType, airportPickupNotice };
+  return { handleSaveWithType, saveNotice };
 }

@@ -1,4 +1,5 @@
 import { USER_ROLES } from "@/constants/systemRoles";
+import { ApiError } from "@/lib/api";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { explicitSelectedViaHotspotIds, selectedGroupsForRoute } from "./viaRouteSelectedOnlyPayload";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -9,6 +10,12 @@ import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { isAddRouteStartValid } from "./addRoutePrefill.utils";
 import { transportTripTypePlanField } from "./transportTripTypePersistence";
 import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
+
+export type ArrivalPolicySaveDecision = {
+  previousDayBillingDecisionProvided: boolean;
+  previousDayBillingConfirmed: boolean;
+  reviewRequired?: boolean;
+};
 
 export function useCreateItinerarySave(context: Record<string, any>) {
   const {
@@ -821,6 +828,7 @@ const runArrivalPolicyGate = async (
 
 
   request: HotelArrivalPolicyRequest,
+  canReviewAfterSave = false,
 ): Promise<boolean> => {
   setIsResolvingArrivalPolicy(true);
   try {
@@ -832,6 +840,16 @@ const runArrivalPolicyGate = async (
     return true;
   } catch (e: any) {
     console.error("Failed to resolve arrival policy in create itinerary", e);
+
+    if (canReviewAfterSave && (e instanceof TypeError ||
+      (e instanceof ApiError && (e.status === 408 || e.status === 429 || e.status >= 500)))) {
+      applyArrivalPolicyDecision({
+        previousDayBillingDecisionProvided: false,
+        previousDayBillingConfirmed: false,
+        reviewRequired: true,
+      });
+      return true;
+    }
 
     if (allowArrivalPolicyFetchFallback) {
       console.warn(
@@ -924,7 +942,7 @@ const continueToRouteConfirmation = () => {
       return;
     }
 
-    const canProceed = await runArrivalPolicyGate(request);
+    const canProceed = await runArrivalPolicyGate(request, true);
     if (!canProceed) return;
 
     continueToRouteConfirmation();
