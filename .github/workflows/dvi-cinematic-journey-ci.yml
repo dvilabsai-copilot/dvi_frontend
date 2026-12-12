@@ -1,0 +1,35 @@
+name: DVI cinematic journey checks
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'src/components/create-itinerary/DviJourneyOverlay*'
+      - 'src/components/create-itinerary/dviJourneyOverlay.css'
+      - 'src/components/create-itinerary/cinematicJourneyPolicy*'
+      - 'src/lib/dviJourneyEvents.ts'
+      - 'public/assets/dvi-cinematic/**'
+      - '.github/workflows/dvi-cinematic-journey-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cinematic-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Journey component and policy regression tests
+        run: >-
+          npx vitest run
+          src/components/create-itinerary/DviJourneyOverlay.test.tsx
+          src/components/create-itinerary/cinematicJourneyPolicy.test.ts
+          --maxWorkers=1 --no-file-parallelism
+      - name: Build frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
+        run: npm run build
