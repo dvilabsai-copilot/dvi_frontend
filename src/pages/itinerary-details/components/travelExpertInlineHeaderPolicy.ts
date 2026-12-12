@@ -17,5 +17,5 @@ export function shouldShowTravelExpertInlineHeader({
   hideCurrentSummary,
 }: TravelExpertInlineHeaderContext): boolean {
   return isLatest && compact && Number.isFinite(viewportWidth) &&
-    viewportWidth >= 1280 && !embeddedLeg && !hideCurrentSummary;
+    viewportWidth >= 1024 && !embeddedLeg && !hideCurrentSummary;
 }

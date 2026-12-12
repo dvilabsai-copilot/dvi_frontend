@@ -1,7 +1,7 @@
 // DVI_TE_INTERNATIONAL_UI_V2
 import { useLocation as useDviPremiumLocation } from "react-router-dom";
 import React from "react";
-import { AlertTriangle, Bell, Building2, Car, Clock, Coffee, Edit, MapPin, Plus, Ticket, Timer, Trash2 } from "lucide-react";
+import { AlertTriangle, Bell, Building2, Car, Clock, Coffee, Edit, MapPin, Plus, Ticket, Timer, Trash2, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { isVsrHotel } from "@/pages/hotel-list/hotelList.utils";
@@ -10,6 +10,42 @@ import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 
 export interface ItinerarySegmentsProps { context: Record<string, any>; }
+
+// Presentation only: preserve meaningful backend text and the scheduled start slot.
+function getPremiumStartMessage(title: unknown, firstDay: boolean): string {
+  const original = String(title ?? "");
+  const normalized = original.trim();
+  if (/^start\s+(?:your?|the)\s+day[.!]?$/i.test(normalized)) {
+    return "Start your day and get ready for the journey ahead.";
+  }
+  if (normalized && !/^start\s+(?:your?|the)\s+journey[.!]?$/i.test(normalized)) return original;
+  return firstDay
+    ? "Your wonderful journey begins with a warm welcome from our friendly and professional chauffeur at your designated pickup point. Set off on a comfortable and memorable journey towards your destination, enjoying the scenic beauty and exciting experiences planned along the way."
+    : "Continue your journey with the experiences planned for today.";
+}
+
+// Presentation only: a zero-length start slot is a single time, not a repeated range.
+function formatPremiumStartTime(value: string): string {
+  const match = value.match(/^(\d{1,2}:\d{2}(?:\s*[AP]M)?)\s*[-–—]\s*(\d{1,2}:\d{2}(?:\s*[AP]M)?)$/i);
+  if (!match) return value;
+  const normalizeTime = (time: string) => time.replace(/\s+/g, "").toUpperCase().replace(/^0(?=\d:)/, "");
+  return normalizeTime(match[1]) === normalizeTime(match[2]) ? match[1] : value;
+}
+
+// Individual hotspot cover; retain original gallery/video controls outside this component.
+function RestoredHotspotPhoto({ sources, name }: { sources: string[]; name: string }) {
+  const [index, setIndex] = React.useState(0);
+  const source = sources[index];
+  return (
+    <div className="dvi-restored-hotspot-photo">
+      {source ? (
+        <img key={source} src={source} alt={name} loading="lazy" onError={() => setIndex((value) => value + 1)} />
+      ) : (
+        <span className="dvi-restored-hotspot-placeholder">Photo unavailable</span>
+      )}
+    </div>
+  );
+}
 
 const hotelBelongsToRoute = (hotel: any, routeId: number): boolean => {
   const normalizedRouteId = Number(routeId);
@@ -103,7 +139,7 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
   const premiumLocation = useDviPremiumLocation();
   const premiumLatest = isTravelExpertLayout && !itinerary?.isConfirmed &&
     premiumLocation.pathname.toLowerCase().startsWith("/itinerary-details/") &&
-    new URLSearchParams(premiumLocation.search).get("dviFrom") === "latest";
+    (new URLSearchParams(premiumLocation.search).get("dviFrom") ?? "latest") === "latest";
 
   const hasSightseeing = displaySegments.some(
     (segment) => segment.type === "attraction",
@@ -127,8 +163,10 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
 
   return (
                 <div className="space-y-0" data-dvi-premium-timeline={premiumLatest ? "true" : undefined}>
-                  {premiumLatest && <div className="dvi-timeline-heading"><Clock className="h-3.5 w-3.5" aria-hidden="true" /> Daily timeline</div>}
                 {displaySegments.map((segment, idx) => {
+  const startTitle = premiumLatest && segment.type === "start"
+    ? getPremiumStartMessage(segment.title, Number(day.dayNumber) === 1)
+    : segment.title;
   const guideAssignmentForSegment =
     segment.type === "attraction" &&
     isAttractionCoveredByGuide(segment, dayFlowGuideAssignment)
@@ -148,7 +186,7 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
       : "before the next scheduled movement";
 
   return (
-  <div key={idx} data-dvi-timeline-row={premiumLatest && ["start", "travel", "break", "attraction", "checkin", "return"].includes(segment.type) ? "true" : undefined} data-dvi-segment-type={premiumLatest ? segment.type : undefined} data-dvi-timeline-last={premiumLatest && idx === displaySegments.length - 1 ? "true" : undefined}>
+  <div key={idx} data-dvi-timeline-row={premiumLatest && ["start", "travel", "break", "attraction", "checkin", "return"].includes(segment.type) ? "true" : undefined} data-dvi-segment-type={premiumLatest ? segment.type : undefined} data-dvi-lunch={premiumLatest && segment.type === "break" && segment.location === "Lunch Break" ? "true" : undefined} data-dvi-timeline-last={premiumLatest && idx === displaySegments.length - 1 ? "true" : undefined}>
                       {/* Connector dots — only between real segments, never around hotspot CTAs */}
                       {idx > 0 &&
                         segment.type !== 'hotspot' &&
@@ -164,7 +202,7 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
                       {premiumLatest && ["start", "travel", "break", "attraction", "checkin", "return"].includes(segment.type) && (() => {
         const rawTime = String(segment.timeRange || segment.visitTime || segment.time || segment.startTime || "");
         const timeLabel = rawTime.match(/\b\d{1,2}:\d{2}(?:\s*[AP]M)?\b/i)?.[0] || "";
-        const TimelineIcon = segment.type === "travel" || segment.type === "start" ? Car : segment.type === "checkin" ? Building2 : segment.type === "break" ? Coffee : segment.type === "attraction" ? MapPin : Clock;
+        const TimelineIcon = segment.type === "travel" || segment.type === "start" ? Car : segment.type === "checkin" ? Building2 : segment.type === "break" ? (segment.location === "Lunch Break" ? Utensils : Clock) : segment.type === "attraction" ? MapPin : Clock;
         return <div className="dvi-timeline-rail" aria-hidden="true">{timeLabel && <span>{timeLabel}</span>}<span className="dvi-timeline-dot"><TimelineIcon /></span></div>;
       })()}
       <div className="mx-4 dvi-timeline-content">
@@ -173,12 +211,14 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
                             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-1 text-sm text-[#6c6c6c]">
                               <div className="flex min-w-0 items-center gap-2">
                                 <Car className="h-4 w-4 shrink-0" />
-                                <span className="min-w-0 truncate font-medium text-[#4a4260]" title={String(segment.title ?? "")}>{segment.title}</span>
+                                <span className={premiumLatest ? "min-w-0 whitespace-normal break-words font-medium text-[#4a4260]" : "min-w-0 truncate font-medium text-[#4a4260]"} title={String(startTitle ?? "")}>{startTitle}</span>
                               </div>
-                              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs sm:text-sm">
-                                <Clock className="h-3 w-3 shrink-0" />
-                                {segment.timeRange}
-                              </span>
+                              {(!premiumLatest || !segment.timeRange || formatPremiumStartTime(String(segment.timeRange)) === String(segment.timeRange)) && (
+                                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs sm:text-sm">
+                                  <Clock className="h-3 w-3 shrink-0" />
+                                  {segment.timeRange}
+                                </span>
+                              )}
                             </div>
                           ) : (
                             <div className="flex items-center gap-2 py-1 text-sm text-[#6c6c6c]">
@@ -345,6 +385,11 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                       <Trash2 className="h-5 w-5" />
                                     </button>
                                   </div>
+                                  {premiumLatest && typeof segment.description === "string" && segment.description.trim() && (
+                                    <p className="dvi-restored-hotspot-description text-xs text-[#4b5563]">
+                                      {segment.description.trim()}
+                                    </p>
+                                  )}
                                   {!isTravelExpertLayout && (
                                     <p className="text-sm text-[#6c6c6c] mb-2 line-clamp-2">
                                       {segment.description ?? ""}
@@ -424,6 +469,14 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                 </div>
                                 {/* Thumbnail with overlaid gallery/video icons — matches PHP layout */}
                                 <div className="relative flex-shrink-0 flex justify-end">
+                                  {premiumLatest ? (() => {
+                                    const rawImages: unknown[] = [segment.image, ...(Array.isArray(segment.galleryImages) ? segment.galleryImages : [])];
+                                    const sources = Array.from(new Set<string>(rawImages
+                                      .filter((image): image is string => typeof image === "string" && Boolean(image.trim()))
+                                      .map((image): string | undefined => toImgSrc(image.trim()))
+                                      .filter((image): image is string => typeof image === "string" && Boolean(image.trim()))));
+                                    return <RestoredHotspotPhoto key={JSON.stringify([segment.name, sources])} sources={sources} name={segment.name} />;
+                                  })() : (
                                   <img
                                     src={
                                       toImgSrc(segment.image) ||
@@ -432,6 +485,7 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                     alt={segment.name}
                                     className={isTravelExpertLayout ? "rounded-lg object-cover shadow-sm w-[120px] h-[76px] sm:w-[140px] sm:h-[82px]" : "rounded-lg object-cover shadow-sm w-[140px] h-[100px] sm:w-[185px] sm:h-[115px]"}
                                   />
+                                  )}
                                   {/* Icons overlaid top-right of thumbnail */}
                                   <div className="absolute top-1 right-1 flex flex-col gap-1">
                                     <button
@@ -578,7 +632,7 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                           <div className="bg-[#fff3cd] rounded-lg p-3 mb-3 border border-[#ffc107]">
                             <div className="flex items-center gap-3">
                               {segment.location === "Lunch Break" ? (
-                                <Coffee className="h-5 w-5 shrink-0 text-[#856404]" />
+                                premiumLatest ? <Utensils className="h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" /> : <Coffee className="h-5 w-5 shrink-0 text-[#856404]" />
                               ) : (
                                 <Clock className="h-5 w-5 text-[#856404]" />
                               )}
@@ -743,7 +797,7 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                               <div className="flex items-center gap-3">
                                 <Building2 className="h-6 w-6 text-[#4ba3c3]" />
                                 <div
-                                  className={`flex-1 rounded-lg p-2 -m-2 transition-colors ${hotelReadOnly ? '' : 'cursor-pointer hover:bg-white/50'}`}
+                                  className={`flex-1 rounded-lg p-2 -m-2 transition-colors ${premiumLatest ? "dvi-compact-hotel-details min-w-0" : ""} ${hotelReadOnly ? '' : 'cursor-pointer hover:bg-white/50'}`}
                                   onClick={() => {
                                     if (hotelReadOnly) return;
                                     requestHotelListChange?.(
@@ -752,22 +806,22 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                     );
                                   }}
                                 >
-                                  <p className="text-sm font-semibold text-[#4a4260] mb-1">
+                                  <p className="text-sm font-semibold text-[#4a4260] mb-1 dvi-compact-hotel-name">
                                     Check-in to {replaceStaahBrandForDisplay(actualHotelName)}
                                   </p>
                                   {hotelAddress && (
-                                    <p className="text-xs text-[#6c6c6c] mb-2">
+                                    <p className="text-xs text-[#6c6c6c] mb-2 dvi-compact-hotel-address">
                                       {hotelAddress}
                                     </p>
                                   )}
                                   {segment.time && (
-                                    <p className="text-xs text-[#6c6c6c]">
+                                    <p className="text-xs text-[#6c6c6c] dvi-compact-hotel-time">
                                       <Clock className="inline h-3 w-3 mr-1" />
                                       {segment.time}
                                     </p>
                                   )}
                                   {!hotelReadOnly && (
-                                    <p className="text-xs text-[#d546ab] mt-2">
+                                    <p className="text-xs text-[#d546ab] mt-2 dvi-compact-hotel-change">
                                       Click to change hotel
                                     </p>
                                   )}

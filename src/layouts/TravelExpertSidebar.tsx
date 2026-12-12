@@ -68,6 +68,7 @@ import {
   clearToken,
 } from "@/lib/api";
 import {
+  canCurrentUserAccessRoute,
   filterMenuItemsForStaff,
   getAuthenticatedRoleId,
   getAuthenticatedUser,
@@ -304,6 +305,32 @@ const menuItems: MenuItem[] = [
 },
 ];
 interface SidebarProps { mobileOpen: boolean; onMobileToggle: () => void; collapsed?: boolean; onCollapsedChange?: (v: boolean) => void; horizontalDesktop?: boolean }
+
+// Keep the two existing modules visible in the horizontal Travel Expert menu.
+// Existing permission-filtered items win; a missing item is only actionable
+// when the existing route guard permits it. No authorization rules are changed.
+type HorizontalMenuItem = MenuItem & { navigationUnavailable?: boolean };
+function buildTravelExpertVisibleNavigation(
+  original: MenuItem[],
+  filtered: MenuItem[],
+  isTravelExpertNav: boolean,
+  canAccessRoute: (path: string) => boolean,
+): HorizontalMenuItem[] {
+  if (!isTravelExpertNav) return filtered;
+  const visible = [...filtered] as HorizontalMenuItem[];
+  for (const id of ["hotspot", "activity"]) {
+    if (visible.some(item => item.id === id)) continue;
+    const item = original.find(entry => entry.id === id);
+    if (!item) continue;
+    const children = item.children?.filter(child => canAccessRoute(child.path));
+    const permitted = item.hasSubmenu ? Boolean(children?.length) : canAccessRoute(item.path);
+    const next = { ...item, ...(item.children ? { children } : {}), navigationUnavailable: !permitted };
+    const originalIndex = original.indexOf(item);
+    const nextIndex = visible.findIndex(entry => original.findIndex(candidate => candidate.id === entry.id) > originalIndex);
+    visible.splice(nextIndex === -1 ? visible.length : nextIndex, 0, next);
+  }
+  return visible;
+}
 
 type DviPreference = "vehicle" | "hotel" | "both";
 
@@ -992,6 +1019,13 @@ const filteredMenuItems =
     user,
   );
 
+const horizontalMenuItems = buildTravelExpertVisibleNavigation(
+  vendorScopedMenuItems,
+  filteredMenuItems,
+  isTravelExpertNav,
+  (path) => canCurrentUserAccessRoute(path, user),
+);
+
 const getMenuItemTitle = (
   item: MenuItem,
 ) => {
@@ -1380,7 +1414,7 @@ return (
               <div data-dvi-compact-menu-fix="true" className="mr-1 flex h-[58px] w-[68px] shrink-0 items-center justify-center border-r border-white/20 pr-2" title="DVI Holidays">
                 <img src={sidebarSiteLogo || sidebarBrandLogo || DVI_LOGO} alt="DVI Holidays" className="h-[52px] w-[52px] shrink-0 rounded-lg bg-white p-0.5 object-contain shadow-sm" />
               </div>
-                            {filteredMenuItems
+                            {horizontalMenuItems
   .filter((item) =>
     !(isTravelExpertNav && item.id === "create-itinerary") &&
     (!filteredMenuItems.some((entry) => entry.id === "settings") ||
@@ -1421,6 +1455,21 @@ return (
                     <span className="w-full min-w-0 whitespace-normal break-words text-center text-[11px] font-semibold leading-[1.18]">{label}</span>
                   </>
                 );
+                if (item.navigationUnavailable) {
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      aria-label={`${label} — permission required`}
+                      title={`${label}: ask your administrator to enable access`}
+                      className={cn(itemClass, idleNavClass, "!cursor-not-allowed !opacity-70")}
+                    >
+                      {content}
+                    </button>
+                  );
+                }
                 if (item.id === "dashboard" && isTravelExpertNav) {
                   return (
                     <Fragment key={item.id}>
