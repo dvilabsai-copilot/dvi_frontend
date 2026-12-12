@@ -45,6 +45,7 @@ export function useItineraryQuotationConfirmationWorkflow({
   inferHotelProvider,
   walletTopUp,
   confirmRequiredAmount,
+  inlineGuestAutosave = false,
 }: {
   routeState: RouteState;
   quotationState: QuotationState;
@@ -69,6 +70,7 @@ export function useItineraryQuotationConfirmationWorkflow({
   inferHotelProvider: (hotel: Record<string, unknown>) => string;
   walletTopUp: Pick<WalletTopUp, "handleWalletTopUpAndContinue" | "prepareWalletTopUpPanel" | "refreshConfirmWalletBalance" | "resetConfirmWalletTopUpPanel">;
   confirmRequiredAmount: number;
+  inlineGuestAutosave?: boolean;
 }) {
   const [holdRequests, setHoldRequests] = useState<Record<string, unknown>[]>([]);
   const { setItinerary, setHotelDetails } = routeState;
@@ -94,7 +96,8 @@ export function useItineraryQuotationConfirmationWorkflow({
     expectedInfants: Math.max(Number(itinerary?.infants || 0), 0), setFormErrors,
   });
 
-  const { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, refreshHoldRequests } = useQuotationConfirmationModalController({
+  const { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, refreshHoldRequests, inlineGuestPending, inlineGuestSaveError, retryInlineGuestSave } = useQuotationConfirmationModalController({
+    inlineGuestAutosave,
     itinerary,
     hotelDetails: hotelDetails as unknown as {
       hotels?: Array<Record<string, unknown>>;
@@ -164,5 +167,5 @@ export function useItineraryQuotationConfirmationWorkflow({
     manualHotelHoldWorkflow: true,
     holdRequests: holdRequests as readonly Record<string, unknown>[],
   });
-  return { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, ...confirmationSubmission, holdRequests, refreshHoldRequests };
+  return { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, ...confirmationSubmission, holdRequests, refreshHoldRequests, inlineGuestPending, inlineGuestSaveError, retryInlineGuestSave };
 }

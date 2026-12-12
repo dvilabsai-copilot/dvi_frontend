@@ -1,5 +1,5 @@
 // DVI Hotel Stays policy-free V1
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BedDouble, CalendarDays, ChevronDown, Info, Layers, Loader2, MapPin, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import {
   type OfflineBookingStay, type OfflineBookingOccupancy, type OfflineHotelBookingDefaults, type SavedOfflineBooking,
 } from "./offlineHotelBooking";
 import styles from "./OfflineHotelBookingDialog.module.css";
+import { OfflineBookingPanelContext } from "./OfflineBookingPanelContext";
 
 type BookingDialogProps = {
   bottomTriggerContainer?: HTMLSpanElement | null;
@@ -46,6 +47,26 @@ export function hasOnlySupplementPriceEdits(saved: OfflineBookingDetails, edited
   if (JSON.stringify(withoutRates(saved)) !== JSON.stringify(withoutRates(edited))) return false;
   return edited.rooms.some((room, i) => room.extraBedRate !== saved.rooms[i].extraBedRate ||
     room.childWithoutBedRate !== saved.rooms[i].childWithoutBedRate);
+}
+
+// Validate all rows, including collapsed/inactive stays, before automatic persistence.
+export function validateOfflineBookingDraft(stay: OfflineBookingStay, details: OfflineBookingDetails, previous?: OfflineBookingDetails): string {
+  const required = offlineBookingContactRequirements(details.status, previous);
+  const emails = details.emails.map(value => value.trim()).filter(Boolean);
+  if (required.name && !details.confirmedBy.trim()) return "Enter the hotel contact name.";
+  if (required.phone && !details.phone.trim()) return "Enter the hotel contact mobile number.";
+  if (required.email && !emails.length) return "Enter the hotel contact email.";
+  if (details.confirmedBy.length > 250 || details.phone.length > 32 || details.emails.length > 20 ||
+      emails.some(value => value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) return "Enter valid hotel contact details.";
+  if (!details.rooms.length || details.rooms.length > 100) return "Enter at least one valid room category.";
+  for (const room of details.rooms) {
+    if (!room.category.trim()) return "Select a room category.";
+    if (room.nightDate && (room.nightDate < stay.checkIn || room.nightDate >= stay.checkOut)) return "Check the room night dates.";
+    if (!Number.isSafeInteger(room.quantity) || room.quantity < 1 ||
+        ![room.extraBeds, room.childrenWithoutBed].every(value => Number.isSafeInteger(value) && value >= 0)) return "Enter valid room quantities.";
+    if (![room.rate, room.extraBedRate, room.childWithoutBedRate].every(value => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-7)) return "Enter valid room rates (up to two decimals).";
+  }
+  return "";
 }
 
 type BookingDrafts = Record<string, { details: OfflineBookingDetails; version: number }>;
@@ -265,20 +286,15 @@ function StayContactEditor({ details, savedDetails, active, onChange, render }: 
 }
 
 function BookingEditor({
-  planId, groupType, stay, details, onChange, onSave, saving, sending, saveDisabled, saveError, needsSave, readyToSubmit, renderStayTable,
+  planId, groupType, stay, details, onChange, saving, sending, renderStayTable,
 }: {
   planId: number;
   groupType: number;
   stay: OfflineBookingStay;
   details: OfflineBookingDetails;
   onChange: (next: OfflineBookingDetails) => void;
-  onSave: (event: FormEvent<HTMLFormElement>) => void;
   saving: boolean;
   sending: boolean;
-  saveDisabled: boolean;
-  saveError: string;
-  needsSave: boolean;
-  readyToSubmit: boolean;
   renderStayTable: (roomEditor: ReactNode) => ReactNode;
 }) {
   const roomRateId = useId();
@@ -423,7 +439,7 @@ function BookingEditor({
   );
 
   return (
-    <form className={styles.editor} onSubmit={onSave} aria-label={`Booking details for ${stay.hotelName}`}>
+    <form className={styles.editor} onSubmit={event => event.preventDefault()} aria-label={`Booking details for ${stay.hotelName}`}>
       <div className={styles.editorScroll}>
         {details.hotelResponse && <section className="px-4 pt-3 text-sm text-slate-700" aria-label="Hotel voucher response">
           <h4 className="font-semibold">Hotel voucher response</h4>
@@ -440,12 +456,6 @@ function BookingEditor({
         </fieldset>
       </div>
 
-      <div className={styles.footer}>
-        {saveError && <p role="alert" className={styles.error}>{saveError}</p>}
-        <Button type="submit" formNoValidate={!needsSave} disabled={saving || saveDisabled} className={`${styles.save} ml-auto`}>
-          {saving ? <><Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> Saving…</> : readyToSubmit ? "Submit" : "Save"}
-        </Button>
-      </div>
     </form>
   );
 }
@@ -465,6 +475,10 @@ function GroupBookingDialog({
   planId, groupType, groupLabel, rows, loadFreshHotelDetails, savedRoutes, destinations, roomCount, occupancy, groupChanging, drafts, setDrafts,
   bottomTriggerContainer,
 }: BookingDialogProps & { drafts: BookingDrafts; setDrafts: (update: (previous: BookingDrafts) => BookingDrafts) => void }) {
+  const panel = useContext(OfflineBookingPanelContext);
+  const integrated = Boolean(panel && panel.planId === planId && panel.groupType === groupType);
+  const [paymentHost, setPaymentHost] = useState<HTMLDivElement | null>(null);
+  const [bookingRevision, setBookingRevision] = useState(0);
   const [openedStays, setOpenedStays] = useState<OfflineBookingStay[] | null>(null);
   const bookingWriteInFlight = useRef(false);
   // DVI SCRUM-466 fresh offline booking stays: never enable booking controls with an incomplete create-page snapshot.
@@ -521,7 +535,7 @@ function GroupBookingDialog({
   }, [planId, groupType, openedStays, loadAttempt]);
 
   useEffect(() => {
-    if (!groupType || !openedStays?.length) return;
+    if (integrated || !groupType || !openedStays?.length) return;
     const controller = new AbortController();
     offlineHotelBookingApi.leadGuest(planId, controller.signal)
       .then((guest) => {
@@ -536,17 +550,17 @@ function GroupBookingDialog({
         if (!controller.signal.aborted) setLoadingLeadGuest(false);
       });
     return () => controller.abort();
-  }, [planId, groupType, openedStays, leadGuestLoadAttempt]);
+  }, [planId, groupType, openedStays, leadGuestLoadAttempt, integrated]);
 
-  const leadGuestDirty = leadGuest.name.trim() !== savedLeadGuest.name || leadGuest.salutation !== savedLeadGuest.salutation;
-  const leadGuestInputDisabled = loadingLeadGuest || saving || sending || Boolean(leadGuestLoadError);
+  const leadGuestDirty = !integrated && (leadGuest.name.trim() !== savedLeadGuest.name || leadGuest.salutation !== savedLeadGuest.salutation);
+  const leadGuestInputDisabled = loadingLeadGuest || saving || sending || Boolean(leadGuestLoadError) || (integrated && (!panel?.ready || Boolean(panel?.busy)));
   const leadGuestDisabled = leadGuestInputDisabled || savingLeadGuest;
-  const salutationOptions = [...new Set<string>([...LEAD_GUEST_SALUTATIONS, savedLeadGuest.salutation].filter(Boolean))];
+  const salutationOptions = [...new Set<string>([...LEAD_GUEST_SALUTATIONS, integrated ? (panel?.leadGuest.salutation ?? "") : savedLeadGuest.salutation].filter(Boolean))];
   const leadGuestValid = Boolean(leadGuest.name.trim() && leadGuest.salutation);
 
   // Keep the existing itinerary-level API and validation. Only save changed, valid data.
   useEffect(() => {
-    if (!planId || !groupType || !openedStays?.length || leadGuestDisabled ||
+    if (integrated || !planId || !groupType || !openedStays?.length || leadGuestDisabled ||
         !leadGuestDirty || !leadGuestValid || leadGuestSaveError) return;
 
     const submitted = { ...leadGuest };
@@ -569,7 +583,7 @@ function GroupBookingDialog({
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [planId, groupType, openedStays, leadGuest, leadGuestDisabled, leadGuestDirty, leadGuestValid, leadGuestSaveError]);
+  }, [planId, groupType, openedStays, leadGuest, leadGuestDisabled, leadGuestDirty, leadGuestValid, leadGuestSaveError, integrated]);
 
   const stays = useMemo(() => openedStays && bookings
     ? retainExistingBookingRanges(openedStays, Object.values(bookings))
@@ -577,13 +591,6 @@ function GroupBookingDialog({
   const activeIndex = Math.max(0, stays?.findIndex(stay => offlineBookingKey(stay) === requestedKey) ?? -1);
   const activeStay = stays?.[activeIndex];
   const activeKey = activeStay ? offlineBookingKey(activeStay) : "";
-  const needsSave = (stay: OfflineBookingStay) => {
-    const key = offlineBookingKey(stay);
-    return !bookings?.[key] || Boolean(drafts[key]);
-  };
-  const activeNeedsSave = Boolean(activeStay && needsSave(activeStay));
-  const readyToSubmit = Boolean(stays?.length && bookings && !stays.some(needsSave));
-
   const savedDetailsFor = (stay: OfflineBookingStay, key: string) => bookings?.[key]?.details ?? {
     ...stay.defaults,
     confirmedBy: defaults.confirmedBy,
@@ -591,6 +598,30 @@ function GroupBookingDialog({
   };
   const activeSavedDetails = activeStay && savedDetailsFor(activeStay, activeKey);
   const activeDetails = drafts[activeKey]?.details ?? activeSavedDetails;
+  const pendingDrafts = (stays ?? []).flatMap(stay => {
+    const key = offlineBookingKey(stay);
+    const draft = drafts[key];
+    return draft ? [{ stay, key, draft, error: validateOfflineBookingDraft(stay, draft.details, bookings?.[key]?.details) }] : [];
+  });
+  const orphanDraft = Object.keys(drafts).some(key => !pendingDrafts.some(entry => entry.key === key));
+  const draftValidation = orphanDraft ? "The saved hotel selection has changed. Reopen and review the hotel stays." : pendingDrafts.find(entry => entry.error) ? pendingDrafts.filter(entry => entry.error).map(entry => entry.stay.hotelName + ": " + entry.error).join(" · ") : "";
+  const pendingBooking = Boolean(Object.keys(drafts).length || saving || sending || savingLeadGuest || leadGuestDirty || saveError || !bookings || freshLoading || freshError || loadError || groupChanging);
+  const packageBusy = integrated && Boolean(panel?.busy);
+  const packageBlocked = integrated && Boolean(panel?.guestPending);
+  const registerPanel = panel?.register;
+  const unregisterPanel = panel?.unregister;
+  const updatePanel = panel?.update;
+  useEffect(() => {
+    if (!integrated || !paymentHost || !groupType || !registerPanel || !unregisterPanel) return;
+    registerPanel(paymentHost, planId, groupType);
+    return () => unregisterPanel(paymentHost);
+  }, [integrated, paymentHost, planId, groupType, registerPanel, unregisterPanel]);
+  useEffect(() => {
+    if (integrated && paymentHost) updatePanel?.(paymentHost, pendingBooking, bookingRevision);
+  }, [integrated, paymentHost, pendingBooking, bookingRevision, updatePanel]);
+  useEffect(() => {
+    if (integrated && paymentHost && panel?.closedHost === paymentHost) setOpenedStays(null);
+  }, [integrated, paymentHost, panel?.closedHost]);
   const statusFor = (stay: OfflineBookingStay) => bookings?.[offlineBookingKey(stay)]?.details.status ?? stay.defaults.status;
   const emailTargets = stays?.map((stay) => {
     const key = offlineBookingKey(stay);
@@ -606,7 +637,7 @@ function GroupBookingDialog({
   const emailSelected = emailTargets.filter(({ stay }) => checkedStayKeys.has(offlineBookingKey(stay)));
 
   const changeOpen = (open: boolean) => {
-    if (saving || sending || savingLeadGuest || bookingWriteInFlight.current) return;
+    if (saving || sending || savingLeadGuest || bookingWriteInFlight.current || packageBusy || packageBlocked) return;
     if (!open) {
       if (Object.keys(drafts).length || leadGuestDirty) {
         if (!window.confirm(leadGuestDirty ? "Discard unsaved Hotel Stays changes?" : "Discard unsaved booking changes?")) return;
@@ -632,7 +663,7 @@ function GroupBookingDialog({
     setOpenedStays(next);
     setSavedLeadGuest(emptyLeadGuest);
     setLeadGuest(emptyLeadGuest);
-    setLoadingLeadGuest(Boolean(groupType && next.length));
+    setLoadingLeadGuest(!integrated && Boolean(groupType && next.length));
     setLeadGuestLoadError("");
     setLeadGuestSaveError("");
     setBookings(null);
@@ -657,7 +688,7 @@ function GroupBookingDialog({
           const latest = getPersistedOfflineBookingStays(fresh, groupType, roomCount, destinations, occupancy);
           setOpenedStays(latest);
           setActiveKey(latest.length ? offlineBookingKey(latest[0]) : '');
-          setLoadingLeadGuest(latest.length > 0);
+          setLoadingLeadGuest(!integrated && latest.length > 0);
         } catch (error) {
           if (!request.signal.aborted) setFreshError(error instanceof Error ? error.message : 'Unable to load the latest saved hotel stays.');
         } finally {
@@ -676,7 +707,6 @@ function GroupBookingDialog({
     setActiveKey(key);
     setExpandedPanels(previous => ({ ...previous, [key]: { ...previous[key], rooms: openRooms } }));
     setMobileDetail(true);
-    setSaveError("");
     if (focusEditor || window.matchMedia?.("(max-width: 767px)").matches) {
       requestAnimationFrame(() => {
         if (openRooms) editorHeading.current?.focus();
@@ -691,11 +721,10 @@ function GroupBookingDialog({
       ...previous,
       [key]: { details, version: previous[key]?.version ?? bookings?.[key]?.version ?? 0 },
     }));
-    setSaveError("");
   };
 
   const persistBooking = async (group: number, stay: OfflineBookingStay, details: OfflineBookingDetails, version: number) => {
-    if (bookingWriteInFlight.current) throw new Error("A booking save is already in progress.");
+    if (bookingWriteInFlight.current || packageBusy) throw new Error("A booking operation is already in progress.");
     bookingWriteInFlight.current = true;
     try {
       const { routeId, hotelKey, checkIn, checkOut } = stay;
@@ -704,6 +733,7 @@ function GroupBookingDialog({
         details: { ...details, emails: details.emails.map((email) => email.trim()).filter(Boolean) },
       });
       setBookings((previous) => ({ ...previous, [offlineBookingKey(saved)]: saved }));
+      setBookingRevision(previous => previous + 1);
       return saved;
     } finally {
       bookingWriteInFlight.current = false;
@@ -718,80 +748,34 @@ function GroupBookingDialog({
     return () => window.removeEventListener("beforeunload", warn);
   }, [drafts]);
 
-  // Debounce completed price-only changes and persist through the existing versioned booking API.
-  // Re-schedule on renders so the callback never uses an outdated active draft or stay.
+  // Only explicit edits are persisted automatically; opening the dialog does not create bookings.
+  // All stays share one versioned write queue. Preserve newer drafts and never auto-retry an uncertain write.
+  const nextDraft = pendingDrafts.find(entry => !entry.error);
   useEffect(() => {
-    const draft = drafts[activeKey];
-    if (!groupType || groupChanging || !bookings || !activeStay || !activeSavedDetails || !draft ||
-        saving || sending || savingLeadGuest || loadingLeadGuest || leadGuestDirty || saveError ||
-        bookingWriteInFlight.current ||
-        !hasOnlySupplementPriceEdits(activeSavedDetails, draft.details)) return;
+    if (!groupType || !bookings || !nextDraft || orphanDraft || groupChanging || saving || sending ||
+        savingLeadGuest || loadingLeadGuest || leadGuestDirty || saveError || packageBusy || bookingWriteInFlight.current) return;
+    const { stay, key, draft } = nextDraft;
     const timeout = window.setTimeout(() => {
       if (bookingWriteInFlight.current) return;
       setSaving(true);
-      setSaveError("");
       void (async () => {
         try {
-          const saved = await persistBooking(groupType, activeStay, draft.details, draft.version);
+          const saved = await persistBooking(groupType, stay, draft.details, draft.version);
           setDrafts(previous => {
-            if (previous[activeKey] !== draft) {
-              // Preserve any newer draft and advance only the version of this exact booking.
-              const newer = previous[activeKey];
-              return newer ? { ...previous, [activeKey]: { ...newer, version: saved.version } } : previous;
-            }
-            const next = { ...previous };
-            delete next[activeKey];
-            return next;
+            const current = previous[key];
+            if (!current) return previous;
+            if (current !== draft) return { ...previous, [key]: { ...current, version: saved.version } };
+            const updated = { ...previous };
+            delete updated[key];
+            return updated;
           });
-          toast.success("Bed prices saved automatically.");
         } catch (error) {
-          setSaveError(error instanceof Error ? error.message : "Unable to save bed prices. Use Save to retry.");
-        } finally {
-          setSaving(false);
-        }
+          setSaveError(error instanceof Error ? error.message : "Unable to auto-save hotel details. Review and retry.");
+        } finally { setSaving(false); }
       })();
-    }, 900);
+    }, 700);
     return () => window.clearTimeout(timeout);
   });
-
-  const openNextUnsavedStay = () => {
-    const nextStay = stays?.slice(activeIndex + 1).find(needsSave) ?? stays?.slice(0, activeIndex).find(needsSave);
-    if (!nextStay) return;
-    if (!visibleStays.includes(nextStay)) {
-      setSearch("");
-      setStatusFilter("all");
-    }
-    openStay(nextStay, true, false);
-  };
-
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!groupType || !activeStay || !activeDetails || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || activeHiddenBySearch || bookingWriteInFlight.current) return;
-    if (readyToSubmit) {
-      changeOpen(false);
-      return;
-    }
-    if (!activeNeedsSave) {
-      openNextUnsavedStay();
-      return;
-    }
-    setSaving(true);
-    setSaveError("");
-    try {
-      await persistBooking(groupType, activeStay, activeDetails, drafts[activeKey]?.version ?? bookings[activeKey]?.version ?? 0);
-      setDrafts((previous) => {
-        const updated = { ...previous };
-        delete updated[activeKey];
-        return updated;
-      });
-      openNextUnsavedStay();
-      toast.success("Booking details saved.");
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Unable to save this booking.");
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const searchTerm = search.trim().toLowerCase();
   const visibleStays = stays?.filter((stay) =>
@@ -961,7 +945,7 @@ function GroupBookingDialog({
         <DialogContent
           className={styles.dialog}
           overlayClassName="bg-slate-950/45"
-          hideClose={saving || sending || savingLeadGuest}
+          hideClose={saving || sending || savingLeadGuest || packageBusy || packageBlocked}
           onInteractOutside={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => {
             if (!openedFromBottom.current) return;
@@ -988,9 +972,10 @@ function GroupBookingDialog({
               <form className={`${styles.leadGuest} ${styles.compactLeadGuest}`} aria-label="Itinerary lead guest"
                 onSubmit={event => event.preventDefault()}>
                 <Field label="Salutation">
-                  <select className={styles.select} required value={leadGuest.salutation} disabled={leadGuestInputDisabled}
+                  <select className={styles.select} required value={integrated ? panel?.leadGuest.salutation ?? "" : leadGuest.salutation} disabled={leadGuestInputDisabled}
                     onChange={event => {
                       const salutation = event.target.value;
+                      if (integrated) { panel?.setLeadGuest({ salutation }); return; }
                       setLeadGuest(current => ({ ...current, salutation }));
                       setLeadGuestSaveError("");
                     }}>
@@ -1000,14 +985,15 @@ function GroupBookingDialog({
                 </Field>
                 <div className={styles.compactGuestName}>
                   <Field label="Lead Guest Name">
-                    <Input required maxLength={250} autoComplete="off" value={leadGuest.name} disabled={leadGuestInputDisabled}
+                    <Input required maxLength={250} autoComplete="off" value={integrated ? panel?.leadGuest.name ?? "" : leadGuest.name} disabled={leadGuestInputDisabled}
                       onChange={event => {
                         const name = event.target.value;
+                        if (integrated) { panel?.setLeadGuest({ name }); return; }
                         setLeadGuest(current => ({ ...current, name }));
                         setLeadGuestSaveError("");
                       }} />
                   </Field>
-                  {!leadGuestLoadError && !leadGuestSaveError && (loadingLeadGuest || savingLeadGuest || leadGuestDirty || savedLeadGuest.name) && (
+                  {!integrated && !leadGuestLoadError && !leadGuestSaveError && (loadingLeadGuest || savingLeadGuest || leadGuestDirty || savedLeadGuest.name) && (
                     <span
   className="sr-only"
   role="status"
@@ -1050,7 +1036,7 @@ function GroupBookingDialog({
               <div className={styles.search}>
                 <Search aria-hidden="true" />
                 <Input type="search" aria-label="Search hotel" placeholder="Search Hotel" value={search}
-                  aria-description={activeHiddenBySearch ? "Select a matching hotel or clear search to save the current hotel." : undefined}
+                  aria-description={activeHiddenBySearch ? "Clear search to review the current hotel details." : undefined}
                   onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); } }}
                   onChange={(event) => setSearch(event.target.value)} />
               </div>
@@ -1066,7 +1052,7 @@ function GroupBookingDialog({
           {groupType && bookings && stays.length > 0 && (
             <OfflineHotelEmailActions
               planId={planId} groupType={groupType}
-              selected={emailSelected} all={emailTargets} saving={saving || savingLeadGuest || leadGuestDirty} sending={sending}
+              selected={emailSelected} all={emailTargets} saving={saving || savingLeadGuest || leadGuestDirty || packageBusy || packageBlocked || (integrated && (!panel?.ready || Boolean(panel?.guestError))) || Boolean(Object.keys(drafts).length)} sending={sending}
               sendTarget={sendTarget}
               onSendingChange={setSending}
               onSaveVoucherBooking={(stay, details, version) => persistBooking(groupType, stay, details, version)}
@@ -1104,11 +1090,22 @@ function GroupBookingDialog({
                   key={activeKey} planId={planId} groupType={groupType} stay={activeStay}
                   details={activeDetails}
                   onChange={(details) => editBooking(activeStay, details)}
-                  onSave={save} saving={saving} sending={sending} saveDisabled={sending || savingLeadGuest || leadGuestDirty || activeHiddenBySearch} saveError={saveError}
-                  needsSave={activeNeedsSave} readyToSubmit={readyToSubmit}
+                  saving={saving || packageBusy} sending={sending}
                   renderStayTable={renderStayTable}
                 />
               )}
+              <div className={styles.autoSaveStatus} aria-live="polite">
+                {saveError ? <><p role="alert" className={styles.error}>{saveError}</p><Button type="button" variant="outline" size="sm" disabled={saving || packageBusy} onClick={() => setSaveError("")}>Retry</Button></> :
+                  saving ? <span>Saving hotel details…</span> : draftValidation ? <span className={styles.error}>{draftValidation}</span> :
+                  Object.keys(drafts).length ? <span>Pending changes…</span> : <span className="text-emerald-700">All hotel changes saved</span>}
+              </div>
+              {integrated && <div className={styles.paymentHost}>
+                {panel?.guestError && <div role="alert" className={styles.autoSaveStatus}><span className={styles.error}>{panel.guestError}</span><Button type="button" size="sm" variant="outline" onClick={panel.retryGuestSave}>Retry guest save</Button></div>}
+                {panel?.guestPending && <p role="status" className={styles.autoSaveStatus}>Saving guest details…</p>}
+                {panel?.error && <p role="alert" className={styles.error}>{panel.error} Close and reopen Hotel Stays to retry.</p>}
+                {!panel?.ready && !panel?.error && <p role="status">Preparing booking and wallet details…</p>}
+                <div ref={setPaymentHost} />
+              </div>}
             </div>
           )}
         </DialogContent>

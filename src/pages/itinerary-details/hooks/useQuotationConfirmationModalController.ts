@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { api } from "@/lib/api";
+import { offlineHotelBookingApi } from "@/pages/hotel-list/offlineHotelBooking";
 import { ItineraryService } from "@/services/itinerary";
 import { toast } from "sonner";
 import type { ItineraryDetailsResponse } from "../itinerary-details.types";
@@ -38,6 +39,7 @@ type HotelDetailsForPrebook = {
 };
 
 type QuotationConfirmationModalControllerProps = {
+  inlineGuestAutosave?: boolean;
   itinerary: ItineraryDetailsResponse | null;
   hotelDetails: HotelDetailsForPrebook | null;
   hotelRows?: UnknownRecord[];
@@ -85,6 +87,7 @@ const asRecord = (value: unknown): UnknownRecord => (
 );
 
 export function useQuotationConfirmationModalController({
+  inlineGuestAutosave = false,
   itinerary,
   hotelDetails,
   hotelRows,
@@ -127,13 +130,22 @@ confirmRequiredAmount,
   getHotelSelectionAmount,
 }: QuotationConfirmationModalControllerProps) {
   const lastPersistedGuestDetailsRef = useRef("");
+  const inlineGuestLastSaved = useRef("");
+  const inlineGuestInFlight = useRef(false);
+  const [inlineGuestSaving, setInlineGuestSaving] = useState(false);
+  const [inlineGuestSaveError, setInlineGuestSaveError] = useState("");
+  const [inlineGuestRetry, setInlineGuestRetry] = useState(0);
+  const inlineGuestName = String(guestDetails.name || "").trim();
+  const inlineGuestSalutation = String(guestDetails.salutation || "").trim();
+  const inlineGuestFullValid = canPersistHotelHoldGuestDetails(guestDetails);
+  const inlineGuestLeadValid = Boolean(inlineGuestName && inlineGuestName.length <= 250 && inlineGuestSalutation && inlineGuestSalutation.length <= 20);
 const guestDetailsSignature = JSON.stringify({
   planId: Number(itinerary?.planId || 0),
   guestDetails,
 });
 
   useEffect(() => {
-    if (!isConfirmQuotationModalOpen || isOpeningConfirmQuotation || !itinerary?.planId
+    if (inlineGuestAutosave || !isConfirmQuotationModalOpen || isOpeningConfirmQuotation || !itinerary?.planId
       || !canPersistHotelHoldGuestDetails(guestDetails)
       || guestDetailsSignature === lastPersistedGuestDetailsRef.current) return;
 
@@ -151,8 +163,34 @@ const guestDetailsSignature = JSON.stringify({
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [guestDetails, guestDetailsSignature, isConfirmQuotationModalOpen, isOpeningConfirmQuotation, itinerary?.planId]);
+  }, [guestDetails, guestDetailsSignature, isConfirmQuotationModalOpen, isOpeningConfirmQuotation, itinerary?.planId, inlineGuestAutosave]);
 
+  // Inline mode has one guest writer, never simultaneous lead-only and full-payload writes.
+  const inlineGuestSignature = inlineGuestFullValid ? guestDetailsSignature : JSON.stringify([itinerary?.planId, inlineGuestName, inlineGuestSalutation]);
+  const inlineGuestPending = inlineGuestAutosave && isConfirmQuotationModalOpen && !isOpeningConfirmQuotation &&
+    (inlineGuestSaving || ((inlineGuestFullValid || inlineGuestLeadValid) && inlineGuestSignature !== inlineGuestLastSaved.current && !inlineGuestSaveError));
+  useEffect(() => {
+    if (!inlineGuestAutosave || !isConfirmQuotationModalOpen || isOpeningConfirmQuotation || !itinerary?.planId ||
+        (!inlineGuestFullValid && !inlineGuestLeadValid) || inlineGuestSignature === inlineGuestLastSaved.current || inlineGuestSaving || inlineGuestSaveError) return;
+    const planId = itinerary.planId;
+    const timer = window.setTimeout(async () => {
+      if (inlineGuestInFlight.current) return;
+      inlineGuestInFlight.current = true;
+      setInlineGuestSaving(true);
+      try {
+        if (inlineGuestFullValid) {
+          await ItineraryService.saveHotelBlockGuestDetails(planId, guestDetails as unknown as Record<string, unknown>);
+          lastPersistedGuestDetailsRef.current = guestDetailsSignature;
+        } else await offlineHotelBookingApi.saveLeadGuest(planId, { name: inlineGuestName, salutation: inlineGuestSalutation });
+        inlineGuestLastSaved.current = inlineGuestSignature;
+      } catch (error) {
+        setInlineGuestSaveError(getSafeErrorMessage(error, "Unable to auto-save guest details."));
+      } finally { inlineGuestInFlight.current = false; setInlineGuestSaving(false); }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [inlineGuestAutosave, isConfirmQuotationModalOpen, isOpeningConfirmQuotation, itinerary?.planId, guestDetails, guestDetailsSignature,
+    inlineGuestFullValid, inlineGuestLeadValid, inlineGuestName, inlineGuestSalutation, inlineGuestSignature, inlineGuestSaving, inlineGuestSaveError, inlineGuestRetry]);
+  const retryInlineGuestSave = () => { setInlineGuestSaveError(""); setInlineGuestRetry(value => value + 1); };
   const holdGroupType = Number(activeHotelGroupType || hotelDetails?.hotelTabs?.[0]?.groupType || 0);
   const refreshHoldRequests = useCallback(async (requestedGroupType?: number): Promise<HotelHoldRequest[]> => {
     if (!itinerary?.planId) return [];
@@ -180,7 +218,7 @@ const guestDetailsSignature = JSON.stringify({
     });
   };
 
-  const openConfirmQuotationModal = async (): Promise<boolean> => {
+  const openConfirmQuotationModal = async (options?: { inline?: boolean }): Promise<boolean> => {
     if (isOpeningConfirmQuotation) return false;
 
     if (!itinerary?.planId) {
@@ -188,6 +226,9 @@ const guestDetailsSignature = JSON.stringify({
       return false;
     }
 
+    inlineGuestLastSaved.current = "";
+    setInlineGuestSaveError("");
+    if (options?.inline) setGuestDetails({ salutation: "", name: "", contactNo: "", age: "", nationality: confirmDefaultNationality || "IN", panNo: "", passportNo: "", alternativeContactNo: "", emailId: "", arrivalDateTime: "", arrivalPlace: "", arrivalFlightDetails: "", departureDateTime: "", departurePlace: "", departureFlightDetails: "" });
     setIsOpeningConfirmQuotation(true);
     setConfirmQuotationModal(true);
     setPrebookData(null);
@@ -243,8 +284,12 @@ const guestDetailsSignature = JSON.stringify({
         const savedGuest = asRecord(savedGuestResponse.guest || savedGuestResponse.data || savedGuestResponse);
         if (Object.keys(savedGuest).length > 0) {
           setGuestDetails((previous) => ({ ...previous, ...savedGuest } as GuestDetails));
+        } else if (options?.inline) {
+          const lead = await offlineHotelBookingApi.leadGuest(itinerary.planId);
+          if (lead.name) setGuestDetails(previous => ({ ...previous, name: lead.name, salutation: lead.salutation || previous.salutation }));
         }
       } catch (error) {
+        if (options?.inline) throw error;
         console.warn("Failed to load saved package guest details:", error);
       }
 
@@ -340,6 +385,7 @@ const guestDetailsSignature = JSON.stringify({
       // turn this modal-open operation into a supplier call.
       return true;
     } catch (error) {
+      if (options?.inline) setConfirmQuotationModal(false);
       console.error("Failed to load customer info", error);
       const message = error instanceof Error ? error.message : "Failed to load customer information";
       toast.error(message);
@@ -716,5 +762,5 @@ const guestDetailsSignature = JSON.stringify({
     }
   };
 
-  return { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, refreshHoldRequests };
+  return { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, refreshHoldRequests, inlineGuestPending, inlineGuestSaveError, retryInlineGuestSave };
 }

@@ -1,6 +1,7 @@
 import { getSavedTboMultiBatchStay } from "../utils/tboMultiBatchBookingSelection.utils";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, UserRound, WalletCards, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { hasOfflineConfirmation, offlineHotelBookingApi, type OfflineStayIdentity } from "@/pages/hotel-list/offlineHotelBooking";
@@ -10,6 +11,7 @@ import { QuotationConfirmationDialogShell } from "../QuotationConfirmationDialog
 import { QuotationConfirmationOverview } from "./QuotationConfirmationOverview";
 import { QuotationHotelReviewSections } from "./QuotationHotelReviewSections";
 import { QuotationPassengerForm } from "../QuotationPassengerForm";
+import { useQuotationPassengerValidation } from "../hooks/useQuotationPassengerValidation";
 import { QuotationTravelDetailsForm } from "../QuotationTravelDetailsForm";
 import { QuotationDialogFooter } from "../QuotationDialogFooter";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -45,6 +47,10 @@ const getProfileInitials = (name: string): string => {
 };
 
 type QuotationConfirmationDialogProps = {
+  inlineHost?: HTMLElement;
+  inlineBlocked?: boolean;
+  inlineBookingRevision?: number;
+  onInlineBusyChange?: (busy: boolean) => void;
   offlineBookingScope?: { planId: number; groupType: number };
   open: ComponentProps<typeof QuotationConfirmationDialogShell>["open"];
   onOpenChange: ComponentProps<typeof QuotationConfirmationDialogShell>["onOpenChange"];
@@ -84,7 +90,7 @@ onHoldHotels,
   clearVsrConfirmationReview,
   onReviewVsrRates,
   onApproveVsrFare,
-  offlineBookingScope,
+  offlineBookingScope, inlineHost, inlineBlocked = false, inlineBookingRevision = 0, onInlineBusyChange,
 }: QuotationConfirmationDialogProps) {
   const fareApprovalToken = vsrConfirmationReview?.approvalToken;
   const [isHoldingHotels, setIsHoldingHotels] = useState(false);
@@ -100,6 +106,39 @@ onHoldHotels,
   const [holdPolicyBlocked, setHoldPolicyBlocked] = useState(false);
   const [holdPolicyDecisions, setHoldPolicyDecisions] = useState<HotelHoldPolicyDecision[]>([]);
   const [isMissingPrimaryGuestPopupOpen, setIsMissingPrimaryGuestPopupOpen] = useState(false);
+  // DVI offline V4: use the original lead guest header; prompt only for missing required information.
+  const [inlineGuestCorrectionOpen, setInlineGuestCorrectionOpen] = useState(false);
+  const validateInlinePassengers = useQuotationPassengerValidation({
+    guestDetails: passenger.guestDetails,
+    additionalAdults: passenger.additionalAdults,
+    additionalChildren: passenger.additionalChildren,
+    additionalInfants: passenger.additionalInfants,
+    requiresDetailedPassengerFlow: passenger.requiresDetailedPassengerFlow,
+    expectedAdults: Math.max((passenger.staticGuestCounts?.adults ?? passenger.additionalAdults.length + 1) - 1, 0),
+    expectedChildren: passenger.staticGuestCounts?.children ?? passenger.additionalChildren.length,
+    expectedInfants: passenger.staticGuestCounts?.infants ?? passenger.additionalInfants.length,
+    setFormErrors: passenger.setFormErrors,
+  });
+  useEffect(() => { if (!open || !inlineHost) setInlineGuestCorrectionOpen(false); }, [open, inlineHost]);
+  const focusInlineLead = () => {
+    const dialog = inlineHost?.closest('[role="dialog"]');
+    const header = dialog?.querySelector('form[aria-label="Itinerary lead guest"]');
+    const field = header?.querySelector<HTMLInputElement | HTMLSelectElement>(
+      (!passenger.guestDetails.salutation.trim() || Boolean(passenger.formErrors["primary-salutation"])) ? 'select' : 'input');
+    window.requestAnimationFrame(() => field?.focus());
+  };
+  const ensureInlineLead = () => {
+    if (passenger.guestDetails.name.trim() && passenger.guestDetails.salutation.trim()) {
+      passenger.setFormErrors(previous => {
+        if (!previous["primary-name"] && !previous["primary-salutation"]) return previous;
+        const next = { ...previous }; delete next["primary-name"]; delete next["primary-salutation"]; return next;
+      });
+      return true;
+    }
+    passenger.setFormErrors({ ...(!passenger.guestDetails.name.trim() ? { "primary-name": "Enter the lead guest name in the Hotel Stays header." } : {}), ...(!passenger.guestDetails.salutation.trim() ? { "primary-salutation": "Select a salutation in the Hotel Stays header." } : {}) });
+    focusInlineLead();
+    return false;
+  };
   const [offlinePaymentDialogOpen, setOfflinePaymentDialogOpen] = useState(false);
   const [offlinePaymentIndex, setOfflinePaymentIndex] = useState(0);
   const [offlinePaymentContactName, setOfflinePaymentContactName] = useState("");
@@ -109,11 +148,17 @@ onHoldHotels,
   const [offlinePaymentQueue, setOfflinePaymentQueue] = useState<Array<Record<string, unknown>>>([]);
   const [offlinePaymentConfirmations, setOfflinePaymentConfirmations] = useState<OfflineHotelPaymentConfirmation[]>([]);
   const hasHotelBookingFlow = hotelReview.requiresHotelBookingFlow;
+  useEffect(() => {
+    if (!inlineHost) return;
+    onInlineBusyChange?.(isHoldingHotels || offlinePaymentDialogOpen || holdPriceChanges.length > 0 ||
+      Boolean(holdPolicyMessage) || nonHoldableVsrHotels.length > 0 || Boolean(vsrConfirmationReview));
+    return () => onInlineBusyChange?.(false);
+  }, [inlineHost, onInlineBusyChange, isHoldingHotels, offlinePaymentDialogOpen, holdPriceChanges.length, holdPolicyMessage, nonHoldableVsrHotels.length, vsrConfirmationReview]);
   const [offlineConfirmations, setOfflineConfirmations] = useState<{
     key: string; stays: OfflineStayIdentity[]; failed?: boolean;
   }>();
   const { planId: offlinePlanId = 0, groupType: offlineGroupType = 0 } = offlineBookingScope ?? {};
-  const offlineKey = hasHotelBookingFlow && offlinePlanId > 0 && offlineGroupType > 0 ? `${offlinePlanId}:${offlineGroupType}` : "";
+  const offlineKey = hasHotelBookingFlow && offlinePlanId > 0 && offlineGroupType > 0 ? `${offlinePlanId}:${offlineGroupType}:${inlineBookingRevision}` : "";
   useEffect(() => {
     if (!open || !offlineKey) {
       setOfflineConfirmations(undefined);
@@ -169,7 +214,7 @@ onHoldHotels,
   const balanceAfterBooking = walletAmount - packageAmount;
   const authenticatedUser = getAuthenticatedUser();
   const authenticatedRole = getAuthenticatedRoleId(authenticatedUser);
-  const moveActionsToHotelHeader = hasHotelBookingFlow && isTravelExpertUIAccount(authenticatedUser);
+  const moveActionsToHotelHeader = !inlineHost && hasHotelBookingFlow && isTravelExpertUIAccount(authenticatedUser);
   const quotationAgentName = String(overview.agentInfo?.agent_name || "").trim();
   const quotationAgentDisplayName = String(overview.agentInfo?.agent_display_name || "").trim();
   const profileName = String(
@@ -233,6 +278,9 @@ onHoldHotels,
   });
 
   const showOfflinePaymentDialog = () => {
+    if (inlineHost && (inlineBlocked || !holdStatusReady || overview.isOpeningConfirmQuotation || !hotelReview.hasAcceptedUpdatedPrice)) return;
+    if (inlineHost && !ensureInlineLead()) return;
+    if (inlineHost && !validateInlinePassengers()) { setInlineGuestCorrectionOpen(true); return; }
     if (!activeOfflinePaymentHolds.length) {
       void footer.handleConfirmQuotation();
       return;
@@ -257,6 +305,7 @@ onHoldHotels,
   };
 
   const confirmOfflinePayment = () => {
+    if (inlineHost && (inlineBlocked || !holdStatusReady)) return;
     const current = offlinePaymentQueue[offlinePaymentIndex];
     if (!isTravelExpertUIAccount(authenticatedUser)) {
       setOfflinePaymentError("Only a Travel Expert can confirm direct payment to an offline hotel.");
@@ -295,10 +344,10 @@ onHoldHotels,
   const confirmationFooter = {
     ...footer,
     handleConfirmQuotation: showOfflinePaymentDialog,
-    canConfirmQuotation: footer.canConfirmQuotation && !staleHotelHoldBlocksConfirmation,
+    canConfirmQuotation: footer.canConfirmQuotation && !staleHotelHoldBlocksConfirmation && (!inlineHost || (!inlineBlocked && holdStatusReady && !overview.isOpeningConfirmQuotation && !isHoldingHotels && hotelReview.hasAcceptedUpdatedPrice)),
     confirmDisabledReason: staleHotelHoldBlocksConfirmation
       ? "This hotel hold expired or was cancelled. Refresh the hotel selection or place a new hold before confirming."
-      : undefined,
+      : inlineHost && inlineBlocked ? "Wait for hotel and guest details to finish saving." : footer.confirmDisabledReason,
   };
   const nonHoldableVsrNames = Array.from(new Set(
     hotelsToReviewForHold
@@ -352,7 +401,8 @@ onHoldHotels,
   }, [open, hasHotelBookingFlow, holdCheckInDateKey]);
 
   const handleHoldHotels = async (acknowledgePaymentRequired = false) => {
-    if (holdActionInFlight.current || !holdStatusReady) return;
+    if (holdActionInFlight.current || !holdStatusReady || (inlineHost && inlineBlocked)) return;
+    if (inlineHost && !ensureInlineLead()) return;
     holdActionInFlight.current = true;
     setIsHoldingHotels(true);
     try {
@@ -373,7 +423,7 @@ onHoldHotels,
   };
 
   const handleHoldHotel: NonNullable<QuotationConfirmationDialogProps["hotelReview"]["onHoldHotel"]> = async (selectionIds, hotelierContact) => {
-    if (holdActionInFlight.current || !holdStatusReady || selectionIds.some((id) => confirmedOfflineIds.has(id))) return false;
+    if (holdActionInFlight.current || !holdStatusReady || (inlineHost && inlineBlocked) || selectionIds.some((id) => confirmedOfflineIds.has(id))) return false;
     holdActionInFlight.current = true;
     try {
       return await hotelReview.onHoldHotel?.(selectionIds, hotelierContact, reviewHoldPrices);
@@ -382,6 +432,7 @@ onHoldHotels,
     }
   };
   const validatePrimaryGuestBeforeOfflineHold = () => {
+    if (inlineHost) return ensureInlineLead();
     if (!String(passenger.guestDetails.name || "").trim()) {
       passenger.setFormErrors((previous) => ({
         ...previous,
@@ -408,7 +459,7 @@ onHoldHotels,
         type="button"
         className="bg-[#ff9900] font-bold text-white hover:bg-[#e68a00]"
         onClick={() => void handleHoldHotels()}
-        disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady}
+        disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady || (Boolean(inlineHost) && inlineBlocked)}
         title={allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
       >
         {overview.isOpeningConfirmQuotation ? "Preparing Package..." : isCheckingHoldPolicy ? "Checking Hold..." : isPrebooking || isHoldingHotels ? "Holding Hotels..." : holdPolicyBlocked ? "Hold Unavailable" : "Hold Hotels"}
@@ -417,37 +468,8 @@ onHoldHotels,
     </div>
   ) : null;
 
-  return (
-    <QuotationConfirmationDialogShell
-      open={open}
-      onOpenChange={onOpenChange}
-      description={hasHotelBookingFlow ? "Review the selected hotels and confirm your booking." : "Review the guest details and confirm your booking."}
-    >
-      <div className="space-y-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-[#0f1b4d] sm:text-2xl">Book Total Package</h1>
-            <p className="mt-1 text-xs text-slate-500">{hasHotelBookingFlow ? "Review the selected hotels and confirm your booking." : "Review the guest details and confirm your booking."}</p>
-          </div>
-          <div className="flex items-center gap-3 self-end text-left">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#7c3aed] text-xs font-bold text-white">{profileInitials}</span>
-            <span className="leading-tight">
-              <span className="block max-w-56 truncate text-xs font-bold text-slate-900" title={profileName}>{profileName}</span>
-              <span className="block max-w-56 truncate text-[10px] text-slate-500" title={profileCompany}>{profileCompany}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              aria-label="Close booking modal"
-              title="Close"
-              className="ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#5c24e5] focus:ring-offset-2"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <section className="space-y-4 rounded-xl border border-[#e2e8f0] bg-white p-4 shadow-sm sm:p-5" aria-labelledby="booking-guest-details-title">
+  const bookingDetails = (<>
+        {!inlineHost && <section className="space-y-4 rounded-xl border border-[#e2e8f0] bg-white p-4 shadow-sm sm:p-5" aria-labelledby="booking-guest-details-title">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f3eeff] text-[#5c24e5]"><UserRound className="h-6 w-6" /></div>
@@ -468,7 +490,7 @@ onHoldHotels,
   Guest details save automatically when valid.
 </p>
 
-</section>
+</section>}
 
 <section
   className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
@@ -496,7 +518,7 @@ onHoldHotels,
   />
 </section>
 
-{hasHotelBookingFlow && <section className="space-y-4">
+{hasHotelBookingFlow && <fieldset disabled={Boolean(inlineHost) && inlineBlocked} className="min-w-0 space-y-4">
           <div id="hotel-review-details" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             {offlineLookupFailed && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="alert">Could not check offline confirmations. Reopen the popup to retry.</p>}
             {holdPolicyBlocked && !allHotelsHeld && holdStatusReady && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{holdPolicyCouldNotBeVerified ? "Hold eligibility could not be verified. Refresh the itinerary and try again; immediate payment remains available." : "Hold not available for this stay. Immediate payment is required."}</p>}
@@ -513,11 +535,49 @@ onHoldHotels,
                 onOpenChange(false);
                 window.setTimeout(() => requestHotelListChange(routeId, routeDate), 0);
               }}
+              hideReviewCheckbox={Boolean(inlineHost)}
               compact
             />
           </div>
-        </section>}
+        </fieldset>}
 
+
+  </>);
+  const [inlineDetailsOpen, setInlineDetailsOpen] = useState(false);
+  useEffect(() => { if (!open) setInlineDetailsOpen(false); }, [open]);
+
+  const content = (
+    <>
+      <div className="space-y-4">
+        {!inlineHost && <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight text-[#0f1b4d] sm:text-2xl">Book Total Package</h1>
+            <p className="mt-1 text-xs text-slate-500">{hasHotelBookingFlow ? "Review the selected hotels and confirm your booking." : "Review the guest details and confirm your booking."}</p>
+          </div>
+          <div className="flex items-center gap-3 self-end text-left">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#7c3aed] text-xs font-bold text-white">{profileInitials}</span>
+            <span className="leading-tight">
+              <span className="block max-w-56 truncate text-xs font-bold text-slate-900" title={profileName}>{profileName}</span>
+              <span className="block max-w-56 truncate text-[10px] text-slate-500" title={profileCompany}>{profileCompany}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              aria-label="Close booking modal"
+              title="Close"
+              className="ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#5c24e5] focus:ring-offset-2"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>}
+
+        {!inlineHost && bookingDetails}
+        {inlineHost && !inlineGuestCorrectionOpen && ((!passenger.guestDetails.name.trim() && passenger.formErrors["primary-name"]) || (!passenger.guestDetails.salutation.trim() && passenger.formErrors["primary-salutation"])) && <p role="alert" className="text-xs text-red-700">{!passenger.guestDetails.name.trim() ? passenger.formErrors["primary-name"] : passenger.formErrors["primary-salutation"]}</p>}
+        {inlineHost && hasHotelBookingFlow && <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+          <input type="checkbox" className="mt-0.5" checked={hotelReview.hasAcceptedUpdatedPrice} disabled={inlineBlocked || footer.isConfirmingQuotation || isHoldingHotels} onChange={event => hotelReview.setHasAcceptedUpdatedPrice(event.target.checked)} />
+          <span>I have reviewed the selected hotel details before final booking confirmation.</span>
+        </label>}
         <section className="space-y-4 pt-1" aria-labelledby="booking-confirm-pay-title">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" data-purpose="wallet-summary">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -534,14 +594,15 @@ onHoldHotels,
               </div>
             </div>
           </div>
-          <details className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <details open={inlineHost ? inlineDetailsOpen : undefined} onToggle={inlineHost ? event => setInlineDetailsOpen(event.currentTarget.open) : undefined} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
             <summary className="cursor-pointer text-xs font-semibold text-[#4a4260]">
   {hasHotelBookingFlow
     ? "View payment requirements and rooming preview"
     : "View payment requirements"}
 </summary>
             <div className="mt-3 border-t border-slate-100 pt-4">
-              <QuotationConfirmationOverview {...overview} />
+              {inlineHost && <div className="mb-4 space-y-4">{bookingDetails}</div>}
+              <fieldset disabled={Boolean(inlineHost) && inlineBlocked} className="min-w-0"><QuotationConfirmationOverview {...overview} /></fieldset>
             </div>
           </details>
           {!moveActionsToHotelHeader && (
@@ -550,7 +611,7 @@ onHoldHotels,
                 type="button"
                 className="bg-[#ff9900] font-bold text-white hover:bg-[#e68a00]"
                 onClick={() => void handleHoldHotels()}
-                disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady}
+                disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady || (Boolean(inlineHost) && inlineBlocked)}
                 title={allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
               >
                 {overview.isOpeningConfirmQuotation ? "Preparing Package..." : isCheckingHoldPolicy ? "Checking Hold..." : isPrebooking || isHoldingHotels ? "Holding Hotels..." : holdPolicyBlocked ? "Hold Unavailable" : "Hold Hotels"}
@@ -560,6 +621,49 @@ onHoldHotels,
           )}
         </section>
       </div>
+      {inlineHost && <Dialog open={inlineGuestCorrectionOpen} onOpenChange={setInlineGuestCorrectionOpen}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Required booking information</DialogTitle>
+            <DialogDescription>Only missing or invalid information is shown. Your lead guest name and salutation stay in the Hotel Stays header. No payment is made here.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            {Object.entries(passenger.formErrors).map(([key, message]) => <p key={key} role="alert" className="text-xs text-red-700">{message}</p>)}
+            {(passenger.formErrors["primary-name"] || passenger.formErrors["primary-salutation"]) && <p className="text-xs">Close this window and correct the existing lead guest fields at the top.</p>}
+            {passenger.formErrors["primary-contactNo"] && <label className="block text-xs font-medium">Mobile Number *<input type="tel" autoComplete="tel" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={passenger.guestDetails.contactNo} onChange={event => passenger.setGuestDetails(previous => ({ ...previous, contactNo: event.target.value }))} /></label>}
+            {passenger.formErrors["primary-emailId"] && <label className="block text-xs font-medium">Email ID (optional)<input type="email" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={passenger.guestDetails.emailId} onChange={event => passenger.setGuestDetails(previous => ({ ...previous, emailId: event.target.value }))} /></label>}
+            {passenger.formErrors["primary-age"] && <label className="block text-xs font-medium">Age (optional)<input type="number" min={1} max={120} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={passenger.guestDetails.age} onChange={event => passenger.setGuestDetails(previous => ({ ...previous, age: event.target.value }))} /></label>}
+            {passenger.formErrors["primary-nationality"] && <p className="text-xs">Nationality is taken from the itinerary. Correct it in the itinerary before retrying.</p>}
+            {passenger.requiresDetailedPassengerFlow && ([
+              { kind: "adult" as const, list: passenger.additionalAdults, set: passenger.setAdditionalAdults, expected: Math.max((passenger.staticGuestCounts?.adults ?? passenger.additionalAdults.length + 1) - 1, 0) },
+              { kind: "child" as const, list: passenger.additionalChildren, set: passenger.setAdditionalChildren, expected: passenger.staticGuestCounts?.children ?? passenger.additionalChildren.length },
+              { kind: "infant" as const, list: passenger.additionalInfants, set: passenger.setAdditionalInfants, expected: passenger.staticGuestCounts?.infants ?? passenger.additionalInfants.length },
+            ]).map(({kind, list, set, expected}) => {
+              const errors = Object.keys(passenger.formErrors);
+              if (!errors.some(key => key === "count-" + kind || key.startsWith(kind + "-"))) return null;
+              return <div key={kind} className="space-y-2 rounded-md border p-2">
+                {list.map((item, index) => {
+                  // The validator filters incomplete optional adults; show their existing rows only when adult validation fails.
+                  if (kind !== "adult" && !errors.some(key => key === "count-" + kind || key.startsWith(kind + "-" + index + "-"))) return null;
+                  const update = (patch: Partial<typeof item>) => set(previous => previous.map((entry, i) => i === index ? { ...entry, ...patch } : entry));
+                  return <div key={index} className="grid grid-cols-2 gap-2">
+                    <label className="text-xs">{kind} {index + (kind === "adult" ? 2 : 1)} title<select className="mt-1 w-full rounded border p-1" value={item.title} onChange={event => update({title: event.target.value})}><option value="">Select</option>{["Mr", "Ms", "Mrs"].map(title => <option key={title}>{title}</option>)}</select></label>
+                    <label className="text-xs">Name<input className="mt-1 w-full rounded border p-1" value={item.name} onChange={event => update({name: event.target.value})} /></label>
+                    {kind === "adult" && <label className="text-xs">Age<input type="number" min={12} max={120} className="mt-1 w-full rounded border p-1" value={item.age} onChange={event => update({age: event.target.value})} /></label>}
+                    {kind === "adult" && errors.some(key => key.endsWith("-panNo")) && <label className="text-xs">PAN (optional)<input className="mt-1 w-full rounded border p-1" value={item.panNo ?? ""} onChange={event => update({panNo: event.target.value.toUpperCase()})} /></label>}
+                  </div>;
+                })}
+                {kind !== "adult" && list.length < expected && <Button type="button" size="sm" variant="outline" onClick={() => set(previous => [...previous, passenger.defaultPassenger("Ms")])}>Add missing {kind} details</Button>}
+                <p className="text-xs text-slate-500">Passenger counts, nationality and child/infant ages must match the itinerary. Correct the itinerary if those values are invalid.</p>
+              </div>;
+            })}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => { setInlineGuestCorrectionOpen(false); if (passenger.formErrors["primary-name"] || passenger.formErrors["primary-salutation"]) focusInlineLead(); }}>Close</Button>
+            <Button type="button" onClick={() => { if (validateInlinePassengers()) setInlineGuestCorrectionOpen(false); }}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
       <HotelAvailabilityReviewDialog
         open={holdPriceChanges.length > 0}
         dismissible
@@ -718,8 +822,13 @@ onHoldHotels,
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </QuotationConfirmationDialogShell>
+    </>
   );
+  if (inlineHost) return open ? createPortal(content, inlineHost) : null;
+  return <QuotationConfirmationDialogShell open={open} onOpenChange={onOpenChange}
+    description={hasHotelBookingFlow ? "Review the selected hotels and confirm your booking." : "Review the guest details and confirm your booking."}>
+    {content}
+  </QuotationConfirmationDialogShell>;
 }
 
 export default QuotationConfirmationDialog;
