@@ -4,7 +4,7 @@ import {
   cancelDviJourney, dismissArrivedDviJourney, getDviJourneySnapshot,
   subscribeDviJourney, type DviJourneySnapshot,
 } from "@/lib/dviJourneyEvents";
-import { ARRIVAL_MS, DEPARTURE_MS, SUCCESS_MS, MIN_ROAD_MS, cinematicStage, placeTransport, type JourneyTransport } from "./cinematicJourneyPolicy";
+import { ARRIVAL_MS, DEPARTURE_MS, SUCCESS_MS, MIN_ROAD_MS, FAST_ARRIVAL_MS, FAST_ROAD_MS, FAST_DEPARTURE_MS, REDUCED_SUCCESS_MS, RECOVERY_MS, OVERLAY_TIMEOUT_MS, cinematicStage, placeTransport, type JourneyTransport } from "./cinematicJourneyPolicy";
 import "./dviJourneyOverlay.css";
 
 const assetBase = `${import.meta.env.BASE_URL}assets/dvi-cinematic/`;
@@ -24,24 +24,24 @@ function useReducedMotion() {
   return reduced;
 }
 
-function Scene({ stage, transport }: { stage: "arrival" | "road" | "departure"; transport: JourneyTransport }) {
+function Scene({ stage, transport, departureMs }: { stage: "arrival" | "road" | "departure"; transport: JourneyTransport; departureMs: number }) {
   const airport = transport === "plane";
   const car = transport === "car";
   const [backgroundFailed, setBackgroundFailed] = useState(false);
   const [vehicleFailed, setVehicleFailed] = useState(false);
   const rollingCar = car && stage === "road" && !vehicleFailed;
   const background = `${assetBase}${airport ? "v6-airport" : "v6-highway"}.webp`;
-  const vehicle = (vehicleFailed && !airport) || (!airport && !car)
+  const vehicle = vehicleFailed || (!airport && !car)
     ? `${vehicleBase}dvi-${transport}.png`
     : `${assetBase}${airport ? "v6-plane" : rollingCar ? "v7-crysta-rolling-frames" : "v7-crysta"}.webp`;
   const motion = airport ? stage === "departure" ? "takeoff" : "landing" : "drive";
-  return <div className={`dvi-cinema-scene dvi-cinema-${motion}`} data-stage={stage} aria-hidden="true" style={{ "--dvi-arrival-time": `${ARRIVAL_MS}ms`, "--dvi-departure-time": `${DEPARTURE_MS}ms` } as CSSProperties}>
+  return <div className={`dvi-cinema-scene dvi-cinema-${motion}`} data-stage={stage} aria-hidden="true" style={{ "--dvi-arrival-time": `${ARRIVAL_MS}ms`, "--dvi-departure-time": `${departureMs}ms` } as CSSProperties}>
     {!backgroundFailed && <img className="dvi-cinema-landscape" src={background} alt="" draggable={false} onError={() => setBackgroundFailed(true)} />}
     {!airport && <><div className="dvi-cinema-coast" style={{ backgroundImage: `url(${assetBase}v7-coast-track.webp)` }} /><div className="dvi-cinema-speed-road" style={{ backgroundImage: `url(${assetBase}v7-asphalt.webp)` }} /></>}
     {airport && <div className="dvi-cinema-runway-mist"><i /><i /><i /></div>}
     <div className={`dvi-cinema-vehicle dvi-cinema-${transport}`}>
       <div className="dvi-cinema-shadow" />
-      <img className={rollingCar ? "dvi-cinema-rolling-car" : undefined} src={vehicle} alt="" draggable={false} onError={event => { if (airport || vehicleFailed || (!airport && !car)) event.currentTarget.hidden = true; else setVehicleFailed(true); }} />
+      <img className={rollingCar ? "dvi-cinema-rolling-car" : undefined} src={vehicle} alt="" draggable={false} onError={event => { if (vehicleFailed || (!airport && !car)) event.currentTarget.hidden = true; else setVehicleFailed(true); }} />
       {car && !vehicleFailed && !rollingCar && <><img className="dvi-cinema-wheel dvi-cinema-wheel-rear" src={`${assetBase}v7-wheel-rear.webp`} alt="" onError={event => { event.currentTarget.hidden = true; }} /><img className="dvi-cinema-wheel dvi-cinema-wheel-front" src={`${assetBase}v7-wheel-front.webp`} alt="" onError={event => { event.currentTarget.hidden = true; }} /></>}
     </div>
   </div>;
@@ -66,14 +66,26 @@ function JourneyCard({ journey }: { journey: DviJourneySnapshot }) {
   const [outroDone, setOutroDone] = useState(false);
   const [touchdown, setTouchdown] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const recoveryRef = useRef<HTMLButtonElement>(null);
+  const started = useRef(Date.now());
+  const roadStarted = useRef<number | null>(null);
+  const [fastFinish, setFastFinish] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const ready = journey.phase === "arrived";
+  const departureMs = fastFinish ? FAST_DEPARTURE_MS : DEPARTURE_MS;
+  // Dismiss the decorative overlay, never the save request. Guard against stale timers.
+  const hide = () => { if (getDviJourneySnapshot()?.id === journey.id) cancelDviJourney(); };
   // Keep landing and the first road movement visible even if the API resolves immediately.
   // Actual API cancellation still unmounts the overlay at once.
   const phase = !reduced && (!introDone || !roadDone) ? "saving" : journey.phase;
   const stage = cinematicStage(phase, introDone, outroDone, reduced);
   const sceneStage = stage === "complete" ? "departure" : stage;
-  const metadata = journey as DviJourneySnapshot & { arrivalType?: string; departureType?: string };
-  const transport = sceneStage === "arrival" ? placeTransport(journey.from, metadata.arrivalType) : sceneStage === "road" ? "car" : placeTransport(journey.to, metadata.departureType);
-  const airportKind = transport === "plane" && stage === "arrival" && touchdown ? "arrival"
+  const arrivalMode = placeTransport(journey.from, journey.arrivalType);
+  const departureMode = placeTransport(journey.to, journey.departureType);
+  const transport = sceneStage === "arrival" ? arrivalMode : sceneStage === "road" ? "car" : departureMode;
+  const airportKind = reduced
+    ? ready && departureMode === "plane" ? "departure" : arrivalMode === "plane" ? "arrival" : null
+    : transport === "plane" && stage === "arrival" && touchdown ? "arrival"
     : transport === "plane" && stage === "departure" ? "departure" : null;
   const airportPlace = airportKind === "arrival" ? journey.from : journey.to;
   const status = stage === "arrival" ? "Preparing your arrival" : stage === "road" ? "Building your itinerary" : stage === "departure" ? "Preparing your departure" : "Your journey is ready!";
@@ -81,7 +93,7 @@ function JourneyCard({ journey }: { journey: DviJourneySnapshot }) {
     const previous = document.activeElement;
     const dialog = dialogRef.current;
     dialog?.focus();
-    return () => { if (previous instanceof HTMLElement && previous.isConnected && document.activeElement === dialog) previous.focus(); };
+    return () => { if (previous instanceof HTMLElement && previous.isConnected && dialog?.contains(document.activeElement)) previous.focus(); };
   }, []);
   useEffect(() => {
     if (stage !== "arrival" || transport !== "plane" || reduced) return;
@@ -90,30 +102,47 @@ function JourneyCard({ journey }: { journey: DviJourneySnapshot }) {
     return () => window.clearTimeout(timer);
   }, [stage, transport, reduced]);
   useEffect(() => {
+    if (ready && (!introDone || !roadDone) && !reduced) setFastFinish(true);
+  }, [ready, introDone, roadDone, reduced]);
+  useEffect(() => {
     if (introDone || reduced) return;
-    const timer = window.setTimeout(() => setIntroDone(true), ARRIVAL_MS);
+    const target = ready ? FAST_ARRIVAL_MS : ARRIVAL_MS;
+    const timer = window.setTimeout(() => setIntroDone(true), Math.max(0, target - (Date.now() - started.current)));
     return () => window.clearTimeout(timer);
-  }, [introDone, reduced]);
+  }, [introDone, reduced, ready]);
   useEffect(() => {
     if (!introDone || roadDone || reduced) return;
-    const timer = window.setTimeout(() => setRoadDone(true), MIN_ROAD_MS);
+    roadStarted.current ??= Date.now();
+    const target = ready ? FAST_ROAD_MS : MIN_ROAD_MS;
+    const timer = window.setTimeout(() => setRoadDone(true), Math.max(0, target - (Date.now() - roadStarted.current)));
     return () => window.clearTimeout(timer);
-  }, [introDone, roadDone, reduced]);
+  }, [introDone, roadDone, reduced, ready]);
+  useEffect(() => {
+    if (ready) return;
+    const elapsed = Date.now() - started.current;
+    const reveal = window.setTimeout(() => setShowRecovery(true), Math.max(0, RECOVERY_MS - elapsed));
+    const timeout = window.setTimeout(() => {
+      const snapshot = getDviJourneySnapshot();
+      if (snapshot?.id === journey.id && snapshot.phase !== "arrived") cancelDviJourney();
+    }, Math.max(0, OVERLAY_TIMEOUT_MS - elapsed));
+    return () => { window.clearTimeout(reveal); window.clearTimeout(timeout); };
+  }, [journey.id, ready]);
   useEffect(() => {
     if (stage !== "departure" || outroDone || reduced) return;
-    const timer = window.setTimeout(() => setOutroDone(true), DEPARTURE_MS);
+    const timer = window.setTimeout(() => setOutroDone(true), departureMs);
     return () => window.clearTimeout(timer);
-  }, [stage, outroDone, reduced]);
+  }, [stage, outroDone, reduced, departureMs]);
   useEffect(() => {
     if (stage !== "complete" || journey.phase !== "arrived") return;
-    const timer = window.setTimeout(() => dismissArrivedDviJourney(journey.id), SUCCESS_MS);
+    const timer = window.setTimeout(() => dismissArrivedDviJourney(journey.id), reduced ? REDUCED_SUCCESS_MS : SUCCESS_MS);
     return () => window.clearTimeout(timer);
-  }, [stage, journey.id, journey.phase]);
+  }, [stage, journey.id, journey.phase, reduced]);
   return <div className={`dvi-cinema-overlay${reduced ? " dvi-cinema-reduced" : ""}`} role="presentation">
-    <div className={`dvi-cinema-card${airportKind ? " dvi-cinema-airport-notice" : ""}`} role="dialog" aria-modal="true" aria-label="Preparing your journey" aria-describedby="dvi-cinema-status" tabIndex={-1} ref={dialogRef} onKeyDown={event => { if (event.key === "Tab" || event.key === "Escape") { event.preventDefault(); event.stopPropagation(); } }}>
+    <div className={`dvi-cinema-card${airportKind || (showRecovery && !ready) ? " dvi-cinema-airport-notice" : ""}`} role="dialog" aria-modal="true" aria-label="Preparing your journey" aria-describedby="dvi-cinema-status" tabIndex={-1} ref={dialogRef} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); hide(); } else if (event.key === "Tab") { event.preventDefault(); event.stopPropagation(); if (showRecovery && !ready) { if (document.activeElement === recoveryRef.current) dialogRef.current?.focus(); else recoveryRef.current?.focus(); } } }}>
       <span id="dvi-cinema-status" className="dvi-cinema-sr" role="status" aria-live="polite">{airportKind ? `${status}: ${airportPlace}` : status}</span>
       {airportKind && <AirportLocationPopup key={airportKind} kind={airportKind} place={airportPlace} />}
-      <Scene key={`${sceneStage}-${transport}`} stage={sceneStage} transport={transport} />
+      <Scene key={`${sceneStage}-${transport}`} stage={sceneStage} transport={transport} departureMs={departureMs} />
+      {showRecovery && !ready && <button ref={recoveryRef} type="button" className="dvi-cinema-recovery" onClick={hide}>Hide animation — itinerary processing continues</button>}
     </div>
   </div>;
 }

@@ -2171,6 +2171,8 @@ const { handleSaveWithType, airportPickupNotice } = useCreateItineraryRouteSave(
   dviEnableJourneyAnimation: pageMode === "create-itinerary",
   dviJourneyFrom: arrivalLocation,
   dviJourneyTo: departureLocation,
+  dviJourneyArrivalType: travelTypes.find(item => String(item.id) === String(arrivalType))?.label,
+  dviJourneyDepartureType: travelTypes.find(item => String(item.id) === String(departureType))?.label,
   buildPayload,
   routeDetails,
   savedEditPlanIds,

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { awaitDviJourneyDetails, cancelDviJourney, completeDviJourneyForDetails, startDviJourney } from "@/lib/dviJourneyEvents";
 import { DviJourneyOverlay } from "./DviJourneyOverlay";
-import { ARRIVAL_MS, DEPARTURE_MS, SUCCESS_MS, MIN_ROAD_MS } from "./cinematicJourneyPolicy";
+import { ARRIVAL_MS, DEPARTURE_MS, SUCCESS_MS, MIN_ROAD_MS, FAST_ARRIVAL_MS, FAST_ROAD_MS, FAST_DEPARTURE_MS, RECOVERY_MS, OVERLAY_TIMEOUT_MS, REDUCED_SUCCESS_MS } from "./cinematicJourneyPolicy";
 function start() { act(() => { startDviJourney({ from: "Trivandrum Airport", to: "Madurai Airport", preference: "vehicle", routes: [{ source: "Trivandrum", next: "Kanyakumari" }] }); }); }
 function mount() { return render(<MemoryRouter initialEntries={["/create-itinerary"]}><DviJourneyOverlay /></MemoryRouter>); }
 function tick(ms: number) { act(() => { vi.advanceTimersByTime(ms); }); }
@@ -58,7 +58,7 @@ describe("DVI V7 edge-to-edge scene-only overlay", () => {
     expect(document.querySelector(".dvi-cinema-speed-road")).not.toBeNull();
     expect(document.querySelector(".dvi-cinema-runway-mist")).toBeNull();
     tick(MIN_ROAD_MS);
-    tick(360000); expect(scene()).toBe("road");
+    tick(RECOVERY_MS); expect(scene()).toBe("road");
     act(() => { awaitDviJourneyDetails("A"); completeDviJourneyForDetails("B"); }); expect(scene()).toBe("road");
     act(() => completeDviJourneyForDetails("A")); expect(scene()).toBe("departure");
     tick(DEPARTURE_MS); expect(screen.getByRole("status").textContent).toBe("Your journey is ready!");
@@ -66,11 +66,42 @@ describe("DVI V7 edge-to-edge scene-only overlay", () => {
   });
   it("preserves landing and road even on immediate API completion", () => {
     mount(); start(); act(() => { awaitDviJourneyDetails("A"); completeDviJourneyForDetails("A"); });
-    expect(scene()).toBe("arrival"); tick(ARRIVAL_MS); expect(scene()).toBe("road");
-    tick(MIN_ROAD_MS); expect(scene()).toBe("departure");
+    expect(scene()).toBe("arrival"); tick(FAST_ARRIVAL_MS); expect(scene()).toBe("road");
+    tick(FAST_ROAD_MS); expect(scene()).toBe("departure");
+    tick(FAST_DEPARTURE_MS); expect(screen.getByRole("status").textContent).toBe("Your journey is ready!");
+    tick(SUCCESS_MS); expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("cancels immediately and resets for a new journey", () => {
     mount(); start(); tick(ARRIVAL_MS); act(() => cancelDviJourney()); tick(10000);
     expect(screen.queryByRole("dialog")).toBeNull(); start(); expect(scene()).toBe("arrival");
+  });
+  it("releases a stuck visual overlay without showing success", () => {
+    mount(); start(); tick(ARRIVAL_MS); tick(MIN_ROAD_MS); tick(RECOVERY_MS);
+    expect(screen.getByRole("button", {name: /Hide animation/})).toBeTruthy();
+    tick(OVERLAY_TIMEOUT_MS - RECOVERY_MS - ARRIVAL_MS - MIN_ROAD_MS);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("allows Escape to dismiss the decorative overlay", () => {
+    mount(); start(); fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("uses the selected transport even for an ambiguous place name", () => {
+    mount(); act(() => { startDviJourney({from: "Terminal 2", to: "Central", preference: "vehicle", arrivalType: "By Flight", departureType: "By Train"}); });
+    expect(document.querySelector(".dvi-cinema-plane")).not.toBeNull();
+    tick(ARRIVAL_MS); tick(MIN_ROAD_MS); act(() => {awaitDviJourneyDetails("A"); completeDviJourneyForDetails("A");});
+    expect(document.querySelector(".dvi-cinema-train")).not.toBeNull();
+  });
+  it("uses the existing plane asset if the cinematic image fails", () => {
+    mount(); start(); fireEvent.error(document.querySelector(".dvi-cinema-plane img")!);
+    expect(document.querySelector(".dvi-cinema-plane img")?.getAttribute("src")).toContain("dvi-journey/dvi-plane.png");
+  });
+  it("preserves static airport notices for reduced motion", () => {
+    const old = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation(query => ({matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn()}));
+    try { mount(); start(); expect(screen.getByText("Trivandrum Airport")).toBeTruthy();
+      act(() => {awaitDviJourneyDetails("A"); completeDviJourneyForDetails("A");});
+      expect(screen.getByText("Madurai Airport")).toBeTruthy(); tick(REDUCED_SUCCESS_MS);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally { window.matchMedia = old; }
   });
 });

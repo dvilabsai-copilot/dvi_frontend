@@ -51,6 +51,8 @@ export type DviJourneySnapshot = {
   mode: DviJourneyMode;
   phase: DviJourneyPhase;
   quoteId: string | null;
+  arrivalType?: string;
+  departureType?: string;
   legs: DviJourneyLeg[];
 };
 
@@ -74,6 +76,8 @@ export function startDviJourney(input: {
   to: unknown;
   preference: unknown;
   routes?: unknown;
+  arrivalType?: unknown;
+  departureType?: unknown;
 }): number {
   const preference = String(input.preference || "vehicle");
   const mode: DviJourneyMode = preference === "hotel"
@@ -84,7 +88,7 @@ export function startDviJourney(input: {
   const from = String(input.from ?? "").trim().slice(0, 110) || "Arrival Place";
   const to = String(input.to ?? "").trim().slice(0, 110) || "Departure Place";
   const id = ++sequence;
-  journey = { id, from, to, mode, phase: "saving", quoteId: null, legs: resolveDviJourneyLegs(input.routes) };
+  journey = { id, from, to, mode, phase: "saving", quoteId: null, arrivalType: cleanPlace(input.arrivalType) || undefined, departureType: cleanPlace(input.departureType) || undefined, legs: resolveDviJourneyLegs(input.routes) };
   broadcast();
   return id;
 }

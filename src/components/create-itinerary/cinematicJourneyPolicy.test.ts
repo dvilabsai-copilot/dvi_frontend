@@ -19,6 +19,8 @@ describe("cinematic journey policy", () => {
     expect(placeTransport("Madurai Bus Stand")).toBe("bus");
     expect(placeTransport("Madurai Hotel")).toBe("car");
     expect(placeTransport("Airport", "train")).toBe("train");
+    expect(placeTransport("Airport", "By Road")).toBe("car");
+    expect(placeTransport("Terminal 2", "By Flight")).toBe("plane");
     expect(cinematicClip("arrival", "plane")).toBe("arrival");
     expect(cinematicClip("departure", "plane")).toBe("departure");
     expect(cinematicClip("road", "car")).toBe("road");
