@@ -2197,6 +2197,7 @@ return (
         setBudget={setBudget}
         rooms={rooms}
         setRooms={setRooms}
+        onGuestRoomsApplied={context.onGuestRoomsApplied}
         addRoom={addRoom}
         removeRoom={removeRoom}
         defaultRoomTemplate={defaultRoomTemplate}

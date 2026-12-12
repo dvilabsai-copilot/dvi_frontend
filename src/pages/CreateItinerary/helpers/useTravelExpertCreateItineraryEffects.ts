@@ -21,6 +21,7 @@ import { ItineraryService as DefaultItineraryService } from "@/services/itinerar
 import type { RouteRow } from "./useItineraryRoutes";
 import { restoreViaHotspotSelections } from "./viaRouteSelectedOnlyPayload";
 import type { VehicleRow } from "./createItinerary.utils";
+import { guestVehicleSignature, reconcileGuestVehicleSelection, type GuestVehicleRequest } from "./guestVehicleReconciliation";
 import {
   addDaysToDDMMYYYY,
   buildRoomsFromPlanSummary,
@@ -74,6 +75,7 @@ setVehicles, setRooms,
     defaultRouteWarningShownRef, setShowDefaultRouteSuggestions, vehicleTypeRequestRef,
     setVehicleTypes, setSelectedVehicleIds, setEligibleVehicleTypeIds,
     travellerCounts, totalTravellingPax, fetchStoredSourceLocations,
+    guestVehicleRequestRef,
 setTransportEarlyArrivalOption, setTransportEarlyArrivalHotelName,
 setTransportEarlyArrivalLocationName,
 setTransportEarlyArrivalRestMinutes,
@@ -1052,6 +1054,18 @@ setSelectedVehicleIds(
     ? result.selectedVehicleIds
     : []
 );
+
+// A genuine Rooms & Guests Apply can repair an inadequate saved vehicle.
+// Only use fresh route-eligible results, never the unfiltered catalogue.
+const guestRequest: GuestVehicleRequest | null = guestVehicleRequestRef?.current ?? null;
+if ((isTravelExpertTours || isTravelExpertCabs) && guestRequest && guestRequest.pax === totalTravellingPax && nextVehicleTypes.length) {
+  guestVehicleRequestRef.current = null;
+  setVehicles((previous: VehicleRow[]) => {
+    if (!isMounted || vehicleTypeRequestRef.current !== requestId ||
+        guestVehicleSignature(previous) !== guestRequest.vehicleSignature) return previous;
+    return reconcileGuestVehicleSelection(previous, nextVehicleTypes, guestRequest.pax);
+  });
+}
 
 // One automatic owner for the shared VehicleBlock; never overwrite saved/manual rows here.
 if (!vehicleBlockOwnsSelection && !protectedSelection) {

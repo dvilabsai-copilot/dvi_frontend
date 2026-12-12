@@ -82,6 +82,7 @@ handleOpenVoucher: () => void | Promise<void>;
 setVoucherModal: (open: boolean) => void;
   setIncidentalModal: (open: boolean) => void;
   modifyItineraryHref: string;
+  canEditTripSummary?: boolean;
   handleDownloadInvoice: (type: "tax" | "proforma") => void | Promise<void>;
   hotelReadOnly: boolean;
   overallTripCostWithHotels: string;

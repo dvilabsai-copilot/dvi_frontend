@@ -1966,6 +1966,10 @@ handleOpenVoucher,
 setVoucherModal,
 setIncidentalModal,
 modifyItineraryHref,
+  canEditTripSummary: isTravelExpertUIAccount() && [2, 3].includes(Number(itineraryPreference)) &&
+    !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg &&
+    !isImpersonationBrowserSession() && !isSwitchingRouteOption &&
+    !isApplyingRouteTimeUpdate && !isRebuilding,
 handleDownloadInvoice,
   hotelReadOnly,
    overallTripCostWithHotels: isHistoricalRevision

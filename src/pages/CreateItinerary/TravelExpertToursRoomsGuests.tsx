@@ -13,6 +13,7 @@ import {
 type Props = {
   rooms: RoomRow[];
   setRooms: Dispatch<SetStateAction<RoomRow[]>>;
+  onApplyRooms?: (rooms: RoomRow[]) => void;
   defaultRoomTemplate: RoomTemplate;
   hotelJoinedBar?: boolean;
 };
@@ -64,7 +65,7 @@ const ensureChildren = (room: RoomRow) =>
  * occupancy validation; changes are committed only when Apply is clicked.
  * The Hotels component remains completely untouched.
  */
-export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTemplate, hotelJoinedBar = false }: Props) {
+export function TravelExpertToursRoomsGuests({ rooms, setRooms, onApplyRooms, defaultRoomTemplate, hotelJoinedBar = false }: Props) {
   const [open, setOpen] = useState(false);
   const [customizeRoomsOpen, setCustomizeRoomsOpen] = useState(true);
   const [draftRooms, setDraftRooms] = useState<RoomRow[]>([]);
@@ -268,7 +269,9 @@ export function TravelExpertToursRoomsGuests({ rooms, setRooms, defaultRoomTempl
         invalidRoom || `Please select ${minRooms}-${maxRooms} rooms and valid guest counts.`);
       return;
     }
-    setRooms(fitRooms(draftRooms, draftRooms.length, defaultRoomTemplate));
+    const nextRooms = fitRooms(draftRooms, draftRooms.length, defaultRoomTemplate);
+    if (onApplyRooms) onApplyRooms(nextRooms);
+    else setRooms(nextRooms);
     closeGuests();
   };
 

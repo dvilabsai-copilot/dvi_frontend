@@ -173,6 +173,7 @@ startTime: string;
 
   rooms: RoomRow[];
   setRooms: Dispatch<SetStateAction<RoomRow[]>>;
+  onGuestRoomsApplied?: (rooms: RoomRow[]) => void;
   addRoom: () => void;
   removeRoom: (id: number) => void;
   defaultRoomTemplate: RoomTemplate;
@@ -284,6 +285,7 @@ startTime,
   setBudget,
   rooms,
   setRooms,
+  onGuestRoomsApplied,
   addRoom,
   removeRoom,
   defaultRoomTemplate,
@@ -365,6 +367,32 @@ const showTravelExpertToursCounters =
   isTravelExpertPartnerField &&
   pageMode === "create-itinerary" &&
   itineraryPreference === "both";
+
+// Header shortcuts focus the real editor; never overwrite hydrated room data.
+useEffect(() => {
+  if (!showTravelExpertToursCounters && !hideTravelExpertCabsDetails) return;
+  const params = new URLSearchParams(window.location.search);
+  const section = params.get("dviEditSection");
+  if (!params.get("id") || (section !== "rooms" && section !== "dates")) return;
+  const selector = section === "rooms"
+    ? (hideTravelExpertCabsDetails
+        ? '[data-dvi-transport-trip-guests="true"]'
+        : '[data-dvi-te-tours-guest-row="true"] [data-field="rooms"]')
+    : (hideTravelExpertCabsDetails
+        ? '[data-field="tripStartDate"]'
+        : '[aria-label="Arrival and departure details"] [data-field="tripStartDate"]');
+  const frame = window.requestAnimationFrame(() => {
+    const field = Array.from(document.querySelectorAll<HTMLElement>(selector))
+      .find(element => element.getClientRects().length > 0);
+    if (!field) return;
+    field.scrollIntoView({ block: "center", behavior: "auto" });
+    const control = Array.from(field.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled])',
+    )).find(element => element.getClientRects().length > 0);
+    control?.focus({ preventScroll: true });
+  });
+  return () => window.cancelAnimationFrame(frame);
+}, [showTravelExpertToursCounters, hideTravelExpertCabsDetails]);
 const [travelExpertLocationAdd, setTravelExpertLocationAdd] = useState<{
   field: "arrival" | "departure";
   searched: string;
@@ -1132,7 +1160,9 @@ const handleVehicleOnlyTravellerChange = (
     [field]: nextValue,
   };
 
-  setRooms(() => buildVehicleOnlyTravellerRooms(nextCounts));
+  const nextRooms = buildVehicleOnlyTravellerRooms(nextCounts);
+  if (onGuestRoomsApplied) onGuestRoomsApplied(nextRooms);
+  else setRooms(nextRooms);
 };
 const handleToursTravellerChange = (
   field: "adults" | "children" | "infants",
@@ -2249,6 +2279,7 @@ className="h-9"
         <TravelExpertToursRoomsGuests
           rooms={rooms}
           setRooms={setRooms}
+          onApplyRooms={onGuestRoomsApplied}
           defaultRoomTemplate={defaultRoomTemplate}
         />
       </div>
