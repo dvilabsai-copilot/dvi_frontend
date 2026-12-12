@@ -446,7 +446,8 @@ if (context.dviEnableJourneyAnimation) {
     }
   }
   startDviJourney({ from: context.dviJourneyFrom, to: context.dviJourneyTo,
-    preference: itineraryPreference, routes: dviEnteredRoutes });
+    preference: itineraryPreference, routes: dviEnteredRoutes,
+    arrivalType: context.dviJourneyArrivalType, departureType: context.dviJourneyDepartureType });
 }
 
 let pendingAgentForActivation:

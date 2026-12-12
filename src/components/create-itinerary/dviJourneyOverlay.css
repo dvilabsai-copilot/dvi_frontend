@@ -1,68 +1,85 @@
-/* DVI_8081_ONE_SCREEN_SNAKE_V8: localhost-only preview, single continuous S-shaped route. */
-.dvi-viz-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483000;
-  display: grid;
-  place-items: center;
-  background: rgba(20, 11, 42, .44);
-  -webkit-backdrop-filter: blur(9px);
-  backdrop-filter: blur(9px);
-  overflow: hidden;
-  padding: 10px;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
-}
-.dvi-viz-shell {
-  width: 100%;
-  max-width: 100vw;
-  max-height: 100vh;
-  outline: none;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  display: grid;
-  place-items: center;
-  padding: 0;
-}
-.dvi-viz-fit { position: relative; flex: none; overflow: visible; }
-.dvi-viz-stage { position: relative; isolation: isolate; transform-origin: top left; background: transparent; }
-.dvi-viz-road { display: block; position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
-.dvi-viz-arrival, .dvi-viz-departure { position: absolute; z-index: 18; min-width: 0; }
-.dvi-viz-heading { display: flex; gap: 6px; align-items: center; width: max-content; max-width: 355px; min-width: 0; background: transparent; border: 0; box-shadow: none; }
-.dvi-viz-heading-icon { display: flex; align-items: center; justify-content: center; flex: 0 0 59px; width: 59px; height: 51px; }
-.dvi-viz-heading-icon img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 5px rgba(35, 11, 68, .35)); animation: dvi-viz-float 1.7s ease-in-out infinite alternate; }
-.dvi-viz-heading-text { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.dvi-viz-heading-caption { display: block; width: max-content; padding: 4px 11px; background: rgba(239, 213, 255, .83); border-radius: 999px; color: #7815da; font-size: 13px; line-height: 1.1; font-weight: 850; white-space: nowrap; }
-.dvi-viz-heading-text strong { display: -webkit-box; color: #191536; font-size: 17px; font-weight: 900; line-height: 1.2; max-width: 285px; overflow: hidden; text-overflow: ellipsis; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-shadow: 0 1px 4px white, 0 0 7px rgba(255,255,255,.96); }
-.dvi-viz-day {
-  position: absolute;
-  z-index: 13;
-  transform: translateX(-50%);
-  width: 244px;
-  height: 77px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  text-align: center;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  pointer-events: none;
-}
-.dvi-viz-day-number { color: #7714d8; font-size: 18px; font-weight: 900; line-height: 1.2; text-shadow: 0 1px 4px white, 0 0 8px white; }
-.dvi-viz-day strong { display: -webkit-box; color: #20183c; font-size: 15.5px; line-height: 1.25; font-weight: 900; width: 100%; max-height: 42px; overflow: hidden; text-overflow: ellipsis; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; word-break: normal; overflow-wrap: break-word; text-wrap: balance; text-shadow: 0 1px 4px white, 0 0 8px rgba(255,255,255,.97); }
-.dvi-viz-day-active .dvi-viz-day-number { color: #e02cae; }
-.dvi-viz-moving { position: absolute; z-index: 9; width: 110px; height: 72px; display: grid; place-items: center; pointer-events: none; transform-origin: center; will-change: left, top, transform; }
-.dvi-viz-moving img { width: 100%; height: 100%; object-fit: contain; display: block; user-select: none; filter: drop-shadow(0 4px 5px rgba(24, 10, 54, .35)); animation: dvi-viz-float .48s ease-in-out infinite alternate; }
-.dvi-viz-moving-car { width: 104px; height: 65px; }
-.dvi-viz-moving-plane { width: 110px; height: 69px; }
-.dvi-viz-moving-train { width: 110px; height: 69px; }
-.dvi-viz-moving-bus { width: 110px; height: 69px; }
-.dvi-viz-screenreader { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-@keyframes dvi-viz-float { from {transform:translateY(0)} to {transform:translateY(-1.5px)} }
-@media (prefers-reduced-motion: reduce) { .dvi-viz-moving img, .dvi-viz-heading-icon img { animation: none !important; } }
+/* V7: edge-to-edge tracking shot with independent road, landscape and wheel motion. */
+html:has(.dvi-cinema-overlay),body:has(.dvi-cinema-overlay){overflow:hidden}
+.dvi-cinema-overlay{position:fixed;inset:0;width:100vw;z-index:2147483000;display:grid;place-items:center;overflow:hidden;background:rgba(29,23,43,.48);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+.dvi-cinema-card{width:100%;max-width:100%;min-width:0;position:relative;outline:none;background:transparent;overflow:hidden;border-radius:0;box-shadow:0 12px 45px #100a2933;animation:dvi-v6-enter .3s ease-out}
+.dvi-cinema-scene{position:relative;width:100%;height:min(33.333vw,64vh);height:min(33.333vw,64dvh);isolation:isolate;overflow:hidden;container-type:size;background:#777f87}
+.dvi-cinema-landscape{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none;user-select:none;display:block}
+.dvi-cinema-vehicle{position:absolute;left:0;bottom:5%;pointer-events:none;will-change:transform,left,bottom;transform-origin:49% 96%;width:40%;display:block;z-index:2}
+.dvi-cinema-vehicle>img{position:relative;display:block;width:100%;height:auto;user-select:none;filter:drop-shadow(0 1px 1px #0002)}
+.dvi-cinema-shadow{position:absolute;z-index:-1;left:10%;right:7%;bottom:0%;height:7%;border-radius:50%;background:#171b238c;filter:blur(3px)}
+.dvi-cinema-plane{width:40%;bottom:5%;left:-44%}
+.dvi-cinema-landing .dvi-cinema-plane{animation:dvi-v6-land var(--dvi-arrival-time,3600ms) linear both}
+.dvi-cinema-takeoff .dvi-cinema-plane{animation:dvi-v6-takeoff var(--dvi-departure-time,3200ms) linear both}
+.dvi-cinema-landing .dvi-cinema-shadow{animation:dvi-v6-land-shadow var(--dvi-arrival-time,3600ms) linear both}
+.dvi-cinema-takeoff .dvi-cinema-shadow{animation:dvi-v6-takeoff-shadow var(--dvi-departure-time,3200ms) linear both}
+.dvi-cinema-car,.dvi-cinema-train,.dvi-cinema-bus{width:35%;bottom:5%;left:-38%}
+.dvi-cinema-drive[data-stage=road] .dvi-cinema-vehicle{left:48%;animation:dvi-v7-track 3.8s ease-in-out infinite alternate}
+.dvi-cinema-drive[data-stage=arrival] .dvi-cinema-vehicle{animation:dvi-v6-cross var(--dvi-arrival-time,3600ms) linear both}
+.dvi-cinema-drive[data-stage=departure] .dvi-cinema-vehicle{animation:dvi-v6-cross var(--dvi-departure-time,3200ms) linear both}
+/* Camera travels right; all scenery travels left continuously. The texture repeats exactly at its seam. */
+.dvi-cinema-drive .dvi-cinema-landscape{width:100%;height:100%;left:0;right:0;object-fit:fill}
+.dvi-cinema-coast{position:absolute;inset:0;background-size:200% 100%;background-repeat:repeat-x;animation:dvi-v7-coast 6.4s linear infinite;pointer-events:none}
+.dvi-cinema-speed-road{position:absolute;inset:auto 0 0;height:19%;background-size:100% 100%;background-repeat:repeat-x;animation:dvi-v7-asphalt 1.2s linear infinite;pointer-events:none;mask-image:linear-gradient(transparent,#000 30%)}
+.dvi-cinema-speed-road::after{content:"";position:absolute;left:0;right:0;top:49%;height:clamp(1px,.28cqh,3px);background:repeating-linear-gradient(90deg,transparent 0 12cqw,#e9eef0 12cqw 27cqw,transparent 27cqw 40cqw);background-size:40cqw 100%;animation:dvi-v7-lanes .72s linear infinite;filter:blur(.6px);opacity:.86}
+.dvi-cinema-car{width:min(40%,142cqh);bottom:5%;left:-44%}
+.dvi-cinema-car .dvi-cinema-shadow{left:4%;right:2%;bottom:-1%;height:9%;background:#10151cd1;filter:blur(5px)}
+.dvi-cinema-car>img:first-of-type{filter:drop-shadow(0 1px 1px #0003)}
+@keyframes dvi-v7-coast{from{background-position-x:0}to{background-position-x:-200cqw}}
+@keyframes dvi-v7-asphalt{from{background-position-x:0}to{background-position-x:-100cqw}}
+@keyframes dvi-v7-lanes{from{background-position-x:0}to{background-position-x:-40cqw}}
+@keyframes dvi-v7-track{from{transform:translate(-2%,0)}to{transform:translate(1%,-.5px)}}
+.dvi-cinema-runway-mist{position:absolute;bottom:4%;left:0;width:28%;height:16%;pointer-events:none;z-index:1;opacity:0;will-change:transform,opacity}
+.dvi-cinema-runway-mist i{position:absolute;inset:0;background:radial-gradient(ellipse at 55% 68%,#f9fcffe0 0%,#eef4f4a0 18%,#dce8ec60 37%,transparent 70%);filter:blur(5px)}
+.dvi-cinema-runway-mist i:nth-child(2){transform:translate(-26%,16%) scale(1.15,.73);opacity:.70}
+.dvi-cinema-runway-mist i:nth-child(3){transform:translate(20%,12%) scale(.65,.7);opacity:.8}
+.dvi-cinema-landing .dvi-cinema-runway-mist{animation:dvi-v6-touchdown-mist var(--dvi-arrival-time,3600ms) linear both}
+.dvi-cinema-takeoff .dvi-cinema-runway-mist{animation:dvi-v6-departure-mist var(--dvi-departure-time,3200ms) linear both}
+.dvi-cinema-vehicle>img.dvi-cinema-wheel{position:absolute;width:10.88%;height:auto;aspect-ratio:1;filter:blur(.3px);transform:translate(-50%,-50%);animation:dvi-v6-wheel .16s linear infinite;transform-origin:center}
+.dvi-cinema-wheel-rear{left:20.83%;top:81.31%}.dvi-cinema-wheel-front{left:80.86%;top:81.31%}
+.dvi-cinema-vehicle>img[hidden]{display:none!important}
+.dvi-cinema-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@keyframes dvi-v6-enter{from{opacity:0}to{opacity:1}}
+@keyframes dvi-v6-cut{from{opacity:.65}to{opacity:1}}
+/* Main gear touches before the nose lowers. Ground and shadows use the same runway baseline. */
+@keyframes dvi-v6-land{0%{left:-43%;bottom:48%;transform:rotate(-5deg)}38%{left:7%;bottom:21%;transform:rotate(-5deg)}60%{left:26%;bottom:5%;transform:rotate(-4deg)}77%{left:37%;bottom:5%;transform:rotate(0)}100%{left:49%;bottom:5%;transform:rotate(0)}}
+@keyframes dvi-v6-takeoff{0%{left:0%;bottom:5%;transform:rotate(0)}30%{left:11%;bottom:5%;transform:rotate(0)}48%{left:27%;bottom:5%;transform:rotate(-5deg)}71%{left:53%;bottom:25%;transform:rotate(-11deg)}100%{left:108%;bottom:64%;transform:rotate(-13deg)}}
+@keyframes dvi-v6-land-shadow{0%,38%{opacity:0}60%{opacity:.8}100%{opacity:1}}
+@keyframes dvi-v6-takeoff-shadow{0%,30%{opacity:1}72%,100%{opacity:0}}
+@keyframes dvi-v6-touchdown-mist{0%,57%{opacity:0;transform:translateX(100%) scale(.55,.60)}63%{opacity:.85;transform:translateX(112%) scale(.75,.70)}79%{opacity:.48;transform:translateX(91%) scale(1.25,.83)}100%{opacity:0;transform:translateX(65%) scale(1.55,1)}}
+@keyframes dvi-v6-departure-mist{0%,28%{opacity:0;transform:translateX(47%) scale(.55,.65)}46%{opacity:.56;transform:translateX(74%) scale(.8,.85)}62%{opacity:.37;transform:translateX(80%) scale(1.15,.90)}90%,100%{opacity:0;transform:translateX(66%) scale(1.55,1)}}
+@keyframes dvi-v6-cross{0%{left:-36%}100%{left:104%}}
+@keyframes dvi-v6-track{from{transform:translateX(-24%)}to{transform:translateX(13%)}}
+@keyframes dvi-v6-camera{from{transform:translateX(4.7%)}to{transform:translateX(-4.7%)}}
+@keyframes dvi-v6-wheel{from{transform:translate(-50%,-50%) rotate(0deg)}to{transform:translate(-50%,-50%) rotate(360deg)}}
+.dvi-cinema-reduced .dvi-cinema-vehicle{animation:none!important;transform:none!important;left:31%;bottom:5%}
+.dvi-cinema-reduced .dvi-cinema-runway-mist{display:none}
+.dvi-cinema-reduced .dvi-cinema-landscape,.dvi-cinema-reduced .dvi-cinema-card,.dvi-cinema-reduced .dvi-cinema-wheel{animation:none!important}
+@media(max-width:600px){.dvi-cinema-card{width:100%}.dvi-cinema-scene{height:min(36vw,64dvh)}.dvi-cinema-plane{width:43%}.dvi-cinema-car{width:min(44%,142cqh)}}
+@media(prefers-reduced-motion:reduce){.dvi-cinema-overlay *{animation:none!important;transition:none!important}.dvi-cinema-vehicle{transform:none!important;left:31%;bottom:5%}.dvi-cinema-runway-mist{display:none}}
+
+.dvi-cinema-reduced .dvi-cinema-coast,.dvi-cinema-reduced .dvi-cinema-speed-road,.dvi-cinema-reduced .dvi-cinema-speed-road::after{animation:none!important}
+@media(prefers-reduced-motion:reduce){.dvi-cinema-speed-road::after{animation:none!important}}
+
+/* Road-only correction: complete registered wheel frames from the supplied GIF. */
+.dvi-cinema-drive[data-stage=road] .dvi-cinema-vehicle.dvi-cinema-car{left:50%;bottom:10%;transform:translateX(-50%)!important;animation:none}
+.dvi-cinema-car>img.dvi-cinema-rolling-car{display:block;width:100%;height:auto;aspect-ratio:533 / 198;object-fit:cover;object-position:0% 50%;animation:dvi-v7-rolling-car .72s steps(1,end) infinite}
+@keyframes dvi-v7-rolling-car{0%{object-position:0.000000000% 50%}12.5%{object-position:14.285714286% 50%}25%{object-position:28.571428571% 50%}37.5%{object-position:42.857142857% 50%}50%{object-position:57.142857143% 50%}62.5%{object-position:71.428571429% 50%}75%{object-position:85.714285714% 50%}87.5%{object-position:100.000000000% 50%}100%{object-position:100% 50%}}
+.dvi-cinema-reduced .dvi-cinema-rolling-car{animation:none!important}
+
+/* Airport notice only: no change to any flight, road or wheel keyframe. */
+.dvi-cinema-card.dvi-cinema-airport-notice{overflow:visible}
+.dvi-airport-popup{position:absolute;z-index:5;bottom:calc(100% + 14px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:min(520px,calc(100% - 24px));box-sizing:border-box;padding:12px 19px 12px 12px;border:1px solid #ffffffda;border-radius:17px;background:linear-gradient(135deg,#ffffff 0%,#f8f4ff 100%);box-shadow:0 8px 26px #21153e38;color:#201532;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:none;animation:dvi-airport-popup-enter .24s cubic-bezier(.2,.8,.2,1) both}
+.dvi-airport-popup-icon{display:grid;place-items:center;width:40px;height:40px;flex:0 0 40px;border-radius:12px;background:#efe5ff;color:#7925cf}
+.dvi-airport-popup-icon svg{width:23px;height:23px;display:block}
+.dvi-airport-popup-copy{display:grid;min-width:0;gap:3px;text-align:left}
+.dvi-airport-popup-label{font-size:10px;font-weight:750;letter-spacing:.12em;color:#7925cf;line-height:1.3}
+.dvi-airport-popup-place{display:block;overflow-wrap:anywhere;font-size:clamp(14px,1.45vw,20px);font-weight:720;line-height:1.24;color:#201532}
+@keyframes dvi-airport-popup-enter{from{opacity:0;transform:translate(-50%,8px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@media(max-width:600px){.dvi-airport-popup{gap:9px;padding:9px 13px 9px 9px;bottom:calc(100% + 10px);border-radius:13px}.dvi-airport-popup-icon{width:32px;height:32px;flex-basis:32px;border-radius:9px}.dvi-airport-popup-icon svg{width:19px;height:19px}.dvi-airport-popup-label{font-size:9px}}
+@media(max-height:480px){.dvi-airport-popup{bottom:auto;top:8px;padding:6px 12px 6px 6px;gap:8px}.dvi-airport-popup-icon{width:30px;height:30px;flex-basis:30px}.dvi-airport-popup-place{font-size:14px}}
+.dvi-cinema-reduced .dvi-airport-popup{animation:none!important}
+
+/* Recovery control is shown only during a long pending save. */
+.dvi-cinema-recovery{position:absolute;z-index:6;top:calc(100% + 10px);left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);width:max-content;padding:8px 15px;border:1px solid #fff8;border-radius:999px;background:#302347;color:white;font-size:13px;line-height:1.3;cursor:pointer;text-align:center}
+.dvi-cinema-recovery:focus-visible{outline:3px solid white;outline-offset:3px}
+@media(max-height:480px){.dvi-cinema-recovery{top:auto;bottom:8px}}
