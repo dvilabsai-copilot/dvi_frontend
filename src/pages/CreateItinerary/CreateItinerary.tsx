@@ -72,6 +72,7 @@ import {
 import type { VehicleRow } from "./helpers/createItinerary.utils";
 import { useCreateItinerarySave } from "./helpers/useCreateItinerarySave";
 import { useCreateItineraryRouteSave } from "./helpers/useCreateItineraryRouteSave";
+import { AirportPickupWarningDialog } from "./helpers/AirportPickupWarningDialog";
 import { CreateItineraryView } from "./helpers/CreateItineraryView";
 import { useCreateItineraryEffects } from "./helpers/useCreateItineraryEffects";
 import {
@@ -2105,7 +2106,7 @@ const extractRouteFamilyBaseQuoteId = (response: any, quoteId?: string): string 
   const familyMatch = first.match(/^(.*)-R\d+$/i);
   return familyMatch?.[1] ? String(familyMatch[1]).trim() : first;
 };
-const { handleSaveWithType } = useCreateItineraryRouteSave({
+const { handleSaveWithType, airportPickupNotice } = useCreateItineraryRouteSave({
   buildPayload,
   inlineRouteStarts,
   routeDetails,
@@ -2326,6 +2327,7 @@ arrivalLocation,
 
 return (
   <>
+    <AirportPickupWarningDialog notice={airportPickupNotice} />
   <CreateItineraryView
   context={{
     embeddedDraft,

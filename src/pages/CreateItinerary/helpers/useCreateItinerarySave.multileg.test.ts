@@ -1,10 +1,12 @@
-import { renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { useCreateItinerarySave } from './useCreateItinerarySave';
 import { useCreateItineraryRouteSave } from './useCreateItineraryRouteSave';
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from '@/services/accessControl';
 import { ApiError } from '@/lib/api';
 import { confirmDailyVehicleUsage } from './dailyVehicleUsagePreview.utils';
+import { AirportPickupWarningDialog } from './AirportPickupWarningDialog';
 
 vi.mock('@/services/accessControl', () => ({ isTravelExpertUIAccount: vi.fn(), getAuthenticatedRoleId: vi.fn(() => 1) }));
 vi.mock('@/lib/api', () => ({ api: {}, ApiError: class ApiError extends Error {} }));
@@ -78,6 +80,41 @@ describe('SCRUM-471 Active multi-leg Save & Continue', () => {
   });
 });
 
+
+it.each([
+  'Day 1. The 08:00 pickup is expected to reach Madurai Airport at 12:02. Pick up by 06:58.',
+  'Day 1. The hotel pickup to Madurai Airport could not be verified. The airport transfer is unscheduled.',
+])('acknowledges the airport warning and opens saved details without submitting another save (%s)', async (warning) => {
+  vi.mocked(isTravelExpertUIAccount).mockReturnValue(false);
+  const routeDetails = [makeRow(1, '14/12/2030', 'Kodaikanal', 'Madurai Airport', 160)];
+  const { buildPayload } = useCreateItinerarySave(form(routeDetails));
+  const create = vi.fn().mockResolvedValue({ planId: 501, quoteId: 'TEST-1', airportPickupWarnings: [warning] });
+  const navigate = vi.fn();
+  const { result } = renderHook(() => useCreateItineraryRouteSave({
+    buildPayload, routeDetails, itineraryPreference: 'vehicle',
+    arrivalPolicyDecisionRef: { current: decision }, ItineraryService: { create },
+    isDefaultItineraryTypeSelected: () => false, suggestedDefaultRoutes: [],
+    setIsSaving: vi.fn(), setActiveSaveType: vi.fn(), setEstimatedSaveMs: vi.fn(),
+    startSaveProgress: vi.fn(), getEstimatedSaveMs: () => 1, setSaveProgressPercent: vi.fn(),
+    toast: vi.fn(), setSaveErrorMessage: vi.fn(), setShowRouteConfirm: vi.fn(),
+    navigate, stopSaveProgress: vi.fn(), setTransportLoadingMessageIndex: vi.fn(),
+  }));
+  let save: Promise<void>;
+  act(() => { save = result.current.handleSaveWithType('itineary_basic_info'); });
+  await waitFor(() => expect(result.current.airportPickupNotice?.messages).toEqual([warning]));
+  expect(navigate).not.toHaveBeenCalled();
+  await result.current.handleSaveWithType('itineary_basic_info');
+
+  render(createElement(AirportPickupWarningDialog, { notice: result.current.airportPickupNotice }));
+  expect(screen.getByText(warning)).toBeVisible();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'I understand and continue' }));
+    await save;
+  });
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledWith('/itinerary-details/TEST-1', expect.anything());
+});
 
 it('recovers the saved first leg after pricing fails without creating further legs or duplicate drafts', async () => {
   vi.stubEnv('DEV', true);
