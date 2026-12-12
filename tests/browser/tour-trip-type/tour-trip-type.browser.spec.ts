@@ -45,7 +45,7 @@ for (const trip of ['local', 'transfer'] as const) {
   test(`restored ${trip} remains saved until explicit Tour confirmation`, async ({ page }) => {
     await page.goto(`/tests/browser/tour-trip-type/index.html?panel=accounts&trip=${trip}`);
     await expect(page.getByTestId('trip-mode')).toHaveText(trip);
-    await expect(page.getByRole('status')).toBeVisible();
+    await expect(page.locator('.dvi-transport-trip-type-legacy-note')).toBeVisible();
     const tour = page.getByRole('button', { name: 'Tour' });
     await expect(tour).toHaveAttribute('aria-pressed', 'false');
     page.once('dialog', async dialog => { expect(dialog.type()).toBe('confirm'); await dialog.dismiss(); });
