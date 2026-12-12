@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 vi.mock("@/lib/api", () => ({ api: vi.fn() }));
@@ -6,7 +6,7 @@ import { ManualAiFitDialog, type ManualFitResult } from "./ManualAiFitDialog";
 
 const day = { day: 1, entry: 0, parking: 100, arrival: 700, target: 900, timeline: [
   { kind: "Drive", name: "Temple", start: 540, end: 556, km: 5.1 },
-  { kind: "Visit", name: "Temple", start: 556, end: 676, km: null },
+  { kind: "Visit", name: "Temple", start: 556, end: 676, km: null, hotspotId: 208 },
 ]};
 const result: ManualFitResult = { fits: true, reasons: [], order: [{ id: 208, name: "Temple" }], removed: [],
   review: { id: 99, state: "ready", after: [day], before: [day] } };
@@ -19,7 +19,7 @@ it("shows the validated route first, marks only the visit and states when nothin
   expect(within(cards[0]).getByText("09:00–09:16 · 5.1 km")).toBeVisible();
   expect(within(cards[0]).queryByText("INSERTED")).toBeNull();
   expect(within(cards[1]).getByText("INSERTED")).toBeVisible();
-  expect(screen.getByText("No hotspots removed.")).toBeVisible();
+  expect(screen.getByText(/the plan keeps the scheduled visits/i)).toBeVisible();
   expect(screen.getByRole("button", {name: "Confirm this route"})).toBeEnabled();
 });
 it("lists actual replacements and requires acknowledgment before confirmation", () => {
@@ -93,4 +93,27 @@ it("plots returned roads on demand, retries a missing route and reuses it on reo
   fireEvent.click(screen.getByRole("button", {name:"Show Map"}));
   expect(api).toHaveBeenCalledTimes(2);
   expect(api).toHaveBeenCalledWith("itineraries/1/manual-ai-fit/reviews/99/road-map", {redirectOnForbidden:false});
+});
+
+it("shows why Day 1 failed and confirms using the verified next-day review", async () => {
+  vi.mocked(api).mockRejectedValueOnce(new Error("Review expired"));
+  render(preview({ day: 1, fits: false, status: "does_not_fit", reasons: ["The temple closes too early."],
+    nextDay: { ...result, day: 2, review: { id: 101, state: "review", after: [{ ...day, day: 2 }] } } }));
+  expect(screen.getByText("The temple closes too early.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Day 2 (next day) · Verified timeline" })).toBeVisible();
+  expect(screen.getByText(/Temple fits from 9:16 AM to 11:16 AM/)).toBeVisible();
+  expect(screen.getByRole("region", { name: "Day 2 proposed route" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm this route" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("itineraries/1/manual-ai-fit/reviews/101/confirm",
+    { method: "POST", body: { confirmed: true, acknowledgeReplacement: false } }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Review expired");
+});
+
+it("reports unconfirmed admission for both days without a confirmable route", () => {
+  const reasons = ["Admission needs confirmation before DVi can verify a visit here."];
+  render(preview({ day: 1, fits: false, status: "cannot_verify", reasons,
+    nextDay: { day: 2, fits: false, status: "cannot_verify", reasons } }));
+  expect(screen.getByRole("heading", { name: "Day 2 (next day) · Could not verify a fit" })).toBeVisible();
+  expect(screen.getAllByText(reasons[0])).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "Confirm this route" })).toBeNull();
 });
