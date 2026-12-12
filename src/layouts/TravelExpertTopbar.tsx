@@ -84,6 +84,7 @@ export const Topbar = ({ onMobileMenuToggle, movePageTitleBelowNav = false, comp
 
 const path = location.pathname.toLowerCase();
 const isDownloadPackagesPage = path.includes("/download-packages");
+const stableItineraryHeader = compactHorizontalHeader && isTravelExpertUIAccount();
 
 const role = getAuthenticatedRoleId();
 const isAgent = role === USER_ROLES.AGENT;
@@ -223,7 +224,7 @@ return (
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3" data-dvi-stable-header-actions={stableItineraryHeader ? "true" : undefined}>
           {/* Logged-in account name: Travel Expert header (expanded and compact) only. */}
           {showLoggedInTravelExpert && (
             <div

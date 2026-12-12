@@ -94,46 +94,17 @@ export function ItineraryHeader(props: ItineraryHeaderProps) {
   const premiumLatest = premiumLocation.pathname.toLowerCase().startsWith("/itinerary-details/") &&
     (new URLSearchParams(premiumLocation.search).get("dviFrom") ?? "latest") === "latest" &&
     !props.itinerary.isConfirmed;
-  const [premiumCompact, setPremiumCompact] = useState(false);
   const [premiumViewportWidth, setPremiumViewportWidth] = useState(
     typeof window === "undefined" ? 0 : window.innerWidth,
   );
   const inlineHeaderControls = shouldShowTravelExpertInlineHeader({
     isLatest: premiumLatest,
-    compact: premiumCompact,
+    // The inline desktop presentation is stable, not driven by scroll position.
+    compact: true,
     viewportWidth: premiumViewportWidth,
     embeddedLeg: props.embeddedLeg,
     hideCurrentSummary: props.hideCurrentSummary,
   });
-
-  useDviPremiumEffect(() => {
-    if (!premiumLatest || props.embeddedLeg || props.hideCurrentSummary) {
-      setPremiumCompact(false);
-      return;
-    }
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      let offset = Math.max(0, window.scrollY, document.scrollingElement?.scrollTop ?? 0);
-      for (let parent = props.summaryStickyRef.current?.parentElement; parent; parent = parent.parentElement) {
-        if (/^(auto|scroll|overlay)$/.test(window.getComputedStyle(parent).overflowY)) {
-          offset = Math.max(offset, parent.scrollTop);
-        }
-      }
-      setPremiumCompact(previous => offset > (previous ? 65 : 160));
-    };
-    const schedule = () => {
-      if (!frame) frame = window.requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
-  }, [premiumLatest, props.embeddedLeg, props.hideCurrentSummary, props.summaryStickyRef]);
 
   useDviPremiumEffect(() => {
     const update = () => setPremiumViewportWidth(window.innerWidth);
@@ -231,6 +202,57 @@ const expandedPreviousLegIndices =
         (index) => index >= 0 && index < previousLegCount
       );
 
+  // DVI_TE_ACTIVE_DAY_V1 — section positions, not the sticky day-header positions.
+  const [activeDayId, setActiveDayId] = useState<string | null>(null);
+  useDviPremiumEffect(() => {
+    if (!premiumLatest || props.embeddedLeg || props.hideCurrentSummary || hasPreviousLeg) return;
+    const summary = summaryStickyRef.current;
+    const main = summary?.closest(".dvi-mmt-main");
+    if (!summary || !main) return;
+    let frame: number | null = null;
+    const measure = () => {
+      frame = null;
+      const boundary = Math.max(0, summary.getBoundingClientRect().bottom) + 16;
+      const ids = new Set((itinerary.days ?? []).map(day => String(day.id)));
+      const sections = Array.from(main.querySelectorAll<HTMLElement>('[data-dvi-premium-day="true"]'))
+        .filter(header => header.dataset.dviPremiumPlan === String(itinerary.planId) &&
+          ids.has(String(header.dataset.dviPremiumRouteId)))
+        .map(header => ({ id: String(header.dataset.dviPremiumRouteId),
+          rect: (header.closest("section") || header).getBoundingClientRect() }))
+        .filter(item => item.rect.height > 0)
+        .sort((a, b) => a.rect.top - b.rect.top);
+      if (!sections.length) { setActiveDayId(null); return; }
+      let current = sections[0].id;
+      for (const section of sections) {
+        if (section.rect.top <= boundary) current = section.id;
+        else break;
+      }
+      // A short final day may be visible before its top can reach the sticky summary.
+      const last = sections[sections.length - 1];
+      if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2 &&
+          last.rect.top < window.innerHeight && last.rect.bottom > boundary) current = last.id;
+      setActiveDayId(previous => previous === current ? previous : current);
+    };
+    const schedule = () => {
+      if (frame === null) frame = window.requestAnimationFrame(measure);
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(summary);
+    observer?.observe(main);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    schedule();
+    return () => {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [premiumLatest, props.embeddedLeg, props.hideCurrentSummary, hasPreviousLeg,
+    itinerary.days, itinerary.planId, summaryStickyRef]);
+  const selectedDayId = itinerary.days?.some(day => String(day.id) === activeDayId)
+    ? activeDayId : String(itinerary.days?.[0]?.id ?? "");
+
 return (
   <>
     {hasPreviousLeg && (
@@ -256,7 +278,7 @@ return (
     readOnly={hotelReadOnly}
   />
 )}
-    <div data-dvi-premium-summary={premiumLatest ? "true" : undefined} data-dvi-compact={premiumLatest && premiumCompact ? "true" : undefined}
+    <div data-dvi-premium-summary={premiumLatest ? "true" : undefined} data-dvi-compact={inlineHeaderControls ? "true" : undefined}
       hidden={props.hideCurrentSummary === true}
       ref={summaryStickyRef}
       className="sticky top-0 md:top-[76px] z-40 bg-white/95 backdrop-blur-sm"
@@ -300,7 +322,7 @@ return (
   )}
   <div data-dvi-te-confirmed-head-row="true" className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
               <h1 className="text-xl font-semibold text-[#4a4260] flex flex-wrap items-center gap-1">
-{premiumLatest ? <><span className="dvi-premium-title-icon"><PremiumMap className="h-5 w-5" aria-hidden="true" /></span><span>Tour Itinerary Plan</span><span className="dvi-premium-inclusions">{itineraryPreference === 2 && (
+{premiumLatest ? <><span className="dvi-premium-title-icon"><PremiumMap className="h-5 w-5" aria-hidden="true" /></span><span className={inlineHeaderControls ? "sr-only" : undefined}>Tour Itinerary Plan</span><span className="dvi-premium-inclusions">{itineraryPreference === 2 && (
                   <>
                     <button
                       type="button"
@@ -415,6 +437,16 @@ return (
               )}
               <div data-dvi-te-confirmed-actions="true" className="flex flex-wrap gap-2">
                 {props.improveSightseeingAction}
+                {inlineHeaderControls && (
+                  <div className="dvi-stable-trip-date" aria-label="Trip dates">
+                    <PremiumCalendar aria-hidden="true" />
+                    <span>{formatHeaderDateRange(itinerary.dateRange)}
+                      {(itinerary.nightCount !== undefined || itinerary.dayCount !== undefined) && (
+                        <> ({itinerary.nightCount ?? 0} N, {itinerary.dayCount ?? 0} D)</>
+                      )}
+                    </span>
+                  </div>
+                )}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"
@@ -654,12 +686,25 @@ return (
         <span>Jump to day</span>
         <div className="dvi-premium-day-nav-items">
           {itinerary.days.map((routeDay) => (
-            <button key={routeDay.id} type="button" onClick={() => {
+            <button key={routeDay.id} type="button"
+              aria-current={selectedDayId === String(routeDay.id) ? "step" : undefined}
+              onClick={() => {
               const target = Array.from(document.querySelectorAll<HTMLElement>("[data-dvi-premium-day=true]")).find((element) =>
                 element.dataset.dviPremiumPlan === String(itinerary.planId) && element.dataset.dviPremiumRouteId === String(routeDay.id));
               if (!target) return;
+              setActiveDayId(String(routeDay.id));
               const section = target.closest("section") || target;
-              const offset = props.summaryStickyRef.current?.getBoundingClientRect().bottom ?? 0;
+              const stableRoot = target.closest('[data-dvi-stable-itinerary="true"]');
+              const hero = stableRoot?.querySelector<HTMLElement>(".dvi-mmt-hero");
+              const summary = props.summaryStickyRef.current;
+              const summaryStyle = summary ? window.getComputedStyle(summary) : undefined;
+              // Reserve the pinned summary's full height even before it reaches the top.
+              const offset = stableRoot
+                ? (summary && summaryStyle?.position === "sticky"
+                    ? summary.getBoundingClientRect().height + (Number.parseFloat(summaryStyle.top) || 0)
+                    : hero && window.getComputedStyle(hero).position === "sticky"
+                      ? hero.getBoundingClientRect().height : 0)
+                : summary?.getBoundingClientRect().bottom ?? 0;
               const top = section.getBoundingClientRect().top + window.scrollY - Math.max(0, offset) - 10;
               window.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
             }} aria-label={"Jump to Day " + routeDay.dayNumber}>Day {routeDay.dayNumber}</button>
@@ -680,6 +725,13 @@ return (
             <strong className="dvi-v8-room-value">{value}</strong>
           </span>
         ))}
+      </div>
+    )}
+    {inlineHeaderControls && (
+      <div className="dvi-stable-trip-meta" aria-label="Guest counts">
+        <span>Adults <strong>{itinerary.adults}</strong></span>
+        <span>Child <strong>{itinerary.children}</strong></span>
+        <span>Infants <strong>{itinerary.infants}</strong></span>
       </div>
     )}
     </div>
