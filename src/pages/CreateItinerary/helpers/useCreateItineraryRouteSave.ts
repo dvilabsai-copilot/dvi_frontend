@@ -1,7 +1,7 @@
 import { USER_ROLES } from "@/constants/systemRoles";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
 import { startDviJourney, awaitDviJourneyDetails, cancelDviJourney, completeDviJourneyWithoutDetails, getDviJourneySnapshot } from "@/lib/dviJourneyEvents";
 import { api, ApiError } from "@/lib/api";
@@ -20,6 +20,7 @@ import { getItinerarySaveErrorMessage } from "./itinerarySaveError";
 import { locationsApi } from "@/services/locations";
 import { applyResolvedTravelExpertKm, validateTravelExpertDailyKm } from "./travelExpertMeasuredDailyKm";
 import { withSelectedViaHotspots, explicitSelectedViaHotspotIds } from "./viaRouteSelectedOnlyPayload";
+import type { AirportPickupNotice } from "./AirportPickupWarningDialog";
 
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
@@ -61,6 +62,7 @@ pendingNewAgent,
 
 const isSavingRef =
   useRef(false);
+const [airportPickupNotice, setAirportPickupNotice] = useState<AirportPickupNotice | null>(null);
 
 const verifiedTravelExpertKmRef = useRef(new Map<string, number>());
 
@@ -454,6 +456,17 @@ let pendingAgentForActivation:
     }
   | null = null;
 
+const airportPickupWarnings = new Set<string>();
+const saveItinerary = async (payload: any, requestType: typeof type) => {
+  const saved = await itineraryService.create(payload, requestType);
+  if (Array.isArray(saved?.airportPickupWarnings)) {
+    for (const warning of saved.airportPickupWarnings) {
+      if (typeof warning === "string" && warning.trim()) airportPickupWarnings.add(warning);
+    }
+  }
+  return saved;
+};
+
 try {
   setIsSaving(true);
   setSaveErrorMessage(null);
@@ -728,7 +741,7 @@ const saveSmartBookingRoutePayload = async (
   index: number,
 ) => {
   try {
-    return await itineraryService.create(
+    return await saveItinerary(
       payload,
       type,
     );
@@ -1126,7 +1139,7 @@ if (!sameRoutes) {
     let created: any;
 
     try {
-      created = await itineraryService.create(
+      created = await saveItinerary(
         newPayload,
         type
       );
@@ -1191,7 +1204,7 @@ if (!sameRoutes) {
       itinerary_plan_id: savedPlanId
     };
 
-    const updated = await itineraryService.create(
+    const updated = await saveItinerary(
       updatePayload,
       type
     );
@@ -1288,7 +1301,7 @@ if (!sameRoutes) {
     let saved: any;
 
     try {
-      saved = await itineraryService.create(payload, type);
+      saved = await saveItinerary(payload, type);
     } catch (error) {
       const partial =
         error instanceof ApiError &&
@@ -1342,7 +1355,7 @@ res = saved;
     }
   } // Closes the new-itinerary branch.
 } else {
-  res = await itineraryService.create(
+  res = await saveItinerary(
     finalPayload,
     type,
   );
@@ -1431,6 +1444,19 @@ if (isUpdate) {
 }
 setSaveErrorMessage(null);
 setShowRouteConfirm(false);
+
+if (airportPickupWarnings.size > 0) {
+  if (context.dviEnableJourneyAnimation) cancelDviJourney();
+  await new Promise<void>((continueSave) => {
+    setAirportPickupNotice({
+      messages: [...airportPickupWarnings],
+      onContinue: () => {
+        setAirportPickupNotice(null);
+        continueSave();
+      },
+    });
+  });
+}
 
 // Add Route: the current itinerary must already be saved.
 // Open a new linked, prefilled Create Itinerary form.
@@ -1653,5 +1679,5 @@ if (addRouteAfterSaveRef) {
 
 
 
-  return { handleSaveWithType };
+  return { handleSaveWithType, airportPickupNotice };
 }
