@@ -84,6 +84,7 @@ handleOpenVoucher: () => void | Promise<void>;
 setVoucherModal: (open: boolean) => void;
   setIncidentalModal: (open: boolean) => void;
   modifyItineraryHref: string;
+  canEditTripSummary?: boolean;
   handleDownloadInvoice: (type: "tax" | "proforma") => void | Promise<void>;
   hotelReadOnly: boolean;
   overallTripCostWithHotels: string;
@@ -181,6 +182,29 @@ const shouldShowTaxInvoice =
 
 const isExpiredItinerary =
   isItineraryDateExpired(itinerary);
+
+// Keep summary edits on the existing validated itinerary modification flow.
+const editSummaryField = (
+  section: "rooms" | "dates",
+  label: string,
+  content: React.ReactNode,
+) => {
+  if (!props.canEditTripSummary || !premiumLatest || isExpiredItinerary ||
+      props.embeddedLeg || props.hideCurrentSummary || !itinerary.planId ||
+      !modifyItineraryHref || modifyItineraryHref === "#") return content;
+
+  const separator = modifyItineraryHref.includes("?") ? "&" : "?";
+  return (
+    <Link
+      to={`${modifyItineraryHref}${separator}dviEditSection=${section}`}
+      aria-label={label}
+      title={label}
+      className="inline-flex items-center gap-1 rounded-sm underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+    >
+      {content}
+    </Link>
+  );
+};
 
 const hasPreviousLeg =
   !props.embeddedLeg && Number(itinerary.continuedFromPlanId || 0) > 0;
@@ -440,11 +464,12 @@ return (
                 {inlineHeaderControls && (
                   <div className="dvi-stable-trip-date" aria-label="Trip dates">
                     <PremiumCalendar aria-hidden="true" />
-                    <span>{formatHeaderDateRange(itinerary.dateRange)}
+                    <span>{editSummaryField("dates", "Edit trip dates", <>
+                      {formatHeaderDateRange(itinerary.dateRange)}
                       {(itinerary.nightCount !== undefined || itinerary.dayCount !== undefined) && (
                         <> ({itinerary.nightCount ?? 0} N, {itinerary.dayCount ?? 0} D)</>
                       )}
-                    </span>
+                    </>)}</span>
                   </div>
                 )}
                 <a href={backToListHref}>
@@ -721,17 +746,19 @@ return (
           ["Child without bed", itinerary.childWithoutBed],
         ].map(([label, value]) => (
           <span className="dvi-v8-room-chip" key={String(label)}>
-            <span className="dvi-v8-room-label">{label}</span>
-            <strong className="dvi-v8-room-value">{value}</strong>
+            {editSummaryField("rooms", `Edit ${label}: ${value}`, <>
+              <span className="dvi-v8-room-label">{label}</span>
+              <strong className="dvi-v8-room-value">{value}</strong>
+            </>)}
           </span>
         ))}
       </div>
     )}
     {inlineHeaderControls && (
       <div className="dvi-stable-trip-meta" aria-label="Guest counts">
-        <span>Adults <strong>{itinerary.adults}</strong></span>
-        <span>Child <strong>{itinerary.children}</strong></span>
-        <span>Infants <strong>{itinerary.infants}</strong></span>
+        <span>{editSummaryField("rooms", `Edit adults: ${itinerary.adults}`, <>Adults <strong>{itinerary.adults}</strong></>)}</span>
+        <span>{editSummaryField("rooms", `Edit children: ${itinerary.children}`, <>Child <strong>{itinerary.children}</strong></>)}</span>
+        <span>{editSummaryField("rooms", `Edit infants: ${itinerary.infants}`, <>Infants <strong>{itinerary.infants}</strong></>)}</span>
       </div>
     )}
     </div>

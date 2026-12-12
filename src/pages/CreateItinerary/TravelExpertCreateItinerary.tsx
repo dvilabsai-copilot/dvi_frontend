@@ -72,6 +72,7 @@ import {
   DEFAULT_ITINERARY_END_TIME,
 } from "./helpers/createItinerary.utils";
 import type { VehicleRow } from "./helpers/createItinerary.utils";
+import { guestVehicleSignature, type GuestVehicleRequest } from "./helpers/guestVehicleReconciliation";
 import { useCreateItinerarySave, type ArrivalPolicySaveDecision } from "./helpers/useCreateItinerarySave";
 import { useCreateItineraryRouteSave } from "./helpers/useCreateItineraryRouteSave";
 import { ItinerarySaveNoticeDialog } from "./helpers/ItinerarySaveNoticeDialog";
@@ -507,6 +508,15 @@ const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
   const [vehicles, setVehicles] = useState<VehicleRow[]>([
     { id: 1, type: "", count: 1 },
   ]);
+
+  const guestVehicleRequestRef = useRef<GuestVehicleRequest | null>(null);
+  const onGuestRoomsApplied = (nextRooms: typeof rooms) => {
+    const nextPax = getTotalTravellingPaxFromCounts(getTravellerCountsFromRooms(nextRooms));
+    if (nextPax !== totalTravellingPax) {
+      guestVehicleRequestRef.current = { pax: nextPax, vehicleSignature: guestVehicleSignature(vehicles) };
+    }
+    setRooms(nextRooms);
+  };
 
   const vehiclePaxValidationError = useMemo(
     () =>
@@ -1366,6 +1376,7 @@ setDepartureLocation, setTripStartDate, setTripEndDate, setStartTime, setEndTime
     defaultRouteWarningShownRef, setShowDefaultRouteSuggestions, vehicleTypeRequestRef,
     setVehicleTypes, setSelectedVehicleIds, setEligibleVehicleTypeIds,
     travellerCounts, totalTravellingPax, fetchStoredSourceLocations,
+    guestVehicleRequestRef,
 setTransportEarlyArrivalOption, setTransportEarlyArrivalHotelName,
 setTransportEarlyArrivalLocationName,
 setTransportEarlyArrivalRestMinutes,
@@ -2464,6 +2475,7 @@ setArrivalLocation: handleArrivalLocationChange,
         isVehicleAgentLogin, travelTypes, arrivalType, setArrivalType,
         departureType, setDepartureType, entryTicketOptions, entryTicketRequired,
          setEntryTicketRequired, budget, setBudget, rooms, setRooms, addRoom, removeRoom,
+         onGuestRoomsApplied,
          defaultRoomTemplate, setDefaultRoomTemplate,
         guideOptions, guideRequired, setGuideRequired, nationalities, nationality, setNationality,
         foodPreferences, foodPreference, setFoodPreference, mealPlanOptions, mealPlanCode,
