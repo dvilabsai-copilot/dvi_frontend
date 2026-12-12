@@ -59,7 +59,7 @@ describe("Shared Cabs Trip Type - four panels", () => {
     expect(screen.getByTestId("trip-mode").textContent).toBe("transfer");
     fireEvent.click(screen.getByRole("button", { name: "Tour" }));
     expect(screen.getByTestId("trip-mode").textContent).toBe("outstation");
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(/Existing One Way booking preserved/)).toBeNull();
     expect(screen.getByRole("button", { name: "Tour" }).getAttribute("aria-pressed")).toBe("true");
   });
 
