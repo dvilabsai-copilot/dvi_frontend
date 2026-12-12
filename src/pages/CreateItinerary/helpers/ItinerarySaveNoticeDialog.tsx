@@ -8,22 +8,22 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-export type AirportPickupNotice = {
+export type ItinerarySaveNotice = {
+  title: string;
+  description: string;
   messages: string[];
   onContinue: () => void;
 };
 
-export function AirportPickupWarningDialog({ notice }: { notice: AirportPickupNotice | null }) {
+export function ItinerarySaveNoticeDialog({ notice }: { notice: ItinerarySaveNotice | null }) {
   if (!notice) return null;
 
   return (
     <AlertDialog open>
       <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Review airport pickup</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your itinerary is saved. You can review the airport transfer and change the pickup time in Itinerary Details.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{notice.title}</AlertDialogTitle>
+          <AlertDialogDescription>{notice.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           {notice.messages.map((message) => <li key={message}>{message}</li>)}
