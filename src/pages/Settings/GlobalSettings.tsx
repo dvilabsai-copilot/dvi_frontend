@@ -472,6 +472,7 @@ export const GlobalSettingsPage = () => {
   const { toast } = useToast();
   const canSetHotspotAi = getAuthenticatedRoleId() === USER_ROLES.ADMIN && !isImpersonationBrowserSession();
   const savedHotspotAi = useRef(false);
+  const savedOyoBlocking = useRef(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
     const [settings, setSettings] =
@@ -509,6 +510,7 @@ const [ruleSaving, setRuleSaving] =
       setLoading(true);
       const data = await getGlobalSettings();
       savedHotspotAi.current = data.automatic_hotspot_ai_enabled;
+      savedOyoBlocking.current = data.block_oyo_hotels === true;
       setSettings(data);
     } catch (error) {
       toast({
@@ -731,10 +733,19 @@ const handleEditExtraMarginRule = (
       };
       setSaving(true);
       const hotspotAi = settingsToSave.automatic_hotspot_ai_enabled;
-      const updated = await updateGlobalSettings(settingsToSave,
-        canSetHotspotAi && hotspotAi !== savedHotspotAi.current ? hotspotAi : undefined);
+      const blockOyo = settingsToSave.block_oyo_hotels === true;
+      const updated = await updateGlobalSettings(
+        settingsToSave,
+        canSetHotspotAi && hotspotAi !== savedHotspotAi.current ? hotspotAi : undefined,
+        canSetHotspotAi && blockOyo !== savedOyoBlocking.current ? blockOyo : undefined,
+      );
       savedHotspotAi.current = updated.automatic_hotspot_ai_enabled;
-      setSettings((current) => current && ({ ...current, automatic_hotspot_ai_enabled: updated.automatic_hotspot_ai_enabled }));
+      savedOyoBlocking.current = updated.block_oyo_hotels === true;
+      setSettings((current) => current && ({
+        ...current,
+        automatic_hotspot_ai_enabled: updated.automatic_hotspot_ai_enabled,
+        block_oyo_hotels: updated.block_oyo_hotels === true,
+      }));
       if (settingsToSave.state_id) {
         await updateStateConfig({
           stateId: settingsToSave.state_id,
@@ -904,6 +915,25 @@ const handleEditExtraMarginRule = (
                 Controls EP-only results from explicit HOBSE hotel-name searches.
               </p>
             </div>
+            {canSetHotspotAi && (
+              <div className="mt-4">
+                <Label htmlFor="global-block-oyo-hotels">Block OYO Hotels</Label>
+                <Select
+                  value={settings.block_oyo_hotels ? "1" : "0"}
+                  disabled={saving}
+                  onValueChange={(value) => setSettings((current) => current && ({ ...current, block_oyo_hotels: value === "1" }))}
+                >
+                  <SelectTrigger id="global-block-oyo-hotels"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">Enabled</SelectItem>
+                    <SelectItem value="0">Disabled</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="mt-1 text-xs text-slate-500">
+                  Exclude identified OYO hotels from new searches and recommendations.
+                </p>
+              </div>
+            )}
           </CardContent>
         </Card>
 
