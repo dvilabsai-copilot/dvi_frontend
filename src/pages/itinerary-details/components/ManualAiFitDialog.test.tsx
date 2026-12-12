@@ -117,3 +117,29 @@ it("reports unconfirmed admission for both days without a confirmable route", ()
   expect(screen.getAllByText(reasons[0])).toHaveLength(2);
   expect(screen.queryByRole("button", { name: "Confirm this route" })).toBeNull();
 });
+
+it("checks the reservation on the selected next day and only then offers to add its reviewed visit", async () => {
+  const reasons = ["Admission needs confirmation before DVi can verify a visit here."];
+  vi.mocked(api).mockResolvedValueOnce({ day: 2, status: "does_not_fit", fits: false, reasons: ["The route cannot reach the confirmed entry time."] })
+    .mockResolvedValueOnce({ ...result, day: 2, admissionConfirmed: true,
+      review: { id: 105, state: "review", after: [{ ...day, day: 2 }] } });
+  render(preview({ day: 1, fits: false, status: "cannot_verify", reasons,
+    admissionRequired: { routeId: 4, date: "2026-12-21" },
+    nextDay: { day: 2, fits: false, status: "cannot_verify", reasons, admissionRequired: { routeId: 5, date: "2026-12-22" } } }));
+  const form = within(screen.getByRole("form", { name: "Confirm Day 2 admission" }));
+  const check = form.getByRole("button", { name: "Check Day 2 fit" });
+  expect(check).toBeDisabled();
+  fireEvent.change(form.getByLabelText("Entry time (local)"), { target: { value: "09:00" } });
+  fireEvent.change(form.getByLabelText("Reservation reference"), { target: { value: " QA-SLOT " } });
+  fireEvent.click(check);
+  expect(await screen.findByText("The route cannot reach the confirmed entry time.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Add to Day 2" })).toBeNull();
+  fireEvent.change(form.getByLabelText("Entry time (local)"), { target: { value: "09:16" } });
+  fireEvent.click(check);
+  expect(await screen.findByRole("heading", { name: "Day 2 (next day) · Verified timeline" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add to Day 2" })).toBeEnabled();
+  expect(api).toHaveBeenLastCalledWith("itineraries/1/manual-ai-fit/routes/5/preview", {
+    method: "POST", body: { selectedHotspotId: 208, admission: { date: "2026-12-22", startTime: "09:16", reference: "QA-SLOT" } },
+    redirectOnForbidden: false,
+  });
+});
