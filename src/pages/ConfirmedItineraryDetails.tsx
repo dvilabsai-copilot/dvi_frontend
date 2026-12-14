@@ -9,6 +9,7 @@ import { ArrowLeft, Download } from 'lucide-react';
 import { ItineraryService } from '@/services/itinerary';
 import { useToast } from '@/components/ui/use-toast';
 import { HotelList } from './HotelList';
+import type { ItineraryHotelTab } from './itinerary-details/itinerary-details.types';
 import { ConfirmedItineraryCancellationResults } from './ConfirmedItineraryCancellationResults';
 import {
   Dialog,
@@ -61,32 +62,44 @@ interface ConfirmedGuideAssignmentDetail {
 }
 
 interface ConfirmedItineraryDetail {
-  id: string;
   quoteId: string;
-  agent: string;
-  primaryCustomer: string;
-  arrivalLocation: string;
-  departureLocation: string;
-  startDate: string;
-  endDate: string;
-  nights: number;
-  days: number;
-  adults: number;
-  children: number;
-  infants: number;
-  guide: boolean;
-  entryTicket: boolean;
-  rooms: number;
+  agent?: string;
+  primaryCustomer?: string;
+  arrivalLocation?: string;
+  departureLocation?: string;
+  startDate?: string;
+  endDate?: string;
+  nights?: number;
+  days?: number;
+  adults?: number;
+  children?: number;
+  infants?: number;
+  guide?: boolean;
+  entryTicket?: boolean;
+  rooms?: number;
   hotels: HotelDetail[];
-  totalCost: number;
-  createdDate: string;
-  status: 'confirmed' | 'cancelled';
-  routes_with_hotels?: any[]; // Debug field from backend
-  plan?: {
+  hotelTabs?: ItineraryHotelTab[];
+  hotelRatesVisible?: boolean;
+  totalCost?: number | string | null;
+  status?: 'confirmed' | 'cancelled';
+  plan: {
     itinerary_plan_ID: number;
     confirmed_itinerary_plan_ID: number;
   };
   guideAssignments?: ConfirmedGuideAssignmentDetail[];
+}
+
+function costAmount(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+function bookingDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  return date.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 interface ConfirmedItineraryDetailsProps {
@@ -98,17 +111,8 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  // Use prop if provided (from router - this is the confirmed_itinerary_plan_ID)
-  // Otherwise use URL param directly if it's a number
-  // ⚠️ IMPORTANT: When coming from router, propConfirmedPlanId is the confirmed_itinerary_plan_ID (numeric)
-  //              NOT the quote ID like "DVI2026011"
   const confirmedPlanId = propConfirmedPlanId;
-  
-  console.log('🟢 ConfirmedItineraryDetails MOUNTED');
-  console.log('   propConfirmedPlanId (from router):', propConfirmedPlanId);
-  console.log('   id from URL:', id);
-  console.log('   confirmedPlanId (used for API call):', confirmedPlanId);
-  console.log('   API endpoint: GET /itineraries/confirmed/', confirmedPlanId);
+  const request = React.useRef(0);
 
   const [itinerary, setItinerary] = useState<ConfirmedItineraryDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,31 +142,34 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
   const [guideCancellationResult, setGuideCancellationResult] = useState<any | null>(null);
 
   useEffect(() => {
-    fetchItineraryDetails();
+    void fetchItineraryDetails();
+    return () => { request.current += 1; };
   }, [confirmedPlanId]);
 
   const fetchItineraryDetails = async () => {
-    if (!confirmedPlanId) {
-      console.warn('No confirmedPlanId provided');
+    const current = ++request.current;
+    setItinerary(null);
+    if (!confirmedPlanId || !Number.isSafeInteger(confirmedPlanId) || confirmedPlanId < 1) {
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      console.log('🔍 Fetching confirmed itinerary details for planId:', confirmedPlanId);
-      const response = await ItineraryService.getConfirmedItineraryDetails(confirmedPlanId.toString());
-      console.log('✅ Response received:', response);
-      console.log('   Hotels array:', response?.hotels);
-      console.log('   Routes with hotels:', response?.routes_with_hotels);
-      setItinerary(response);
+      const snapshot = await ItineraryService.getConfirmedItineraryDetails(String(confirmedPlanId));
+      if (request.current !== current) return;
+      if (Number(snapshot?.plan?.confirmed_itinerary_plan_ID) !== confirmedPlanId) {
+        throw new Error('Confirmation ID does not match this booking.');
+      }
+      setItinerary(snapshot);
     } catch (error: any) {
-      console.error('Failed to fetch itinerary details', error);
+      if (request.current !== current) return;
       toast({
         title: 'Error',
         description: error?.message || 'Failed to load itinerary details',
         variant: 'destructive',
       });
     } finally {
-      setLoading(false);
+      if (request.current === current) setLoading(false);
     }
   };
 
@@ -354,6 +361,11 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
     );
   }
 
+  // Neither a recalculated quotation nor a hotel subtotal is the booked net amount.
+  const totalCost = costAmount(itinerary.totalCost);
+  const dateRange = [bookingDate(itinerary.startDate), bookingDate(itinerary.endDate)]
+    .filter(Boolean).join(' to ');
+
   return (
     <div className="min-h-screen bg-[#f8f5fc]">
       {/* ✅ FIXED HEADER - Stays visible on scroll */}
@@ -444,20 +456,13 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
                 Booking ID: <span className="font-bold text-blue-600">#{itinerary.quoteId}</span>
               </div>
               <div className="text-sm text-gray-600 mt-2">
-                {new Date(itinerary.startDate).toLocaleDateString('en-IN', { 
-                  year: 'numeric', 
-                  month: 'short', 
-                  day: 'numeric' 
-                })} to {new Date(itinerary.endDate).toLocaleDateString('en-IN', { 
-                  year: 'numeric', 
-                  month: 'short', 
-                  day: 'numeric' 
-                })} ({itinerary.nights}N, {itinerary.days}D)
+                {dateRange}
+                {itinerary.nights != null && itinerary.days != null && ` (${itinerary.nights}N, ${itinerary.days}D)`}
               </div>
             </div>
             <div className="text-right">
               <div className="text-sm text-gray-600">Primary Guest</div>
-              <div className="font-bold text-lg">{itinerary.primaryCustomer}</div>
+              <div className="font-bold text-lg">{itinerary.primaryCustomer ?? '—'}</div>
             </div>
           </div>
         </CardHeader>
@@ -465,31 +470,31 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
             <div>
               <div className="text-xs text-gray-500">Adults</div>
-              <div className="font-bold text-lg">{itinerary.adults}</div>
+              <div className="font-bold text-lg">{itinerary.adults ?? '—'}</div>
             </div>
             <div>
               <div className="text-xs text-gray-500">Children</div>
-              <div className="font-bold text-lg">{itinerary.children}</div>
+              <div className="font-bold text-lg">{itinerary.children ?? '—'}</div>
             </div>
             <div>
               <div className="text-xs text-gray-500">Infants</div>
-              <div className="font-bold text-lg">{itinerary.infants}</div>
+              <div className="font-bold text-lg">{itinerary.infants ?? '—'}</div>
             </div>
             <div>
               <div className="text-xs text-gray-500">Rooms</div>
-              <div className="font-bold text-lg">{itinerary.rooms}</div>
+              <div className="font-bold text-lg">{itinerary.rooms ?? '—'}</div>
             </div>
           </div>
           <div className="pt-4 border-t">
             <div className="text-sm font-semibold text-gray-700 mb-2">Route</div>
             <div className="text-lg font-bold">
-              {itinerary.arrivalLocation} → {itinerary.departureLocation}
+              {itinerary.arrivalLocation ?? '—'} → {itinerary.departureLocation ?? '—'}
             </div>
           </div>
           <div className="text-sm text-gray-600">
-            <div>Agent: <span className="font-semibold">{itinerary.agent}</span></div>
-            <div>Guide: <span className="font-semibold">{itinerary.guide ? 'Yes' : 'No'}</span></div>
-            <div>Entry Ticket: <span className="font-semibold">{itinerary.entryTicket ? 'Yes' : 'No'}</span></div>
+            <div>Agent: <span className="font-semibold">{itinerary.agent ?? '—'}</span></div>
+            <div>Guide: <span className="font-semibold">{itinerary.guide == null ? '—' : itinerary.guide ? 'Yes' : 'No'}</span></div>
+            <div>Entry Ticket: <span className="font-semibold">{itinerary.entryTicket == null ? '—' : itinerary.entryTicket ? 'Yes' : 'No'}</span></div>
           </div>
         </CardContent>
       </Card>
@@ -583,16 +588,10 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
           <CardContent>
             <HotelList
               hotels={itinerary.hotels as any}
-              hotelTabs={[
-                {
-                  groupType: 1,
-                  label: 'Selected Hotels',
-                  totalAmount: itinerary.totalCost,
-                }
-              ]}
-              hotelRatesVisible={true}
-              quoteId={id!}
-              planId={confirmedPlanId ?? 0}
+              hotelTabs={itinerary.hotelTabs ?? []}
+              hotelRatesVisible={itinerary.hotelRatesVisible === true}
+              quoteId={itinerary.quoteId}
+              planId={itinerary.plan.itinerary_plan_ID}
               readOnly={true}
             />
           </CardContent>
@@ -606,11 +605,6 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
             <div className="flex items-center justify-center py-8">
               <div className="text-center">
                 <p className="text-amber-800 font-medium">No hotels found for this confirmed itinerary</p>
-                <p className="text-amber-600 text-sm mt-1">Debug: {JSON.stringify({
-                  hotelsArray: itinerary.hotels,
-                  hotelsLength: itinerary.hotels?.length,
-                  routesWithHotels: itinerary.routes_with_hotels?.length
-                })}</p>
               </div>
             </div>
           </CardContent>
@@ -623,7 +617,7 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
           <div className="flex justify-between items-center">
             <div className="text-xl font-bold text-gray-800">Total Cost</div>
             <div className="text-3xl font-bold text-blue-600">
-              ₹{itinerary.totalCost.toLocaleString('en-IN')}
+              {totalCost == null ? 'Unavailable' : `₹${totalCost.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}
             </div>
           </div>
         </CardContent>
