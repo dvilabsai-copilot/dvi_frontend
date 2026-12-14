@@ -471,7 +471,18 @@ export const normalizeConfirmedTimelineToSegments = (
         };
       }
 
-      if (type === 'travel' || itemType === 3 || itemType === 5) {
+      // Item 3 is shared by travel and breaks. Explicit break classification
+      // must win before the legacy numeric travel fallback.
+      if (type === 'break' || type === 'waiting' || (itemType === 3 && Number(row?.allow_break_hours || 0) === 1)) {
+        return {
+          type: 'break',
+          location: String(row?.location || row?.via_location_name || row?.name || row?.text || 'Waiting time'),
+          duration: formatPreviewDuration(row?.duration || row?.hotspot_traveling_time || (Number(row?.durationMinutes || row?.matrixDurationMin || 0) > 0 ? formatMinutesDuration(Number(row?.durationMinutes || row?.matrixDurationMin)) : '')),
+          timeRange: String(row?.timeRange || ''),
+        };
+      }
+
+      if (type === 'travel' || itemType === 3 || itemType === 5 || (itemType === 7 && Boolean(row?.to || row?.toName || row?.displayToName))) {
         return {
           type: 'travel',
           from: String(row?.from || row?.fromName || row?.displayFromName || ''),

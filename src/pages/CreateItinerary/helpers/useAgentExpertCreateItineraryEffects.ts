@@ -2,6 +2,7 @@
 /* DVI_AGENT_VEHICLE_OPTIONS_ROLE_FIX_20261111: Agent-only hook copy. Original TE hook is unchanged. */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-irregular-whitespace */
 import { useEffect } from "react";
+import { readSavedTransportTripType } from "./transportTripTypePersistence";
 import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { fetchAgents } from "@/services/accountsManagerApi";
@@ -20,6 +21,7 @@ import {
 } from "@/services/itineraryDropdownsMock";
 import { ItineraryService as DefaultItineraryService } from "@/services/itinerary";
 import type { RouteRow } from "./useItineraryRoutes";
+import { restoreViaHotspotSelections } from "./viaRouteSelectedOnlyPayload";
 import type { VehicleRow } from "./createItinerary.utils";
 import {
   addDaysToDDMMYYYY,
@@ -49,6 +51,7 @@ import { restoreDailyVehicleUsage } from "./dailyVehicleUsagePreview.utils";
 export function useCreateItineraryEffects(context: Record<string, any>) {
   const {
     isAddRouteContinuation = false,
+    setTransportTripType,
     setValidationErrors, agentId, pendingNewAgent, arrivalLocation, departureLocation, tripStartDate, tripEndDate,
 itineraryTypeSelect, arrivalType, departureType, budget, entryTicketRequired, guideRequired,
     nationality, foodPreference, itineraryPreference, selectedHotelCategoryIds, routeDetails,
@@ -370,6 +373,8 @@ setFoodPreference(
 
 
       setSpecialInstructions(p.special_instructions ?? "");
+      // Restore only this saved leg. An absent field means an older Out Station itinerary.
+      setTransportTripType?.(readSavedTransportTripType(p.transport_trip_type));
 
 setTransportOvernightLocationName(
   String(p.transport_overnight_location_name ?? ""),
@@ -412,6 +417,7 @@ setTransportEarlyArrivalRestMinutes(
             );
 
        if (chainRoutes.length) {
+  const restoreHotspotSelections = getAuthenticatedRoleId() === USER_ROLES.ADMIN;
   setRouteDetails(
     chainRoutes.map((r: any, idx: number): RouteRow => ({
     id: idx + 1,
@@ -425,6 +431,7 @@ setTransportEarlyArrivalRestMinutes(
     next: r.next_visiting_location ?? "",
     preferHouseboats: r.prefer_houseboats === true,
     via: r.via_route ?? "",
+    ...(restoreHotspotSelections ? { via_hotspot_selections: restoreViaHotspotSelections(r) } : {}),
     via_routes: Array.isArray(r.via_routes)
       ? r.via_routes.map((vr: any) => ({
           itinerary_via_location_ID: Number(vr.itinerary_via_location_ID),

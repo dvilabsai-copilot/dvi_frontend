@@ -4,6 +4,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { MarkdownPreview } from "@/components/itinerary/MarkdownPreview";
+import { LearnRouteMap } from "./LearnRouteMap";
+import type { LearnComparison, LearnMapContext } from "@/services/itinerary";
+import { LearnTimelineComparison } from "./LearnTimelineComparison";
 
 export function SourcePreviewDialog({
   open,
@@ -12,6 +15,8 @@ export function SourcePreviewDialog({
   loading,
   error,
   markdown,
+  comparison,
+  map,
 }: {
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
@@ -19,6 +24,8 @@ export function SourcePreviewDialog({
   loading: boolean;
   error: string | null;
   markdown: string;
+  comparison?: LearnComparison;
+  map?: LearnMapContext;
 }) {
   const learnHeading = (heading || "Loading learn details...").replace(
     /\bSource Preview\b/gi,
@@ -35,12 +42,12 @@ export function SourcePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-1rem)] min-w-0 max-w-[90rem] max-h-[94dvh] overflow-y-auto p-4 sm:w-[96vw] sm:p-6">
         <DialogHeader>
-          <DialogTitle>Learn Preview</DialogTitle>
+          <DialogTitle>Learn</DialogTitle>
 
           <DialogDescription>
-            Details for the selected quote and day
+            Sightseeing decisions for the selected quote and day
           </DialogDescription>
         </DialogHeader>
 
@@ -48,7 +55,8 @@ export function SourcePreviewDialog({
           {learnHeading}
         </div>
 
-        <div className="max-h-[70vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4">
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+          {!loading && !error && map && <LearnRouteMap key={map.quoteId + '/' + map.day} context={map} />}
           {loading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-[#d546ab]" />
@@ -57,8 +65,16 @@ export function SourcePreviewDialog({
             <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {error}
             </div>
+          ) : comparison ? (
+            <>
+              <LearnTimelineComparison comparison={comparison} />
+              <details className="mt-5 border-t border-slate-200 pt-4">
+                <summary className="cursor-pointer text-sm font-semibold">Decision history</summary>
+                <div className="mt-3"><MarkdownPreview markdown={visitingPlaceMarkdown} showTables fitWidth /></div>
+              </details>
+            </>
           ) : (
-            <MarkdownPreview markdown={visitingPlaceMarkdown} />
+            <MarkdownPreview markdown={visitingPlaceMarkdown} showTables fitWidth />
           )}
         </div>
       </DialogContent>

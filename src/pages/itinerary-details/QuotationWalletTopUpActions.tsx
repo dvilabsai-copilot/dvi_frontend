@@ -1,5 +1,8 @@
 import type { Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
+import { USER_ROLES } from "@/constants/systemRoles";
+import { isImpersonationBrowserSession } from "@/lib/api";
+import { canManuallyCreditWallet, getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
 
 type QuotationWalletTopUpActionsProps = {
   amount: string;
@@ -22,9 +25,14 @@ export function QuotationWalletTopUpActions({
   onSubmit,
   onRefresh,
 }: QuotationWalletTopUpActionsProps) {
+  const user = getAuthenticatedUser();
+  const allowManualCredit = canManuallyCreditWallet();
+  const canRecharge = !isImpersonationBrowserSession() &&
+    getAuthenticatedRoleId(user) === USER_ROLES.AGENT &&
+    Number(user?.agentId) === agentId;
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {allowManualCredit && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="text-sm font-medium text-[#4a4260] mb-1 block">Add Cash Amount</label>
           <input
@@ -47,12 +55,19 @@ export function QuotationWalletTopUpActions({
             className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#d546ab]"
           />
         </div>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={onSubmit} disabled={submitting} className="bg-[#d546ab] hover:bg-[#be3f97]">
-          {submitting ? "Adding Cash..." : "Add Cash Wallet"}
-        </Button>
+        {allowManualCredit && (
+          <Button type="button" onClick={onSubmit} disabled={submitting} className="bg-[#d546ab] hover:bg-[#be3f97]">
+            {submitting ? "Adding Cash..." : "Add Cash Wallet"}
+          </Button>
+        )}
+        {canRecharge && (
+          <Button asChild className="bg-[#d546ab] hover:bg-[#be3f97]">
+            <a href="/wallet" target="_blank" rel="noopener noreferrer">Recharge via Razorpay</a>
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"

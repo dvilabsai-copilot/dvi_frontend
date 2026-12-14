@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, no-irregular-whitespace */
 import { useEffect } from "react";
+import { readSavedTransportTripType } from "./transportTripTypePersistence";
 import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { fetchAgents } from "@/services/accountsManagerApi";
@@ -18,7 +19,9 @@ import {
 } from "@/services/itineraryDropdownsMock";
 import { ItineraryService as DefaultItineraryService } from "@/services/itinerary";
 import type { RouteRow } from "./useItineraryRoutes";
+import { restoreViaHotspotSelections } from "./viaRouteSelectedOnlyPayload";
 import type { VehicleRow } from "./createItinerary.utils";
+import { guestVehicleSignature, reconcileGuestVehicleSelection, type GuestVehicleRequest } from "./guestVehicleReconciliation";
 import {
   addDaysToDDMMYYYY,
   buildRoomsFromPlanSummary,
@@ -47,6 +50,7 @@ import { restoreDailyVehicleUsage } from "./dailyVehicleUsagePreview.utils";
 export function useCreateItineraryEffects(context: Record<string, any>) {
   const {
     isAddRouteContinuation = false,
+    setTransportTripType,
     setValidationErrors, agentId, pendingNewAgent, arrivalLocation, departureLocation, tripStartDate, tripEndDate,
 itineraryTypeSelect, arrivalType, departureType, budget, entryTicketRequired, guideRequired,
     nationality, foodPreference, itineraryPreference, selectedHotelCategoryIds, routeDetails,
@@ -71,6 +75,7 @@ setVehicles, setRooms,
     defaultRouteWarningShownRef, setShowDefaultRouteSuggestions, vehicleTypeRequestRef,
     setVehicleTypes, setSelectedVehicleIds, setEligibleVehicleTypeIds,
     travellerCounts, totalTravellingPax, fetchStoredSourceLocations,
+    guestVehicleRequestRef,
 setTransportEarlyArrivalOption, setTransportEarlyArrivalHotelName,
 setTransportEarlyArrivalLocationName,
 setTransportEarlyArrivalRestMinutes,
@@ -367,6 +372,8 @@ setFoodPreference(
 
 
       setSpecialInstructions(p.special_instructions ?? "");
+      // Restore only this saved leg. An absent field means an older Out Station itinerary.
+      setTransportTripType?.(readSavedTransportTripType(p.transport_trip_type));
 
 setTransportOvernightLocationName(
   String(p.transport_overnight_location_name ?? ""),
@@ -422,6 +429,7 @@ setTransportEarlyArrivalRestMinutes(
     next: r.next_visiting_location ?? "",
     preferHouseboats: r.prefer_houseboats === true,
     via: r.via_route ?? "",
+    via_hotspot_selections: restoreViaHotspotSelections(r),
     via_routes: Array.isArray(r.via_routes)
       ? r.via_routes.map((vr: any) => ({
           itinerary_via_location_ID: Number(vr.itinerary_via_location_ID),
@@ -1046,6 +1054,18 @@ setSelectedVehicleIds(
     ? result.selectedVehicleIds
     : []
 );
+
+// A genuine Rooms & Guests Apply can repair an inadequate saved vehicle.
+// Only use fresh route-eligible results, never the unfiltered catalogue.
+const guestRequest: GuestVehicleRequest | null = guestVehicleRequestRef?.current ?? null;
+if ((isTravelExpertTours || isTravelExpertCabs) && guestRequest && guestRequest.pax === totalTravellingPax && nextVehicleTypes.length) {
+  guestVehicleRequestRef.current = null;
+  setVehicles((previous: VehicleRow[]) => {
+    if (!isMounted || vehicleTypeRequestRef.current !== requestId ||
+        guestVehicleSignature(previous) !== guestRequest.vehicleSignature) return previous;
+    return reconcileGuestVehicleSelection(previous, nextVehicleTypes, guestRequest.pax);
+  });
+}
 
 // One automatic owner for the shared VehicleBlock; never overwrite saved/manual rows here.
 if (!vehicleBlockOwnsSelection && !protectedSelection) {

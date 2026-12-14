@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Eye, ChevronLeft, ChevronRight, XCircle } from 'lucide-react';
+import {
+  Eye,
+  ChevronLeft,
+  ChevronRight,
+  XCircle,
+  FileText,
+  Loader2,
+} from 'lucide-react';
 import { SharedDatePicker } from '@/components/SharedDatePicker';
 import { TableDownloadButton } from '@/components/TableDownloadButton';
 import {
@@ -24,6 +31,14 @@ import { toast } from 'sonner';
 import { CancelItineraryModal } from '@/components/modals/CancelItineraryModal';
 import { getAuthenticatedRoleId, getAuthenticatedUser, isTravelExpertUIAccount } from '@/services/accessControl';
 import { USER_ROLES } from '@/constants/systemRoles';
+import { VendorConfirmedActions } from '@/pages/vendor/VendorConfirmedActions';
+import { VendorBookingStatusBadge } from '@/pages/vendor/VendorBookingStatusBadge';
+
+import { ItineraryTypeBadge } from
+  "@/components/ItineraryTypeBadge";
+
+import { createCombinedVoucherPdf } from
+  "@/services/combinedVoucherPdf";
 
 // Utility function to format dates
 function formatToDDMMYYYY(date: Date | undefined) {
@@ -90,6 +105,12 @@ const isVehicleAgent =
 const isVendor =
   role === USER_ROLES.VENDOR;
 
+// DVI_VENDOR_CONFIRMED_WORKSPACE_V3
+const [vendorManageBooking, setVendorManageBooking] = useState<ConfirmedItinerary | null>(null);
+// DVI_VENDOR_LIST_PERSISTED_STATUS_V10
+// DVI_VENDOR_CONFIRMED_DOCUMENT_BUNDLE_V11
+const [vendorStatusRefresh, setVendorStatusRefresh] = useState<Record<number, number>>({});
+
 const [itineraries, setItineraries] =
   useState<ConfirmedItinerary[]>([]);
 
@@ -136,10 +157,12 @@ const [tableExporting, setTableExporting] =
     at a time so repeated clicks cannot start duplicate PDF
     requests.
   */
-  const [
+const [
     documentDownloadKey,
     setDocumentDownloadKey,
   ] = useState<string | null>(null);
+
+const voucherBusyRef = useRef(false);
 
   /*
     Mirrors VoucherDetailsModal:
@@ -609,6 +632,105 @@ const [tableExporting, setTableExporting] =
     }
   };
 
+const handleCombinedVoucher = async (
+  itinerary: ConfirmedItinerary,
+) => {
+  if (voucherBusyRef.current) return;
+
+  // Preserve the separate Vendor workflow.
+  if (isVendor) return;
+
+  const planId = Number(
+    itinerary.itinerary_plan_ID,
+  );
+
+  const preference = Number(
+    itinerary.itinerary_preference,
+  );
+
+  if (!Number.isSafeInteger(planId) || planId <= 0) {
+    toast.error("Invalid itinerary ID.");
+    return;
+  }
+
+  if (![1, 2, 3].includes(preference)) {
+    toast.error("Itinerary type is unavailable.");
+    return;
+  }
+
+  const preview = window.open("", "_blank");
+
+  if (!preview) {
+    toast.error(
+      "Please allow popups to open the voucher.",
+    );
+    return;
+  }
+
+  preview.opener = null;
+  preview.document.title = "Preparing Voucher";
+
+  preview.document.body.textContent =
+    "Preparing your combined voucher PDF...";
+
+  voucherBusyRef.current = true;
+
+  setDocumentDownloadKey(
+    `combined:${planId}`,
+  );
+
+  let objectUrl: string | undefined;
+
+  try {
+    objectUrl = await createCombinedVoucherPdf(
+      planId,
+      preference,
+    );
+
+    if (preview.closed) {
+      URL.revokeObjectURL(objectUrl);
+      return;
+    }
+
+    preview.location.replace(objectUrl);
+
+    const pdfUrl = objectUrl;
+
+    const cleanup = window.setInterval(() => {
+      if (preview.closed) {
+        URL.revokeObjectURL(pdfUrl);
+        window.clearInterval(cleanup);
+      }
+    }, 1000);
+
+    toast.success(
+      "Combined voucher opened successfully.",
+    );
+
+  } catch (error) {
+    preview.close();
+
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+
+    console.error(
+      "Combined voucher generation failed",
+      error,
+    );
+
+    toast.error(
+      error instanceof Error
+        ? error.message
+        : "Unable to generate combined voucher.",
+    );
+
+  } finally {
+    voucherBusyRef.current = false;
+    setDocumentDownloadKey(null);
+  }
+};
+
 const formatDate = (dateString: string) => {
   if (!dateString) return 'N/A';
 
@@ -1022,13 +1144,15 @@ const totalPages =
                       <TableHead>START DATE</TableHead>
                       <TableHead>END DATE</TableHead>
                       <TableHead>PRIMARY CUSTOMER</TableHead>
+                      {/* DVI_VENDOR_STICKY_ACTION_V4 */}
+                      {isVendor && <TableHead className="sticky right-0 z-10 min-w-[112px] bg-white text-right">ACTIONS</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {itineraries.length === 0 ? (
                       <TableRow>
                         <TableCell
-  colSpan={isVendor ? 10 : 11}
+  colSpan={11}
   className="text-center py-8"
 >
   <p className="text-sm text-[#6c6c6c]">
@@ -1041,100 +1165,60 @@ const totalPages =
                         <TableRow key={itinerary.itinerary_plan_ID}>
                           <TableCell>{(currentPage - 1) * pageSize + index + 1}</TableCell>
                           <TableCell className="font-medium text-[#d546ab]">
-                            {itinerary.booking_quote_id}
+                            {isVendor && Number(itinerary.confirmed_itinerary_plan_ID || 0) > 0 ? (
+                              <a
+                                href={`/confirmed-itinerary/${itinerary.confirmed_itinerary_plan_ID}`}
+                                target="_blank" rel="noopener noreferrer"
+                                className="font-semibold underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600"
+                                title="Open full confirmed itinerary in a new tab">
+                                {itinerary.booking_quote_id}
+                              </a>
+                                                     ) : itinerary.booking_quote_id}
+
+                            <div className="mt-1 leading-none">
+                              <ItineraryTypeBadge
+                                preference={
+                                  itinerary.itinerary_preference
+                                }
+                              />
+                            </div>
                           </TableCell>
-                 {!isVendor && (
+{!isVendor && (
   <TableCell>
     <div className="flex items-center gap-1">
+
+      {/* Combined Voucher PDF */}
       <Button
         type="button"
         size="sm"
         variant="outline"
         className={DOCUMENT_ACTION_CLASS}
-        title="Download Pluck Card"
-        aria-label={`Download Pluck Card for ${itinerary.booking_quote_id}`}
-        disabled={documentDownloadKey !== null}
+        title="Open Combined Voucher PDF"
+        aria-label={`Open Combined Voucher for ${itinerary.booking_quote_id}`}
+        disabled={
+          documentDownloadKey !== null ||
+          ![1, 2, 3].includes(
+            Number(itinerary.itinerary_preference)
+          )
+        }
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
-
-          void handleDirectDocumentDownload(
-            itinerary,
-            "pluck",
-          );
+          void handleCombinedVoucher(itinerary);
         }}
       >
         {documentDownloadKey ===
-        `pluck:${itinerary.itinerary_plan_ID}`
-          ? "..."
-          : "P"}
+        `combined:${itinerary.itinerary_plan_ID}` ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <FileText className="h-4 w-4" />
+        )}
       </Button>
 
-      {(Number(
-        itinerary.itinerary_preference || 0,
-      ) === 2 ||
-        (Number(
-          itinerary.itinerary_preference || 0,
-        ) === 3 &&
-          transportVoucherAvailability[
-            Number(
-              itinerary.itinerary_plan_ID,
-            )
-          ] === true)) && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className={DOCUMENT_ACTION_CLASS}
-              title="Transport Voucher"
-              aria-label={`Transport Voucher for ${itinerary.booking_quote_id}`}
-              disabled={documentDownloadKey !== null}
-              onClick={(event) => {
-                event.stopPropagation();
-              }}
-            >
-              {documentDownloadKey ===
-                `transport:${itinerary.itinerary_plan_ID}` ||
-              documentDownloadKey ===
-                `dvi-transport:${itinerary.itinerary_plan_ID}`
-                ? "..."
-                : "T"}
-            </Button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent
-            align="start"
-            className="w-60"
-          >
-            <DropdownMenuItem
-              disabled={documentDownloadKey !== null}
-              onSelect={() => {
-                void handleDirectDocumentDownload(
-                  itinerary,
-                  "transport",
-                );
-              }}
-            >
-              Agent Transport Voucher
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              disabled={documentDownloadKey !== null}
-              onSelect={() => {
-                void handleDviTransportVoucherDownload(
-                  itinerary,
-                );
-              }}
-            >
-              DVI Transport Voucher
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-
-      <Link to={`/confirmed-itinerary/${itinerary.itinerary_plan_ID}`}>
+      {/* View Itinerary */}
+      <Link
+        to={`/confirmed-itinerary/${itinerary.itinerary_plan_ID}`}
+      >
         <Button
           size="sm"
           variant="ghost"
@@ -1150,6 +1234,7 @@ const totalPages =
         </Button>
       </Link>
 
+      {/* Cancel Itinerary */}
       {!isVehicleAgent && (
         <Button
           size="sm"
@@ -1164,6 +1249,7 @@ const totalPages =
           <XCircle className="h-4 w-4 text-red-500" />
         </Button>
       )}
+
     </div>
   </TableCell>
 )}
@@ -1182,6 +1268,17 @@ const totalPages =
                               <div className="text-sm text-[#6c6c6c]">{itinerary.primary_contact_no}</div>
                             </div>
                           </TableCell>
+                          {isVendor && (
+                            <TableCell className="sticky right-0 z-10 min-w-[112px] bg-white text-right">
+                            <div className="flex flex-col items-end gap-2">
+<Button type="button" size="sm" variant="outline"
+                                className="whitespace-nowrap border-violet-200 font-semibold text-violet-700 hover:bg-violet-50"
+                                aria-label={`Show Details for Vendor booking ${itinerary.booking_quote_id}`}
+                                onClick={() => setVendorManageBooking(itinerary)}>Show Details</Button>
+                              <VendorBookingStatusBadge planId={itinerary.itinerary_plan_ID} refreshVersion={vendorStatusRefresh[itinerary.itinerary_plan_ID] ?? 0} />
+                            </div>
+                          </TableCell>
+                          )}
                         </TableRow>
                       ))
                     )}
@@ -1253,6 +1350,14 @@ const totalPages =
         </CardContent>
       </Card>
       {/* Cancellation Dialog */}
+      {isVendor && <VendorConfirmedActions
+        open={vendorManageBooking !== null}
+        onOpenChange={(value) => { if (!value) setVendorManageBooking(null); }}
+        planId={vendorManageBooking?.itinerary_plan_ID ?? null}
+        confirmedPlanId={vendorManageBooking?.confirmed_itinerary_plan_ID ?? null}
+        bookingId={vendorManageBooking?.booking_quote_id ?? ''}
+        onStatusSaved={(savedPlanId) => setVendorStatusRefresh(current => ({ ...current, [savedPlanId]: (current[savedPlanId] ?? 0) + 1 }))}
+      />}
       <CancelItineraryModal
         open={cancelModalOpen}
         onOpenChange={setCancelModalOpen}

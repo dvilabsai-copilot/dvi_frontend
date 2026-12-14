@@ -1,0 +1,34 @@
+name: Travel Expert Latest Itinerary header checks
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'src/pages/itinerary-details/components/TravelExpertItineraryHeader.tsx'
+      - 'src/pages/itinerary-details/components/travelExpertPremiumItinerary.css'
+      - 'src/pages/itinerary-details/components/travelExpertInlineHeaderPolicy.ts'
+      - 'src/pages/itinerary-details/components/travelExpertInlineHeaderPolicy.test.ts'
+      - '.github/workflows/travel-expert-latest-header-pr-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  travel-expert-latest-header:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify compact header policy and source regression guards
+        env:
+          NODE_OPTIONS: --max-old-space-size=1536
+        run: npx vitest run src/pages/itinerary-details/components/travelExpertInlineHeaderPolicy.test.ts --maxWorkers=1 --no-file-parallelism
+      - name: Verify frontend build
+        run: npm run build

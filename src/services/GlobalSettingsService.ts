@@ -1,5 +1,36 @@
 import { api } from "../lib/api";
 
+function normalizeSettingsHtml(
+  value: string | null | undefined,
+): string {
+  const raw = value || "";
+
+  if (!/&(?:amp;)*lt;/i.test(raw)) {
+    return raw;
+  }
+
+  let decoded = raw;
+
+  for (let i = 0; i < 2; i++) {
+    const document = new DOMParser().parseFromString(
+      decoded,
+      "text/html",
+    );
+
+    const next = document.body.textContent || "";
+
+    if (next === decoded) break;
+
+    decoded = next;
+
+    if (/<(?:p|div|span|strong|ul|ol|li)\b/i.test(decoded)) {
+      return decoded;
+    }
+  }
+
+  return raw;
+}
+
 // ---------- Shared DTO helpers (same style as rolePermissionService) ----------
 
 type ListResponseDTO<T> = { data: T[]; meta?: any } | T[];
@@ -109,6 +140,8 @@ type GlobalSettingsDTO = Partial<{
   hotel_hold_final_reminder_minutes: number | string | null;
   tbo_hold_lcd_buffer_days: number | string | null;
   hotel_choose_rate_reuse_minutes?: number | string | null;
+  automatic_hotspot_ai_enabled: boolean;
+  block_oyo_hotels: boolean;
   same_city_hotspot_rank_enabled: number | string | null;
   same_city_hotspot_max_rank: number | string | null;
   same_city_hotspot_base_increment: number | string | null;
@@ -249,6 +282,8 @@ export type GlobalSettings = {
   hotel_hold_final_reminder_minutes: number;
   tbo_hold_lcd_buffer_days: number;
   hotel_choose_rate_reuse_minutes: number;
+  automatic_hotspot_ai_enabled: boolean;
+  block_oyo_hotels?: boolean;
   same_city_hotspot_rank_enabled: number;
   same_city_hotspot_max_rank: number;
   same_city_hotspot_base_increment: number;
@@ -431,6 +466,8 @@ const toGlobalSettings = (r: GlobalSettingsDTO): GlobalSettings => {
     hotel_hold_final_reminder_minutes: Math.max(1, Math.trunc(toNumber(r.hotel_hold_final_reminder_minutes, 15))),
     tbo_hold_lcd_buffer_days: Math.max(0, Math.trunc(toNumber(r.tbo_hold_lcd_buffer_days, 1))),
     hotel_choose_rate_reuse_minutes: Math.max(0, Math.trunc(toNumber(r.hotel_choose_rate_reuse_minutes, 0))),
+    automatic_hotspot_ai_enabled: r.automatic_hotspot_ai_enabled === true,
+    block_oyo_hotels: r.block_oyo_hotels === true,
     same_city_hotspot_rank_enabled: toNumber(r.same_city_hotspot_rank_enabled, 0) === 1 ? 1 : 0,
     same_city_hotspot_max_rank: Math.max(1, Math.trunc(toNumber(r.same_city_hotspot_max_rank, 30))),
     same_city_hotspot_base_increment: Math.max(1, Math.trunc(toNumber(r.same_city_hotspot_base_increment, 10))),
@@ -461,10 +498,21 @@ const toGlobalSettings = (r: GlobalSettingsDTO): GlobalSettings => {
     journey_start_text: r.itinerary_break_time || "",
     between_day_start_text: r.itinerary_hotel_start || "",
     between_day_end_text: r.itinerary_hotel_return || "",
-    hotel_terms_condition: r.hotel_terms_condition || "",
-    vehicle_terms_condition: r.vehicle_terms_condition || "",
-    hotel_voucher_terms: r.hotel_voucher_terms_condition || "",
-    vehicle_voucher_terms: r.vehicle_voucher_terms_condition || "",
+ hotel_terms_condition: normalizeSettingsHtml(
+  r.hotel_terms_condition,
+),
+
+vehicle_terms_condition: normalizeSettingsHtml(
+  r.vehicle_terms_condition,
+),
+
+hotel_voucher_terms: normalizeSettingsHtml(
+  r.hotel_voucher_terms_condition,
+),
+
+vehicle_voucher_terms: normalizeSettingsHtml(
+  r.vehicle_voucher_terms_condition,
+),
 
     local_travel_speed_limit: toNumber(r.itinerary_local_speed_limit, 40),
     outstation_travel_speed_limit: toNumber(r.itinerary_outstation_speed_limit, 60),
@@ -654,8 +702,12 @@ export const globalSettingsService = {
    * PUT /global-settings
    * Body: mapped GlobalSettings → dvi_global_settings columns.
    */
-  async update(payload: GlobalSettings): Promise<GlobalSettings> {
-    const body = fromGlobalSettings(payload);
+  async update(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean, blockOyoHotels?: boolean): Promise<GlobalSettings> {
+    const body = {
+      ...fromGlobalSettings(payload),
+      ...(automaticHotspotAiEnabled !== undefined && { automatic_hotspot_ai_enabled: automaticHotspotAiEnabled }),
+      ...(blockOyoHotels !== undefined && { block_oyo_hotels: blockOyoHotels }),
+    };
     const res = (await api(GLOBAL_BASE, {
       method: "PUT",
       body,
@@ -777,8 +829,8 @@ export async function getGlobalSettings(): Promise<GlobalSettings> {
   return globalSettingsService.get();
 }
 
-export async function updateGlobalSettings(payload: GlobalSettings): Promise<GlobalSettings> {
-  return globalSettingsService.update(payload);
+export async function updateGlobalSettings(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean, blockOyoHotels?: boolean): Promise<GlobalSettings> {
+  return globalSettingsService.update(payload, automaticHotspotAiEnabled, blockOyoHotels);
 }
 
 export async function getStates(countryId?: number): Promise<State[]> {

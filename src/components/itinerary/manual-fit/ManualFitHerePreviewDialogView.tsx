@@ -6,7 +6,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 type FitHereStepStatus = "pending" | "running" | "passed" | "warning" | "failed" | "info" | "PASSED" | "WARNING" | "FAILED";
 
 export function ManualFitHerePreviewDialogView({ context }: { context: Record<string, any> }) {
-  const { AttemptTimelinePreview, FIT_HERE_LOADING_STEPS, acknowledgedRemovedHotspotIds, allRemovalAcknowledged, attempt, attempted, attemptedVisitTime, baseTimeline, buildLoadingSteps, changesRequiredDisplay, config, confirmButtonLabel, confirmLoading, displayedRemovedItems, failedReason, formatPriorityText, getAttemptedTimeLabel, getHotspotDurationLabel, getHotspotTimingLabel, getRemovalExplanationText, getRowName, getRowOperatingHoursLabel, getRowTime, getShortName, getStepIcon, getStepTextClass, hasDisplayedRemovals, hasOpeningHoursRescueAttempts, hasTimingRisk, hasUnauthorizedP3Removal, hasUnauthorizedProtectedRemoval, hasUnprovenProtectedRemoval, hotspotName, isSelectedClosedAtAttemptedTime, loading, loadingStepIndex, name, normalizeFitHereStatus, onClose, onConfirm, onRetry, open, openingHoursRescueAttempts, operating, operatingHours, plannedRemovalIds, reason, removalAcknowledgementLabel, removed, requiresRemovalAcknowledgement, resultMessage, selectedHotspot, selectedHotspotId, selectedOpeningConflict, setAcknowledgedRemovedHotspotIds, setShowRescueAttempts, shouldUseDangerConfirm, showRescueAttempts, timeline, timingRisk, value } = context;
+  const { AttemptTimelinePreview, FIT_HERE_LOADING_STEPS, acknowledgedRemovedHotspotIds, allRemovalAcknowledged, attempt, attempted, attemptedVisitTime, baseTimeline, buildLoadingSteps, changesRequiredDisplay, config, confirmButtonLabel, confirmLoading, displayedRemovedItems, failedReason, formatPriorityText, getAttemptedTimeLabel, getHotspotDurationLabel, getHotspotTimingLabel, getRemovalExplanationText, getRowName, getRowOperatingHoursLabel, getRowTime, getStepIcon, getStepTextClass, hasDisplayedRemovals, hasOpeningHoursRescueAttempts, hasTimingRisk, hasUnauthorizedP3Removal, hasUnauthorizedProtectedRemoval, hasUnprovenProtectedRemoval, hotspotName, isSelectedClosedAtAttemptedTime, loading, loadingStepIndex, name, normalizeFitHereStatus, onClose, onConfirm, onRetry, open, openingHoursRescueAttempts, operating, operatingHours, plannedRemovalIds, reason, removalAcknowledgementLabel, removed, requiresRemovalAcknowledgement, resultMessage, selectedHotspot, selectedHotspotId, selectedOpeningConflict, setAcknowledgedRemovedHotspotIds, setShowRescueAttempts, shouldUseDangerConfirm, showRescueAttempts, timeline, timingRisk, value } = context;
+  const canAcknowledgeRemoval = requiresRemovalAcknowledgement && (
+    attempt?.canConfirm === true ||
+    (isSelectedClosedAtAttemptedTime && attempt?.canForceConflict === true)
+  );
   return (
     <Dialog
       open={open}
@@ -203,20 +207,20 @@ export function ManualFitHerePreviewDialogView({ context }: { context: Record<st
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="mb-3 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                            {changesRequiredDisplay?.title || "Changes Required"}
+                            {attempt?.canConfirm !== true && !canAcknowledgeRemoval && hasDisplayedRemovals ? "Attempted removals (not applied)" : (changesRequiredDisplay?.title || "Changes Required")}
                           </p>
                           <p className="text-xs font-semibold text-slate-600">
                             {changesRequiredDisplay?.removalOrderLabel || "Removal order checked: Priority 3 -> Priority 2 -> Priority 1"}
                           </p>
                         </div>
-                        {requiresRemovalAcknowledgement && !allRemovalAcknowledged ? (
+                        {canAcknowledgeRemoval && !allRemovalAcknowledged ? (
                           <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-bold uppercase text-amber-800">
                             Action needed
                           </span>
                         ) : null}
                       </div>
 
-                      {requiresRemovalAcknowledgement && !allRemovalAcknowledged ? (
+                      {canAcknowledgeRemoval && !allRemovalAcknowledged ? (
                         <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
                           Confirm is locked until you tick the checkbox below.
                         </div>
@@ -287,7 +291,7 @@ export function ManualFitHerePreviewDialogView({ context }: { context: Record<st
                         </p>
                       )}
                       </div>
-                      {requiresRemovalAcknowledgement ? (
+                      {canAcknowledgeRemoval ? (
                         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 shadow-sm">
                           <label className="flex cursor-pointer items-start gap-3 text-sm font-medium text-slate-800">
                           <input
@@ -311,7 +315,7 @@ export function ManualFitHerePreviewDialogView({ context }: { context: Record<st
 
                 <section>
                   <p className="mb-3 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                    Finalized Timeline Preview
+                    {attempt?.canConfirm ? "Finalized Timeline Preview" : "Attempted Timeline"}
                   </p>
 
                   <div
@@ -347,7 +351,7 @@ onClick={() => {
                           <span className="text-[11px] font-medium text-slate-500">Start</span>
                         </div>
 
-                        {timeline.slice(0, 14).map((row: any, index: number) => {
+                        {timeline.map((row: any, index: number) => {
                           const name = getRowName(row);
                           const rowHotspotId = Number(row?.hotspotId || row?.locationId || row?.hotspot_ID || 0);
                           const isManual =
@@ -399,7 +403,7 @@ onClick={() => {
                                             : "text-slate-800",
                                   ].join(" ")}
                                 >
-                                  {getShortName(name)}
+                                  {name}
                                 </span>
 
                                 <span className="mt-1 text-[10px] text-slate-500">
@@ -418,7 +422,7 @@ onClick={() => {
                                   </span>
                                 ) : isManual ? (
                                   <span className="mt-1 text-[10px] font-bold uppercase text-emerald-700">
-                                    Inserted
+                                    {isSelectedInsertedHotspot ? "Selected" : "Manual visit"}
                                   </span>
                                 ) : null}
 
@@ -438,12 +442,6 @@ onClick={() => {
                           );
                         })}
 
-                        <div className="hidden h-px w-8 bg-emerald-200 md:block" />
-
-                        <div className="flex flex-col items-center">
-                          <div className="mb-2 h-3 w-3 rounded-full bg-slate-500" />
-                          <span className="text-[11px] font-medium text-slate-500">Hotel</span>
-                        </div>
                       </div>
                     )}
                     {hasOpeningHoursRescueAttempts ? (
@@ -733,7 +731,7 @@ onClick={() => {
                 }
                 className={shouldUseDangerConfirm ? "bg-red-600 text-white hover:bg-red-700" : "bg-emerald-700 text-white hover:bg-emerald-800"}
               >
-                {confirmButtonLabel}
+                {attempt?.canConfirm === true ? confirmButtonLabel : "Cannot Confirm This Position"}
                 <Sparkles className="ml-2 h-4 w-4" />
               </Button>
             )}

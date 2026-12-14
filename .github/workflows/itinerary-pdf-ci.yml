@@ -1,0 +1,32 @@
+name: Itinerary PDF export verification
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'src/pages/PublicItineraryPage.tsx'
+      - 'src/pages/itinerary-pdf/**'
+      - 'src/pages/itinerary-details/hooks/useItineraryShareActions.ts'
+      - 'src/pages/itinerary-details/components/ItineraryActionButtons.tsx'
+      - '.github/workflows/itinerary-pdf-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  itinerary-pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test PDF formatting, download signalling and image/pagination rules
+        run: npx vitest run src/pages/itinerary-pdf/pdfFormatting.test.ts src/pages/itinerary-pdf/pdfDownloadBridge.test.ts src/pages/itinerary-pdf/pdfRenderPolicy.test.ts src/pages/itinerary-pdf/pdfRenderer.smoke.test.ts --maxWorkers=1 --no-file-parallelism
+      - name: Build frontend
+        run: npm run build

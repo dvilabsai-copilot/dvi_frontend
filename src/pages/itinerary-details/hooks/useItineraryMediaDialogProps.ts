@@ -23,6 +23,8 @@ type MediaDialogOptions = {
   sourcePreviewLoading: MediaProps["source"]["loading"];
   sourcePreviewError: MediaProps["source"]["error"];
   sourcePreviewMarkdown: MediaProps["source"]["markdown"];
+  sourceMap: MediaProps["source"]["map"];
+  sourcePreviewComparison: MediaProps["source"]["comparison"];
   quoteId: string;
   allHotspotsPreviewModal: Omit<MediaProps["allHotspotsPreview"], "onOpenChange" | "formatTime" | "formatDuration">;
   onOpenAllHotspotsPreview: MediaProps["allHotspotsPreview"]["onOpenChange"];
@@ -49,6 +51,8 @@ selectedHotels,
   sourcePreviewLoading,
   sourcePreviewError,
   sourcePreviewMarkdown,
+  sourcePreviewComparison,
+  sourceMap,
   quoteId,
   allHotspotsPreviewModal,
   onOpenAllHotspotsPreview,
@@ -113,7 +117,7 @@ onPreview: onClipboardLegPreview,
 onContinue: onClipboardLegContinue,
 },
 
-source: { open: sourcePreviewOpen, setOpen: setSourcePreviewOpen, heading: sourcePreviewHeading, loading: sourcePreviewLoading, error: sourcePreviewError, markdown: sourcePreviewMarkdown },
+source: { map: sourceMap, open: sourcePreviewOpen, setOpen: setSourcePreviewOpen, heading: sourcePreviewHeading, loading: sourcePreviewLoading, error: sourcePreviewError, markdown: sourcePreviewMarkdown, comparison: sourcePreviewComparison },
     shareEmail: { open: shareModal, setOpen: setShareModal, quoteId },
     allHotspotsPreview: { ...allHotspotsPreviewModal, onOpenChange: onOpenAllHotspotsPreview, formatTime, formatDuration },
   };

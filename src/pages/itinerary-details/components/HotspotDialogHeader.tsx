@@ -21,8 +21,8 @@ export function HotspotDialogHeader({
           <DialogTitle>Fit Here Hotspot List</DialogTitle>
           <DialogDescription>
             {selectedPreviewCityContext === "DESTINATION_CITY"
-              ? `Destination-side hotspots after reaching ${destinationCityLabel}. Preview checks one exact Fit Here position; Auto-Preview checks all valid positions.`
-              : "Select a hotspot, then use Preview for one exact Fit Here position or Auto-Preview for all valid positions."}
+              ? `Destination-side hotspots after reaching ${destinationCityLabel}. Choose an exact position or find a route with AI.`
+              : "Select a hotspot. Use Preview for an exact position or Find fit with AI to see a proposed route."}
           </DialogDescription>
         </div>
         <input

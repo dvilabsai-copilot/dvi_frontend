@@ -178,6 +178,7 @@ export type ItineraryDay = {
   startTime: string; // "12:00 PM"
   endTime: string; // "08:00 PM"
   departureTime?: string | null; // actual departure time shown on final day
+  airportLeisureFitHereEligible?: boolean; // server-owned eligibility; absent means unavailable
   viaRoutes?: ViaRouteItem[];
   segments: ItinerarySegment[];
   needsRebuild?: boolean;
@@ -834,7 +835,20 @@ export type VehiclePricingState = {
   failureReason?: string;
 };
 
+export type AutomaticSightseeingRun = {
+  id: number;
+  state: "queued" | "running" | "finished" | "blocked";
+  placed?: number[];
+  missing?: number[];
+  reason?: string;
+  unresolved?: { days: number[]; reason: string }[];
+  applied?: boolean;
+  usedAi?: boolean;
+  issue?: string;
+};
+
 export type ItineraryDetailsResponse = {
+  automaticOptimization?: { enabled: boolean; selectionEnabled?: boolean; run: AutomaticSightseeingRun | null };
   selectedHotelGroupType?: number | null;
   quoteRevision?: {
     historical: boolean;

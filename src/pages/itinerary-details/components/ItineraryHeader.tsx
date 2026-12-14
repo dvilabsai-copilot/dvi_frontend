@@ -12,6 +12,8 @@ import {
 import { ArrowLeft, Calendar, CreditCard, FileText, Plus, Receipt, Trash2 } from "lucide-react";
 import type { ItineraryDetailsResponse, ItineraryPlanRouteOption } from "../itinerary-details.types";
 import { isItineraryDateExpired } from "../utils/itineraryDateStatus.utils";
+import { TripAdvisor } from "./TripAdvisor";
+import { DestinationStay } from "./DestinationStay";
 
 const formatHeaderDate = (value: string) => {
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -57,6 +59,7 @@ const INVOICE_ELIGIBILITY_START_DATE = "2026-08-15";
 
 interface ItineraryHeaderProps {
   embeddedLeg?: boolean;
+  improveSightseeingAction?: React.ReactNode;
   hideCurrentSummary?: boolean;
   legNumber?: number;
   summaryStickyRef: React.RefObject<HTMLDivElement>;
@@ -79,6 +82,7 @@ handleOpenVoucher: () => void | Promise<void>;
 setVoucherModal: (open: boolean) => void;
   setIncidentalModal: (open: boolean) => void;
   modifyItineraryHref: string;
+  canEditTripSummary?: boolean;
   handleDownloadInvoice: (type: "tax" | "proforma") => void | Promise<void>;
   hotelReadOnly: boolean;
   overallTripCostWithHotels: string;
@@ -311,6 +315,20 @@ return (
                 <span className="text-[#6c6c6c]">)</span>
               </h1>
               <div className="flex flex-wrap gap-2">
+                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
+                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
+                {!props.improveSightseeingAction && ["queued", "running"].includes(itinerary.automaticOptimization?.run?.state ?? "") && (
+                  <span role="status" className="text-sm text-muted-foreground">Optimizing sightseeing…</span>
+                )}
+                {!!itinerary.automaticOptimization?.run?.unresolved?.length && (
+                  <div role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    <p className="font-medium">The saved schedule still needs review</p>
+                    {itinerary.automaticOptimization.run.unresolved.map(({ days, reason }) => (
+                      <p key={days.join(",")}>{reason}</p>
+                    ))}
+                  </div>
+                )}
+                {props.improveSightseeingAction}
                 <a href={backToListHref}>
                   <Button
                     variant="outline"

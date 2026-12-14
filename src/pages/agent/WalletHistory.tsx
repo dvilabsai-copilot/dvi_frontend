@@ -451,7 +451,7 @@ const WalletHistory = () => {
           onClick={() => setTopUpOpen(true)}
           className="bg-gradient-to-r from-[#d64ab7] to-[#8b5cf6] text-white shadow-md hover:opacity-95"
         >
-          + Add Cash Wallet
+          + Add Cash Wallet via Razorpay
         </Button>
       </div>
 
@@ -484,7 +484,7 @@ const WalletHistory = () => {
       <Dialog open={topUpOpen} onOpenChange={setTopUpOpen}>
         <DialogContent className="border-[#eadff6] bg-white">
           <DialogHeader>
-            <DialogTitle className="text-[#4f4766]">Add Cash Wallet</DialogTitle>
+            <DialogTitle className="text-[#4f4766]">Recharge wallet via Razorpay</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="cash-topup-amount" className="text-[#4f4766]">Amount (INR)</Label>

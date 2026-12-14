@@ -79,7 +79,10 @@ import {
 import { useItineraryPlanDates } from "./helpers/useItineraryPlanDates";
 import { useItineraryPlanDefaults } from "./helpers/useItineraryPlanDefaults";
 import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
+import { DepartureLocationLoadStatus } from "./helpers/DepartureLocationLoadStatus";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
+import { TransportTripTypeControl } from "./TransportTripTypeControl";
+import { useTransportTripRouting, type TransportTripType } from "./helpers/useTransportTripRouting";
 import { getAuthenticatedUser } from "@/services/accessControl";
 import { AddLocationDialog } from "@/pages/locations/components/AddLocationDialog";
 import { locationsApi, type CreateLocationPayload } from "@/services/locations";
@@ -104,6 +107,8 @@ import { TravelExpertToursStepInstructions } from "./TravelExpertToursStepInstru
 // };
 
 type ItineraryPlanBlockProps = {
+  transportTripType: TransportTripType;
+  setTransportTripType: (value: TransportTripType) => void;
   travelExpertCabs?: boolean;
   pageMode?: "create-itinerary" | "smart-booking";
   itineraryPreference: "vehicle" | "hotel" | "both";
@@ -168,6 +173,7 @@ startTime: string;
 
   rooms: RoomRow[];
   setRooms: Dispatch<SetStateAction<RoomRow[]>>;
+  onGuestRoomsApplied?: (rooms: RoomRow[]) => void;
   addRoom: () => void;
   removeRoom: (id: number) => void;
   defaultRoomTemplate: RoomTemplate;
@@ -232,6 +238,8 @@ const EMPTY_NEW_AGENT: PendingNewAgentInput = {
   mobile: "",
 };
 export const ItineraryPlanBlock = ({
+  transportTripType,
+  setTransportTripType,
   travelExpertCabs = false,
   pageMode = "create-itinerary",  itineraryPreference,
   setItineraryPreference,
@@ -277,6 +285,7 @@ startTime,
   setBudget,
   rooms,
   setRooms,
+  onGuestRoomsApplied,
   addRoom,
   removeRoom,
   defaultRoomTemplate,
@@ -358,6 +367,8 @@ const showTravelExpertToursCounters =
   isTravelExpertPartnerField &&
   pageMode === "create-itinerary" &&
   itineraryPreference === "both";
+
+// Summary bookmark focus is owned by the main CreateItineraryView.
 const [travelExpertLocationAdd, setTravelExpertLocationAdd] = useState<{
   field: "arrival" | "departure";
   searched: string;
@@ -1125,7 +1136,9 @@ const handleVehicleOnlyTravellerChange = (
     [field]: nextValue,
   };
 
-  setRooms(() => buildVehicleOnlyTravellerRooms(nextCounts));
+  const nextRooms = buildVehicleOnlyTravellerRooms(nextCounts);
+  if (onGuestRoomsApplied) onGuestRoomsApplied(nextRooms);
+  else setRooms(nextRooms);
 };
 const handleToursTravellerChange = (
   field: "adults" | "children" | "infants",
@@ -1238,15 +1251,30 @@ const handleHotelFacilityChange = (vals: string[]) => {
 const {
   agentOptions,
   locationOptions,
+  departureLocationOptions,
+  departureLocationLoading,
+  departureLocationError,
+  retryDepartureLocationOptions,
   hotelCategoryAutoOptions,
   hotelFacilityAutoOptions,
   nationalityOptions,
 } = useItineraryPlanOptions({
+  arrivalLocation,
   agents,
   locations,
   hotelCategoryOptions,
   hotelFacilityOptions,
   nationalities,
+});
+  // DVI_TRIPTYPE: Cabs-only local and one-way routing.
+const transportRouting = useTransportTripRouting({
+  tripType: transportTripType,
+  setTripType: setTransportTripType,
+  enabled: hideTravelExpertCabsDetails,
+  arrivalLocation,
+  departureLocation,
+  setDepartureLocation,
+  standardOptions: departureLocationOptions,
 });
   // DVI_TE_PARTNER_VISIBLE_NAMES_V3_20261107
   // The shared helper previously hid agent.name when an email was available.
@@ -1521,11 +1549,12 @@ const {
 
   {/* ROW 1: Partner above counters for Travel Expert Cabs/Tours */}
 <div
+  data-dvi-transport-trip-row={hideTravelExpertCabsDetails ? "true" : undefined}
   className={
     showTravelExpertToursCounters
       ? "grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
       : hideTravelExpertCabsDetails
-        ? "flex flex-col gap-3"
+        ? "grid grid-cols-1 items-start gap-3"
         : "flex flex-col md:flex-row md:items-start gap-4"
   }
 >
@@ -2037,6 +2066,14 @@ const {
   </div>
 ) : null}
 
+      {hideTravelExpertCabsDetails && (
+        <TransportTripTypeControl
+          value={transportRouting.tripType}
+          onChange={transportRouting.changeTripType}
+          partnerLocked={isAgentLocked}
+        />
+      )}
+
       {/* DVI_TE_TOURS_NATIONALITY_TOP_ONLY_V3 */}
       {showTravelExpertToursCounters && (
         <div
@@ -2169,13 +2206,15 @@ const {
           mode="single"
           value={departureLocation}
           onChange={(value) => setDepartureLocation(value as string)}
-          options={locationOptions}
+          options={departureLocationOptions}
+  completeDepartureDropdown
           placeholder="Choose Location"
           noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
           onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
             ? (searched) => setTravelExpertLocationAdd({ field: "departure", searched })
             : undefined}
         />
+<DepartureLocationLoadStatus loading={departureLocationLoading} error={departureLocationError} onRetry={retryDepartureLocationOptions} />
         {validationErrors?.departureLocation && (
           <p className="mt-1 text-xs text-red-600">{validationErrors.departureLocation}</p>
         )}
@@ -2216,6 +2255,7 @@ className="h-9"
         <TravelExpertToursRoomsGuests
           rooms={rooms}
           setRooms={setRooms}
+          onApplyRooms={onGuestRoomsApplied}
           defaultRoomTemplate={defaultRoomTemplate}
         />
       </div>
@@ -2283,7 +2323,7 @@ className="h-9"
 
       {/* DVI_CABS_LAYOUT_MOVE_V1: guest counts beside Partner */}
       {hideTravelExpertCabsDetails && (
-        <div className="w-full min-w-0 md:flex-1">
+        <div data-dvi-transport-trip-guests="true" className="w-full min-w-0 md:flex-1">
 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
               <Label className="text-sm block mb-1">
@@ -2316,10 +2356,10 @@ className="h-9"
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 0–5)"
-    value={vehicleOnlyTravellerTotals.children}
+    value={vehicleOnlyTravellerTotals.infants}
     min={0}
     max={5}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
   />
 ) : (
 <Input
@@ -2341,10 +2381,10 @@ className="h-9"
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 5–11)"
-    value={vehicleOnlyTravellerTotals.infants}
+    value={vehicleOnlyTravellerTotals.children}
     min={0}
     max={11}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
   />
 ) : (
 <Input
@@ -2406,7 +2446,7 @@ className="h-9"
           prioritizeTransportLocations
   mode="single"
   value={arrivalLocation}
-  onChange={(val) => setArrivalLocation(val as string)}
+  onChange={(val) => transportRouting.changeArrival(val as string, setArrivalLocation)}
   options={locationOptions}
   placeholder="Choose Location"
   noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
@@ -2435,14 +2475,51 @@ className="h-9"
           prioritizeTransportLocations
   mode="single"
   value={departureLocation}
-  onChange={(val) => setDepartureLocation(val as string)}
-  options={locationOptions}
+  onChange={(val) => transportRouting.changeDeparture(val as string)}
+  options={hideTravelExpertCabsDetails ? transportRouting.options : departureLocationOptions}
+  completeDepartureDropdown
   placeholder="Choose Location"
-  noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
-  onNoResultsAddLocation={isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
+  noResultsMessage={hideTravelExpertCabsDetails && transportRouting.tripType === "local" ? "Only verified same-city destinations are available." : LOCATION_NOT_AVAILABLE_MESSAGE}
+  onNoResultsAddLocation={!(hideTravelExpertCabsDetails && transportRouting.tripType === "local") && isTravelExpertPartnerField && pageMode === "create-itinerary" && onLocationCreated
     ? (searched) => setTravelExpertLocationAdd({ field: "departure", searched })
     : undefined}
+  disabled={hideTravelExpertCabsDetails && (
+      (!arrivalLocation && transportRouting.tripType !== "outstation") ||
+      (transportRouting.tripType === "local" &&
+        (transportRouting.localLoading ||
+         transportRouting.localError ||
+         transportRouting.options.length === 0))
+    )}
 />
+{(!hideTravelExpertCabsDetails || transportRouting.tripType !== "local") && (
+      <DepartureLocationLoadStatus loading={departureLocationLoading} error={departureLocationError} onRetry={retryDepartureLocationOptions} />
+    )}
+
+{hideTravelExpertCabsDetails && transportRouting.tripType === "local" && (
+  <div className="mt-1 text-[11px] text-slate-600" aria-live="polite">
+    {!arrivalLocation
+      ? "Select Arrival first to see verified local departure places."
+      : transportRouting.localLoading
+        ? "Loading destinations within the selected city..."
+        : transportRouting.localError
+          ? "Local destination lookup failed."
+          : transportRouting.options.length === 0
+            ? "No same-city destinations are configured for this arrival."
+            : "Showing " + transportRouting.options.length + " verified local location(s)."}
+    {transportRouting.localError && (
+      <button type="button" onClick={transportRouting.retryLocal}
+        className="ml-2 font-semibold text-pink-700 underline">
+        Retry
+      </button>
+    )}
+  </div>
+)}
+{hideTravelExpertCabsDetails && transportRouting.tripType === "transfer" && (
+  <p className="mt-1 text-[11px] text-slate-600">
+    One Way: select one pickup and a different drop-off location.
+  </p>
+)}
+
             {validationErrors?.departureLocation && (
               <p className="mt-1 text-xs text-red-500">
                 {validationErrors.departureLocation}
@@ -3583,10 +3660,10 @@ day:
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 0–5)"
-    value={vehicleOnlyTravellerTotals.children}
+    value={vehicleOnlyTravellerTotals.infants}
     min={0}
     max={5}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
   />
 ) : (
 <Input
@@ -3608,10 +3685,10 @@ day:
               {isTravelExpertCabsDatePicker ? (
   <TravellerCounterField
     label="Children (Age 5–11)"
-    value={vehicleOnlyTravellerTotals.infants}
+    value={vehicleOnlyTravellerTotals.children}
     min={0}
     max={11}
-    onChange={(nextValue) => handleVehicleOnlyTravellerChange("infants", nextValue)}
+    onChange={(nextValue) => handleVehicleOnlyTravellerChange("children", nextValue)}
   />
 ) : (
 <Input

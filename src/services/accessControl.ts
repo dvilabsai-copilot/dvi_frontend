@@ -99,6 +99,10 @@ export function getAuthenticatedRoleId(
   return Number(user?.roleID ?? user?.role ?? 0) || 0;
 }
 
+export function canManuallyCreditWallet(): boolean {
+  return !isImpersonationBrowserSession() && getAuthenticatedRoleId() === USER_ROLES.ADMIN;
+}
+
 /** Travel Expert UI presentation only. This helper does NOT grant API permissions. */
 export function isTravelExpertUIAccount(
   user: AuthTokenPayload | null = getAuthenticatedUser(),
@@ -642,6 +646,10 @@ const cleanPath =
 
 if (isPath(cleanPath, "/settings/advertisements")) {
   return role === USER_ROLES.ADMIN;
+}
+if (isPath(cleanPath, "/sightseeing-templates") || isPath(cleanPath, "/destination-intelligence")) {
+  return role === USER_ROLES.ADMIN && !isImpersonationBrowserSession() &&
+    (window.location.hostname === "staging.dvi.travel" || import.meta.env.DEV);
 }
 if (isPath(cleanPath, "/transport-allocation")) {
   return role === USER_ROLES.ADMIN;

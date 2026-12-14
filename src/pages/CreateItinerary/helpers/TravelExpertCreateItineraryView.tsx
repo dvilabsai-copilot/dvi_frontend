@@ -32,6 +32,8 @@ import { getAuthenticatedRoleId, getAuthenticatedUser, isTravelExpertUIAccount }
 import { USER_ROLES } from "@/constants/systemRoles";
 import { SmartBookingPackages } from "./SmartBookingPackages";
 import "./travelExpertCabs.css";
+import { getItinerarySummaryEditSection, findItinerarySummaryBookmark, openItinerarySummaryBookmark } from "./itinerarySummaryBookmark";
+import "./itinerarySummaryBookmark.css";
 import { getAuthenticatedUser as getHotelFlowUser, getAuthenticatedRoleId as getHotelFlowRoleId } from "@/services/accessControl";
 import { USER_ROLES as HOTEL_FLOW_ROLES } from "@/constants/systemRoles";
 
@@ -54,7 +56,7 @@ departureLocation,
 setDepartureLocation,
     calendarLocationNames,
     itineraryTypes, itineraryTypeSelect, setItineraryTypeSelect,
-    itineraryPreference, setItineraryPreference, travelTypes, arrivalType, setArrivalType,
+    itineraryPreference, setItineraryPreference, transportTripType, setTransportTripType, travelTypes, arrivalType, setArrivalType,
     departureType, setDepartureType, entryTicketOptions, entryTicketRequired,
     setEntryTicketRequired, budget, setBudget, rooms, setRooms, addRoom, removeRoom,
     defaultRoomTemplate, setDefaultRoomTemplate,
@@ -90,7 +92,7 @@ transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes,
     setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
     continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
     /* DVI_TE_VIA_450_INLINE_ERROR_V1 */ viaValidationError, clearViaValidationError,
-    viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+    viaRoutesLoading, viaRoutesError, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
   } = context;
   // Hide the original itinerary/route editor only for the authorized
   // Travel Expert hotel-search view. Never change other roles or modes.
@@ -1156,6 +1158,11 @@ const isTravelExpertTours =
       Number(layoutUser?.permissionRoleId ?? 0) === 3 &&
       Number(layoutUser?.staffId ?? layoutUser?.staff_id ?? 0) > 0));
 const isVehicleFirstTravelExpert = isTravelExpertCabs || isTravelExpertTours;
+// Explicit summary edits outrank guided progression, including embedded route forms.
+const dviSummaryBookmarkSearch = String(context.editSummaryBookmarkSearch ?? "");
+const dviSummaryBookmarkSection = isVehicleFirstTravelExpert
+  ? getItinerarySummaryEditSection(dviSummaryBookmarkSearch) : null;
+const dviHasSummaryBookmark = dviSummaryBookmarkSection !== null;
 
 // DVI_TE_TOURS_ROUTE_TIMELINE_ONE_FILE_V3: display-only Tours header.
 const showToursTimelineV3 =
@@ -1211,6 +1218,7 @@ const dviAutoVehicleStartTimerRef = useRef<number | null>(null);
 const dviAutoRouteTimeoutRef = useRef<number | null>(null);
 
 const dviUpperPlanComplete = Boolean(
+  !dviHasSummaryBookmark &&
   (isTravelExpertTours || isTravelExpertCabs) &&
   !isSaving &&
   (agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId)) &&
@@ -1503,7 +1511,7 @@ useEffect(() => {
     formComplete: autoScrollFormComplete,
     vehicleSignature: autoScrollVehicleSignature,
   };
-  if (!mode || !previous.initialized || previous.mode !== mode) return;
+  if (dviHasSummaryBookmark || !mode || !previous.initialized || previous.mode !== mode) return;
   // V9: the Vehicle -> Route handoff is controlled by one 7-second timer.
   if (mode === "cabs") return;
 
@@ -1527,6 +1535,7 @@ useEffect(() => {
   }, 200);
   return () => window.clearTimeout(timer);
 }, [
+  dviHasSummaryBookmark,
   isTravelExpertCabs,
   isTravelExpertTours,
   autoScrollFormComplete,
@@ -1565,7 +1574,7 @@ const toursCompletedStage = !toursPartnerReady ? 0
 
 useEffect(() => {
   const progress = toursScrollStageRef.current;
-  if (!isTravelExpertTours) {
+  if (dviHasSummaryBookmark || !isTravelExpertTours) {
     progress.initialized = false;
     progress.stage = 0;
     return;
@@ -1645,7 +1654,7 @@ useEffect(() => {
     window.removeEventListener('wheel', stopOnUserScroll);
     window.removeEventListener('touchstart', stopOnUserScroll);
   };
-}, [isTravelExpertTours, toursCompletedStage]);
+}, [dviHasSummaryBookmark, isTravelExpertTours, toursCompletedStage]);
 // DVI_SAVE_FREEZE_V6: only the approved login roles are affected. Agent remains unchanged.
 const authenticatedFreezeRole = getAuthenticatedRoleId();
 const freezeEnabledForRole =
@@ -1703,6 +1712,47 @@ const dviHandleSaveAndContinue = async () => {
 };
 // Separate refs, no extra route wrapper or mismatched JSX tags.
 const dviFreezePlanRef = useRef<HTMLFieldSetElement | null>(null);
+// Explicit bookmark navigation: wait for the saved plan, then open once.
+const dviSummaryBookmarkOpenedRef = useRef<string | null>(null);
+const dviSummaryBookmarkReady = context.editSummaryBookmarkReady === true;
+useEffect(() => {
+  if (!dviSummaryBookmarkSection || context.embeddedDraft) {
+    dviSummaryBookmarkOpenedRef.current = null;
+    return;
+  }
+  if (!dviSummaryBookmarkReady) return;
+  const key = dviSummaryBookmarkSearch + (isTravelExpertCabs ? "|cabs" : "|tours");
+  if (dviSummaryBookmarkOpenedRef.current === key) return;
+  let frame = 0;
+  let attempts = 0;
+  let highlightTimer: number | undefined;
+  let activeField: HTMLElement | undefined;
+  let cancelled = false;
+  const reveal = () => {
+    if (cancelled || dviSummaryBookmarkOpenedRef.current === key) return;
+    const root = dviFreezePlanRef.current;
+    const field = root && findItinerarySummaryBookmark(root, dviSummaryBookmarkSection, isTravelExpertCabs);
+    if (!field || !openItinerarySummaryBookmark(field, dviSummaryBookmarkSection, isTravelExpertCabs)) {
+      if (++attempts < 120) frame = window.requestAnimationFrame(reveal);
+      return;
+    }
+    dviSummaryBookmarkOpenedRef.current = key;
+    activeField = field;
+    field.dataset.dviSummaryBookmarkActive = "true";
+    highlightTimer = window.setTimeout(() => { delete field.dataset.dviSummaryBookmarkActive; }, 2500);
+  };
+  const stop = () => { cancelled = true; window.cancelAnimationFrame(frame); };
+  window.addEventListener("wheel", stop, { passive: true });
+  window.addEventListener("touchstart", stop, { passive: true });
+  frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(reveal); });
+  return () => {
+    stop();
+    window.removeEventListener("wheel", stop);
+    window.removeEventListener("touchstart", stop);
+    if (highlightTimer !== undefined) window.clearTimeout(highlightTimer);
+    if (activeField) delete activeField.dataset.dviSummaryBookmarkActive;
+  };
+}, [dviSummaryBookmarkSection, dviSummaryBookmarkSearch, dviSummaryBookmarkReady, isTravelExpertCabs, context.embeddedDraft]);
 const dviFreezeRouteRef = useRef<HTMLDivElement | null>(null);
 useEffect(() => {
   const controls = [dviFreezePlanRef.current, dviFreezeRouteRef.current];
@@ -2162,6 +2212,8 @@ return (
 )}
 <fieldset ref={dviFreezePlanRef} disabled={isItinerarySaveFrozen} className="contents" data-dvi-save-freeze={isItinerarySaveFrozen ? "locked" : "editable"}>
 <ItineraryPlanBlock
+  transportTripType={transportTripType}
+  setTransportTripType={setTransportTripType}
   travelExpertCabs={isTravelExpertCabs}
   pageMode={pageMode}
   agents={agents}
@@ -2195,6 +2247,7 @@ return (
         setBudget={setBudget}
         rooms={rooms}
         setRooms={setRooms}
+        onGuestRoomsApplied={context.onGuestRoomsApplied}
         addRoom={addRoom}
         removeRoom={removeRoom}
         defaultRoomTemplate={defaultRoomTemplate}
@@ -2695,6 +2748,8 @@ enableToursOptimization={
         onOpenChange={handleViaDialogOpenChange}
         routes={viaRoutes}
         loading={viaRoutesLoading}
+        routesLoadError={viaRoutesError}
+        onRetryRoutes={() => { if (activeViaRouteRow) void openViaRoutes(activeViaRouteRow); }}
         activeRoute={
           activeViaRouteRow
             ? {
@@ -2707,6 +2762,7 @@ enableToursOptimization={
             : null
         }
         initialIds={activeViaRouteIds}
+        initialHotspotSelections={activeViaRouteRow?.via_hotspot_selections}
         maxRoutes={25}
         onSubmit={handleViaDialogSubmit}
       />

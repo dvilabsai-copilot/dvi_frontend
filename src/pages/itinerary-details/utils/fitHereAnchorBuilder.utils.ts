@@ -25,6 +25,37 @@ export function buildFitHereAnchorForTimelineRow(
   const next = day.segments[index + 1] || null;
   if (!current) return null;
 
+  // A transfer-only departure day can omit the synthetic start row.
+  // Offer the existing first-attraction intent inside generated leisure only.
+  const visibleRows = day.segments.filter((segment) => segment.type !== "hotspot");
+  const terminalTravel = visibleRows[1];
+  if (
+    current.type === "break" &&
+    current.location.trim() === "Leisure / Shopping Time" &&
+    visibleRows.length === 2 &&
+    visibleRows[0] === current &&
+    terminalTravel?.type === "travel" &&
+    day.airportLeisureFitHereEligible === true &&
+    Boolean(current.timeRange?.trim())
+  ) {
+    return {
+      anchorType: "BETWEEN_ROWS",
+      anchorIndex: 0,
+      anchorIntent: "AFTER_START",
+      anchorFrom: day.departure || "Route Start",
+      anchorTo: terminalTravel.to,
+      anchorLabel: "During leisure time, before airport transfer",
+      anchorTimeRange: current.timeRange,
+      afterRowType: current.type,
+      beforeRowType: terminalTravel.type,
+      afterHotspotId: null,
+      afterRouteHotspotId: null,
+      beforeHotspotId: null,
+      beforeRouteHotspotId: null,
+      isBeforeHotel: false,
+    };
+  }
+
   if (options.isStartSegment(current)) {
     const nextAttraction = options.findNextAttraction(day, index);
     return {

@@ -1,10 +1,21 @@
+import { USER_ROLES } from "@/constants/systemRoles";
+import { ApiError } from "@/lib/api";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { explicitSelectedViaHotspotIds, selectedGroupsForRoute } from "./viaRouteSelectedOnlyPayload";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { HotelArrivalPolicyRequest } from "@/services/itinerary";
 import type { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { parseDDMMYYYY, toISOFromDDMMYYYY, toISOFromDDMMYYYYAndTime } from "./itineraryUtils";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { isAddRouteStartValid } from "./addRoutePrefill.utils";
+import { transportTripTypePlanField } from "./transportTripTypePersistence";
 import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
+
+export type ArrivalPolicySaveDecision = {
+  previousDayBillingDecisionProvided: boolean;
+  previousDayBillingConfirmed: boolean;
+  reviewRequired?: boolean;
+};
 
 export function useCreateItinerarySave(context: Record<string, any>) {
   const {
@@ -42,6 +53,7 @@ export function useCreateItinerarySave(context: Record<string, any>) {
     noOfNights,
     noOfDays,
     specialInstructions,
+    transportTripType,
 itineraryPlanId,
 continueFromPlanId,
 buildTravellers,
@@ -527,6 +539,11 @@ const routes = activeRouteDetails.map((r, index) => {
     via_routes: routeChanged
       ? []
       : r.via_routes || [],
+    // Child legs must transmit explicit cleared groups too, not just nonempty selections.
+    ...(!routeChanged && (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN)
+      ? { via_selected_hotspot_ids: explicitSelectedViaHotspotIds(r),
+          via_hotspot_selections: selectedGroupsForRoute(r) }
+      : {}),
   };
 });
 
@@ -605,6 +622,7 @@ const meal_plan_code = shouldUseMealPlan
   departure_point: departureLocation || "",
 
   itinerary_preference,
+  ...transportTripTypePlanField(itineraryPreference, transportTripType),
     itinerary_type,
     preferred_hotel_category,
     hotel_facilities,
@@ -810,6 +828,7 @@ const runArrivalPolicyGate = async (
 
 
   request: HotelArrivalPolicyRequest,
+  canReviewAfterSave = false,
 ): Promise<boolean> => {
   setIsResolvingArrivalPolicy(true);
   try {
@@ -821,6 +840,16 @@ const runArrivalPolicyGate = async (
     return true;
   } catch (e: any) {
     console.error("Failed to resolve arrival policy in create itinerary", e);
+
+    if (canReviewAfterSave && (e instanceof TypeError ||
+      (e instanceof ApiError && (e.status === 408 || e.status === 429 || e.status >= 500)))) {
+      applyArrivalPolicyDecision({
+        previousDayBillingDecisionProvided: false,
+        previousDayBillingConfirmed: false,
+        reviewRequired: true,
+      });
+      return true;
+    }
 
     if (allowArrivalPolicyFetchFallback) {
       console.warn(
@@ -913,7 +942,7 @@ const continueToRouteConfirmation = () => {
       return;
     }
 
-    const canProceed = await runArrivalPolicyGate(request);
+    const canProceed = await runArrivalPolicyGate(request, true);
     if (!canProceed) return;
 
     continueToRouteConfirmation();

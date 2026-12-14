@@ -56,6 +56,8 @@ type AutoSuggestSelectProps = {
   prioritizeAgentName?: boolean;
   portalDropdown?: boolean;
   dropdownPlacement?: "auto" | "top" | "bottom";
+  // DVI_COMPLETE_DEPARTURE_DROPDOWN_V4; only for Departure fields in itinerary planning.
+  completeDepartureDropdown?: boolean;
 };
 
 function AutoSuggestDropdownHost({
@@ -95,6 +97,7 @@ prioritizeTransportLocations = false,
 prioritizeAgentName = false,
 portalDropdown = false,
 dropdownPlacement = "auto",
+completeDepartureDropdown = false,
     },
     ref
   ) => {
@@ -359,25 +362,46 @@ dropdownPlacement = "auto",
       document.removeEventListener("mousedown", handleClick as EventListener);
   }, [open]);
 
-  // Scroll highlighted option into view
+  // DVI_DEPARTURE_DROPDOWN_SCROLL_BOUNDARY_V5
+  // V4 added a count/header ABOVE the scroll list. Using el.offsetTop (whose
+  // reference frame is not the scroll list) clipped the first item under it.
+  // Correct only the opt-in Departure variant; leave all other selectors as-is.
 useEffect(() => {
   if (!open) return;
 
   const el = optionRefs.current[highlightIndex];
   const container = el?.parentElement;
+  if (!el || !container) return;
 
-  if (el && container) {
-    const topPadding = 30;
-    const safeTopGap = 20;
-
-    const scrollTop = Math.max(0, el.offsetTop - topPadding - safeTopGap);
-
-    container.scrollTo({
-      top: scrollTop,
-      behavior: "smooth",
-    });
+  if (completeDepartureDropdown) {
+    // Opening an unfiltered dropdown must show the very first option fully.
+    if (highlightIndex === 0) {
+      container.scrollTop = 0;
+      return;
+    }
+    // Compare viewport rectangles in the SAME coordinate space and only
+    // scroll if the keyboard-highlighted option is genuinely outside view.
+    const listRect = container.getBoundingClientRect();
+    const optionRect = el.getBoundingClientRect();
+    const topEdge = listRect.top + 4;
+    const bottomEdge = listRect.bottom - 4;
+    const scrollDelta = optionRect.top < topEdge
+      ? optionRect.top - topEdge
+      : optionRect.bottom > bottomEdge
+        ? optionRect.bottom - bottomEdge
+        : 0;
+    if (scrollDelta !== 0) {
+      container.scrollTop = Math.max(0, container.scrollTop + scrollDelta);
+    }
+    return;
   }
-}, [highlightIndex, open]);
+
+  // Preserve the pre-existing behaviour for all other AutoSuggest controls.
+  const topPadding = 30;
+  const safeTopGap = 20;
+  const scrollTop = Math.max(0, el.offsetTop - topPadding - safeTopGap);
+  container.scrollTo({ top: scrollTop, behavior: "smooth" });
+}, [highlightIndex, open, completeDepartureDropdown]);
   const renderLabelForValue = (val: string) => {
     const opt = options.find((o) => o.value === val);
     return opt ? opt.label : val;
@@ -597,7 +621,13 @@ useEffect(() => {
             </div>
           )}
 
-          <div className="max-h-40 overflow-y-auto border border-[#f0e7ff] rounded-md">
+          {completeDepartureDropdown && (
+            <div className="mb-2 flex min-h-6 items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50 px-2 py-1 text-[11px] text-slate-600" aria-live="polite">
+              <span className="truncate font-medium">{query.trim() ? "Search results" : "Available locations"}</span>
+              <span className="shrink-0 tabular-nums">{filteredOptions.length} location{filteredOptions.length === 1 ? "" : "s"}</span>
+            </div>
+          )}
+          <div className={`${completeDepartureDropdown ? "max-h-64" : "max-h-40"} overflow-y-auto border border-[#f0e7ff] rounded-md`}>
           {filteredOptions.length === 0 ? (
   <div className="px-3 py-2 text-xs text-muted-foreground">
     {query.trim() ? noResultsMessage : "No results"}

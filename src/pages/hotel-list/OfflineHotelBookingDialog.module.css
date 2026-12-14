@@ -1107,3 +1107,30 @@
 .fullWidthWorkspace .expandedStayPanels {padding:10px 14px;gap:8px}
 .fullWidthWorkspace .expandedContact {flex:1 1 100%;width:100%;max-width:none;min-width:0}
 @media(max-width:767px){.fullWidthWorkspace .stayTable{min-width:850px}}
+
+/* DVI offline booking V3: preserve intrinsic hotel table height. */
+.workspace.fullWidthWorkspace:has(> .paymentHost) {
+  overflow-x: hidden;
+  overflow-y: auto;
+  min-height: 0;
+}
+.workspace.fullWidthWorkspace:has(> .paymentHost) > .editor {
+  display: block !important;
+  flex: 0 0 auto;
+  height: auto;
+  overflow: visible;
+}
+.workspace.fullWidthWorkspace:has(> .paymentHost) > .editor > .editorScroll {
+  display: block;
+  flex: 0 0 auto;
+  height: auto;
+  min-height: min-content;
+  max-height: none;
+  overflow: visible;
+}
+.workspace.fullWidthWorkspace:has(> .paymentHost) > .autoSaveStatus,
+.workspace.fullWidthWorkspace:has(> .paymentHost) > .paymentHost {
+  flex: 0 0 auto;
+}
+.autoSaveStatus { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: .75rem; }
+.paymentHost { min-width: 0; padding: 8px 0 12px; }

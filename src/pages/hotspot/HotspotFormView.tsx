@@ -7,20 +7,42 @@ import { useLocation } from "react-router-dom";
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { HotspotGalleryCaption } from "@/components/HotspotGalleryCaption";
+import { hotspotGalleryCreditUrl } from "@/lib/hotspotGalleryCredit";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
+import { HotspotAiAction, HotspotAiPanel } from "./HotspotAiPanel";
+import type { HotspotAiEnrichment } from "./useHotspotAiEnrichment";
+import type { HotspotGalleryPhoto } from "./hotspotGalleryPhotos";
+import { HotspotAiGallery } from "./HotspotAiGallery";
 type OpeningSlot = { start: string; end: string };
 type OpeningDay = { is24Hours?: boolean; closed24Hours?: boolean; timeSlots: OpeningSlot[] };
 export const HotspotFormView = ({ context }: { context: Record<string, any> }) => {
-  const { navigate, isEdit, form, setForm, options, loading, hotspotTypeInput, setHotspotTypeInput, locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput, setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef, onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered, addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm, DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay, handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm, setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit } = context;
+  const { navigate, isEdit, form, setForm, options, loading, locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput, setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef, onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered, addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm, DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay, handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm, setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit } = context;
   const { timingSaving, saveOpeningHoursOnly, hideAdminAccountsHotspotFields } = context; // DVI HOTSPOT SA ACCOUNTS HIDE V2
   const location = useLocation();
+  const hotspotAi: HotspotAiEnrichment | undefined = context.hotspotAi;
+  const ai = /^\/hotspots\/(?:new|\d+\/edit)\/?$/i.test(location.pathname) && hotspotAi?.enabled ? hotspotAi : undefined;
+  const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading || timingSaving} />;
+  const queuedPhotos: HotspotGalleryPhoto[] = context.queuedPhotos ?? [];
+  const venue = ai?.current?.result?.status !== "duplicate" ? ai?.current?.result?.venue : undefined;
+  const galleryName = venue?.name ?? ai?.name;
+  const galleryCity = venue?.city ?? ai?.cityHint;
+  const editAiPanel = isEdit && ai && (
+    <HotspotAiPanel ai={ai} disabled={loading || timingSaving} className="col-span-full md:order-last" />
+  );
+  function updateOptionalDefault(field: "duration" | "rating", value: string | number) {
+    ai?.markEdited(field);
+    setForm((previous: any) => ({ ...previous, [field]: value }));
+  }
   const isDviHotspotAddHeader = hideAdminAccountsHotspotFields && !isEdit &&
     /^\/hotspots\/new\/?$/.test(location.pathname.toLowerCase());
   const isTravelExpertAddHotspot = isDviHotspotAddHeader && isTravelExpertUIAccount();
   const [dviHotspotAddSlot, setDviHotspotAddSlot] = useState<HTMLElement | null>(null);
+  const [galleryPreview, setGalleryPreview] = useState<string>();
   useEffect(() => {
     setDviHotspotAddSlot(isDviHotspotAddHeader
       ? document.getElementById("dvi-hotspot-add-header-slot")
@@ -241,6 +263,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     required
                     placeholder="Hotspot Name"
                   />
+                  {aiAction}
                 </div>
           
             <div>
@@ -280,9 +303,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                 id="duration"
                 type="text"
                 value={form.duration || "01:00"}
-                onChange={(e) =>
-                  setForm({ ...form, duration: (e.target as HTMLInputElement).value })
-                }
+                onChange={(e) => updateOptionalDefault("duration", e.target.value)}
                 onBlur={(e) => {
                   const normalized = normalizeDurationHHmm((e.target as HTMLInputElement).value);
                   if (normalized !== form.duration) {
@@ -302,7 +323,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
     <div className="px-6 py-3">
       {isDviHotspotAddHeader && !isTravelExpertAddHotspot && dviHotspotAddSlot &&
         createPortal(dviHotspotQuickFields, dviHotspotAddSlot)}
-      <form id="dvi-hotspot-add-form" onSubmit={handleSubmit} className="space-y-6">
+      <form id="dvi-hotspot-add-form" onSubmit={handleSubmit} noValidate={isEdit} className="space-y-6">
         {/* ----------------------------- Basic Info ---------------------------- */}
         {/* DVI HOTSPOT ADD SECTION ORDER V11: description, locations and media before entry costs (Add only) */}
         {/* DVI HOTSPOT ADD COMPACT AND MONDAY ALL DAYS V12: Add-only compact card, gallery and Monday action */}
@@ -326,6 +347,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               {dviHotspotQuickFields}
             </div>
           )}
+          {isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading} onUseExisting={context.useExistingHotspot} />}
 
           {/* DVI HOTSPOT SA ACCOUNTS FIRST ROWS V6: four aligned inputs per row for Super Admin / Accounts only */}
           {hideAdminAccountsHotspotFields ? (
@@ -342,8 +364,10 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     required
                     placeholder="Hotspot Name"
                   />
+                  {aiAction}
                 </div>
                 )}
+                {editAiPanel}
                 <div>
                   <Label htmlFor="adultCost">Adult Entry Cost (₹)*</Label>
                   <Input
@@ -426,7 +450,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     type="number"
                     step={0.1}
                     value={form.rating ?? 0}
-                    onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                    onChange={(e) => updateOptionalDefault("rating", Number(e.target.value))}
                     placeholder="Rating"
                     required
                   />
@@ -446,19 +470,17 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                               required
                               placeholder="Hotspot Name"
                             />
+                            {aiAction}
                           </div>
+                          {editAiPanel}
                           {!hideAdminAccountsHotspotFields && (
               <div>
                             <Label htmlFor="type">Hotspot Type *</Label>
                             <Input
                               id="type"
                               list="hotspot-type-options"
-                              value={hotspotTypeInput}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setHotspotTypeInput(v);
-                                setForm({ ...form, type: v || null });
-                              }}
+                              value={form.type ?? ""}
+                              onChange={(e) => setForm({ ...form, type: e.target.value || null })}
                               placeholder="Choose Hotspot Type"
                               required
                             />
@@ -556,7 +578,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                               type="number"
                               step={0.1}
                               value={form.rating ?? 0}
-                              onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                              onChange={(e) => updateOptionalDefault("rating", Number(e.target.value))}
                               placeholder="Rating"
                               required
                             />
@@ -604,9 +626,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                 id="duration"
                 type="text"
                 value={form.duration || "01:00"}
-                onChange={(e) =>
-                  setForm({ ...form, duration: (e.target as HTMLInputElement).value })
-                }
+                onChange={(e) => updateOptionalDefault("duration", e.target.value)}
                 onBlur={(e) => {
                   const normalized = normalizeDurationHHmm((e.target as HTMLInputElement).value);
                   if (normalized !== form.duration) {
@@ -620,6 +640,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
             </div>
           </div>
           )}
+
+          {!isEdit && !isDviHotspotAddHeader && ai && <HotspotAiPanel ai={ai} disabled={loading || timingSaving} />}
 
           {/* Row 5 — DVI HOTSPOT SA ACCOUNTS HIDE LANDMARK ADDRESS V3 */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -685,6 +707,27 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                   {pendingGalleryFiles.length} image(s) queued for upload on save.
                 </p>
               )}
+              {!!queuedPhotos.length && (
+                <div className="mt-2 space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    {queuedPhotos.length} suggested {queuedPhotos.length === 1 ? "photo" : "photos"} queued for upload on {isEdit ? "update" : "save"}.
+                  </p>
+                  <ul className="space-y-1.5">
+                    {queuedPhotos.map(photo => (
+                      <li key={photo.id} className="flex items-center gap-2 rounded-md border p-1.5">
+                        <img src={photo.url} alt="" loading="lazy" className="h-10 w-14 shrink-0 rounded object-contain" />
+                        <span className="min-w-0 flex-1 break-words text-xs">{photo.title}</span>
+                        {context.isQueuedPhotoUploaded(photo) ? <span className="text-xs">Uploaded</span> : (
+                          <Button type="button" size="sm" variant="ghost" disabled={loading}
+                            aria-label={`Remove queued photo ${photo.title}`} onClick={() => context.onRemoveQueuedPhoto(photo)}>
+                            Remove
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
             <div>
               <Label htmlFor="videoUrl">Hotspot Video URL *</Label>
@@ -698,25 +741,37 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
             </div>
           </div>
 
+          {ai && (
+            <section id="hotspot-gallery-photos" tabIndex={-1} aria-label="Gallery photo suggestions" className="scroll-mt-16 rounded-md">
+              {galleryName && galleryName.length >= 2 && galleryCity ? (
+                <HotspotAiGallery key={JSON.stringify([galleryName, galleryCity])}
+                  venue={{ name: galleryName, city: galleryCity }} disabled={loading || timingSaving}
+                  queued={queuedPhotos} onQueue={context.onQueuePhotos}
+                  editId={isEdit ? form.id : undefined} currentVideoUrl={form.videoUrl}
+                  onUseVideo={videoUrl => setForm(previous => ({ ...previous, videoUrl }))} />
+              ) : <p className="text-xs text-muted-foreground">Enter a hotspot name and city or confirm the venue with Auto-fill with AI to find gallery photos and video.</p>}
+            </section>
+          )}
+
           {/* Thumbnails preview */}
           <div className={isDviHotspotAddHeader ? ((form.galleryImages || []).length ? "flex flex-wrap items-center gap-2" : "hidden") : "mt-2"}>
             <p className={isDviHotspotAddHeader ? "shrink-0 text-xs font-medium" : "text-sm font-medium mb-2"}>Uploaded hotspot Gallery</p>
             <div className={isDviHotspotAddHeader ? "flex flex-wrap items-center gap-2" : "flex gap-3 flex-wrap"}>
-              {(form.galleryImages || []).map((img, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="overflow-hidden rounded-md border bg-muted/20"
-                  onClick={() => window.open(img, "_blank", "noopener,noreferrer")}
-                  title="Open image preview"
-                >
-                  <img
-                    src={img}
-                    alt={`Hotspot Gallery ${i + 1}`}
-                    className={isDviHotspotAddHeader ? "h-12 w-16 object-cover" : "h-24 w-36 object-cover"}
-                  />
-                </button>
-              ))}
+              {(form.galleryImages || []).map((img, i) => {
+                const hasCredit = !!hotspotGalleryCreditUrl(img);
+                return (
+                  <figure key={i} className={hasCredit ? "w-52 space-y-1.5" : undefined}>
+                    <button type="button" className="block overflow-hidden rounded-md border bg-muted/20"
+                      onClick={() => hasCredit ? setGalleryPreview(img) : window.open(img, "_blank", "noopener,noreferrer")}
+                      title="Open image preview">
+                      <img src={img} alt={`Hotspot Gallery ${i + 1}`}
+                        className={hasCredit ? "h-28 w-52 object-cover"
+                          : isDviHotspotAddHeader ? "h-12 w-16 object-cover" : "h-24 w-36 object-cover"} />
+                    </button>
+                    {hasCredit && <HotspotGalleryCaption imageUrl={img} />}
+                  </figure>
+                );
+              })}
               {(!form.galleryImages || form.galleryImages.length === 0) && (
                 <p className="text-xs text-muted-foreground">No gallery images uploaded yet.</p>
               )}
@@ -1247,14 +1302,32 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           )}
         </div>
 
-        <div className="flex justify-end">
-          <Button type="submit" disabled={loading}>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {ai?.applied && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                checked={ai.priorityConfirmed} onChange={e => ai.confirmPriority(e.target.checked)} />
+              <span>I’ve reviewed the priority and hours. Verify entry fees and parking charges separately.</span>
+            </label>
+          )}
+          <Button type="submit" disabled={loading || timingSaving || (isEdit && context.editReady === false) || (ai && !ai.priorityConfirmed)}>
             {isEdit ? "Update" : "Save"}
           </Button>
         </div>
 
 
       </form>
+      <Dialog open={!!galleryPreview} onOpenChange={open => { if (!open) setGalleryPreview(undefined); }}>
+        {galleryPreview && (
+          <DialogContent className="sm:max-w-3xl" aria-describedby={undefined}>
+            <DialogHeader><DialogTitle>Hotspot photo</DialogTitle></DialogHeader>
+            <figure className="space-y-2">
+              <img src={galleryPreview} alt={`${form.name} gallery photo`} className="max-h-[65vh] w-full rounded-md object-contain" />
+              <HotspotGalleryCaption imageUrl={galleryPreview} />
+            </figure>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 };

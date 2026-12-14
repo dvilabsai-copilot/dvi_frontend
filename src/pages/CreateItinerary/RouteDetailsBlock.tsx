@@ -10,12 +10,7 @@ import { USER_ROLES } from "@/constants/systemRoles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { ExploreDestinationControl, ExploreDestinationInfo } from "./helpers/ExploreDestinationControl";
 import {
   TableBody,
   TableCell,
@@ -30,6 +25,8 @@ import {
 import { LocationOption } from "@/services/itineraryDropdownsMock";
 import { locationsApi } from "@/services/locations";
 import { useHouseboatPreference } from "./helpers/useHouseboatPreference";
+import { prioritizeExistingItineraryLocation } from "./helpers/prioritizeExistingItineraryLocation";
+import { resolveSelectedDepartureRouteEndpoint } from "./helpers/resolveSelectedDepartureRouteEndpoint";
 
 type ViaRouteItem = {
   itinerary_via_location_ID: number;
@@ -185,9 +182,8 @@ export const RouteDetailsBlock = ({
   );
 
   // Find the departure location object from locations array
-  const departureLocationObj = departureLocation
-    ? locations.find((loc) => loc.name === departureLocation)
-    : null;
+  // DVI_PR1212_DEPARTURE_ROUTE_RETRY_20261208: the validated Departure may be available only as a matched destination.
+  const departureLocationObj = resolveSelectedDepartureRouteEndpoint(locations, departureLocation);
 
   // Row-specific NEXT DESTINATION options (per source)
   const [destinationOptionsMap, setDestinationOptionsMap] = useState<
@@ -642,9 +638,8 @@ const handleDeleteRouteDay = (deleteIdx: number) => {
 <TableHead
   className="px-0 text-xs text-[#4a4260] text-left leading-tight"
   data-dvi-route-column="explore"
-  title="Explore Destination means local sightseeing after arriving at the destination."
 >
-  Explore Destination <span className="cursor-help">ⓘ</span>
+  Explore Destination <ExploreDestinationInfo viaDays={routeDetails.filter((route) => (route.via_routes?.length ?? 0) > 0 || Boolean(route.via?.trim())).map((route) => route.day)} />
 </TableHead>
 
     </TableRow>
@@ -701,7 +696,7 @@ const viaCount = row.via_routes?.length || viaLabels.length;
                 }
               }
 
-              const safeOptions = sanitizeOptions(rowSpecificOptions);
+              const safeOptions = prioritizeExistingItineraryLocation(sanitizeOptions(rowSpecificOptions), departureLocation);
               const safeNextDestinationValue = resolveMatchingOptionValue(
                 safeOptions,
                 nextDestinationValue
@@ -711,7 +706,7 @@ const viaCount = row.via_routes?.length || viaLabels.length;
 <TableRow
   key={idx}
   data-dvi-route-date-missing={liveWarningsEnabled && !String(row.date || "").trim() ? "true" : undefined}
-  data-dvi-route-source-missing={liveWarningsEnabled && !String(row.source || "").trim() ? "true" : undefined}
+  data-dvi-route-source-missing={liveWarningsEnabled && editableFirstSource && isFirstRow && !String(row.source || "").trim() ? "true" : undefined}
   data-dvi-route-next-missing={liveWarningsEnabled && !String(row.next || "").trim() ? "true" : undefined}
   className="overflow-visible"
   style={{
@@ -959,71 +954,26 @@ className={`min-w-0 flex-1 ${
 )}
 
 <TableCell data-dvi-route-column="explore" className="px-2 text-center">
-<TooltipProvider delayDuration={100}>
-  <Tooltip>
-    <TooltipTrigger asChild>
-     <span
-  className={`inline-flex items-center ${
-    exploreDisabled ? "cursor-not-allowed" : ""
-  }`}
-  tabIndex={exploreDisabled ? 0 : undefined}
+<span
+  className="inline-flex items-center"
   onMouseEnter={() => setHoveredDirectRouteRow(idx)}
   onMouseLeave={() => setHoveredDirectRouteRow(null)}
-  onBlur={() => setHoveredDirectRouteRow(null)}
   onFocus={() => setHoveredDirectRouteRow(idx)}
+  onBlur={() => setHoveredDirectRouteRow(null)}
 >
-        <button
-          type="button"
-          aria-label={`Day ${row.day}: Explore Destination`}
-          aria-pressed={!standbyPreview && row.directVisit === "Yes"}
-          aria-disabled={exploreDisabled}
-          disabled={exploreDisabled}
-          className={`hotel-toggle ${
-            !standbyPreview && row.directVisit === "Yes" ? "active" : ""
-          } ${exploreDisabled ? "pointer-events-none opacity-50" : ""}`}
-          title={
-            standbyPreview ? "No Vehicle (preview)" : !hasViaRoutes
-              ? "Explore Destination: Include local sightseeing and attractions after arriving at this destination."
-              : undefined
-          }
-          onClick={() => {
-            if (exploreDisabled) return;
-
-            setRouteDetails((prev) =>
-              prev.map((r, i) =>
-                i === idx
-                  ? {
-                      ...r,
-                      directVisit:
-                        r.directVisit === "Yes" ? "No" : "Yes",
-                    }
-                  : r
-              )
-            );
-          }}
-        >
-          <span className="hotel-toggle-knob"></span>
-        </button>
-      </span>
-    </TooltipTrigger>
-
-    {exploreDisabled && (
-      <TooltipContent
-        side="top"
-        align="center"
-        sideOffset={8}
-        className="z-[1000] max-w-[240px] rounded-md border border-amber-200 bg-white px-3 py-2 text-left text-xs text-gray-700 shadow-lg"
-      >
-        <p className="font-semibold text-amber-700">
-          {standbyPreview ? "No Vehicle (preview)" : "Via Route already selected"}
-        </p>
-        <p className="mt-1">
-          {standbyPreview ? "Reactivate the vehicle to restore your existing selection." : `Remove the Via Route for Day ${row.day} before enabling Explore Destination.`}
-        </p>
-      </TooltipContent>
-    )}
-  </Tooltip>
-</TooltipProvider>
+  <ExploreDestinationControl
+    day={row.day}
+    selected={row.directVisit === "Yes"}
+    hasViaRoutes={hasViaRoutes}
+    standby={standbyPreview}
+    onToggle={() => {
+      if (exploreDisabled) return;
+      setRouteDetails((prev) => prev.map((r, i) => i === idx
+        ? { ...r, directVisit: r.directVisit === "Yes" ? "No" : "Yes" }
+        : r));
+    }}
+  />
+</span>
 </TableCell>
 
 </TableRow>

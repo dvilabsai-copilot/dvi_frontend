@@ -1,4 +1,5 @@
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 // FILE: src/pages/CreateItinerary/useItineraryRoutes.ts
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -30,6 +31,8 @@ export type RouteRow = {
   next: string;
   via: string; // comma separated hotspots for this segment
   via_routes: ViaRouteItem[]; // array of via route objects for backend
+  /** Per-day explicit hotspot choices, keyed by stored Via Route ID. */
+  via_hotspot_selections?: Record<string, number[]>;
   no_of_km?: number | string; // intercity distance between source and next
   directVisit: "Yes" | "No";
   preferHouseboats?: boolean;
@@ -85,6 +88,8 @@ export function useItineraryRoutes({
   );
     const [viaRoutes, setViaRoutes] = useState<SimpleOption[]>([]);
   const [viaRoutesLoading, setViaRoutesLoading] = useState(false);
+  const [viaRoutesError, setViaRoutesError] = useState("");
+  const viaRoutesRequestRef = useRef(0);
   /* DVI_TE_VIA_450_INLINE_ERROR_V1: visible, accessible Via Route error inside popup. */
   const [viaValidationError, setViaValidationError] = useState("");
 
@@ -136,6 +141,9 @@ export function useItineraryRoutes({
     // If the Via Route dialog is currently open for Day 1,
     // close it immediately when the route becomes unavailable.
     if (activeViaRouteRow?.id === firstRoute.id) {
+      ++viaRoutesRequestRef.current;
+      setViaRoutesLoading(false);
+      setViaRoutesError("");
       setViaDialogOpen(false);
       setActiveViaRouteRow(null);
       setActiveViaRouteIds([]);
@@ -155,6 +163,7 @@ export function useItineraryRoutes({
       ...firstRoute,
       via: "",
       via_routes: [],
+      via_hotspot_selections: {},
       no_of_km: 0,
     };
 
@@ -321,6 +330,7 @@ const routeChanged =
         via_routes: routeChanged
           ? []
           : existing?.via_routes ?? [],
+        via_hotspot_selections: routeChanged ? {} : existing?.via_hotspot_selections ?? {},
 
         no_of_km: routeChanged
           ? 0
@@ -369,12 +379,16 @@ const routeChanged =
       return;
     }
 
+    const requestId = ++viaRoutesRequestRef.current;
     setViaValidationError("");
+    setViaRoutesError("");
+    setViaRoutesLoading(true);
+    setViaRoutes([]);
+    setActiveViaRouteIds((row.via_routes ?? []).map(v => String(v.itinerary_via_location_ID)));
     setActiveViaRouteRow(row);
     setViaDialogOpen(true);
 
     try {
-      setViaRoutesLoading(true);
 
       const form = await fetchViaRouteForm({
         dayNo: row.day,
@@ -384,6 +398,7 @@ const routeChanged =
         itineraryPlanId,
       });
 
+      if (requestId !== viaRoutesRequestRef.current) return;
       setViaRoutes(form.options);
 
       // For EDIT mode: use IDs from backend (form.existingIds)
@@ -420,15 +435,16 @@ const routeChanged =
         );
       }
     } catch (err) {
+      if (requestId !== viaRoutesRequestRef.current) return;
       console.error("Failed to open via routes form", err);
-      setViaRoutes([]);
-      setActiveViaRouteIds([]);
+      setViaRoutesError("Via Routes could not be loaded. Check the connection and retry.");
     } finally {
-      setViaRoutesLoading(false);
+      if (requestId === viaRoutesRequestRef.current) setViaRoutesLoading(false);
     }
   };
 
-  const handleViaDialogSubmit = async (selectedOptions: SimpleOption[]) => {
+  const handleViaDialogSubmit = async (selectedOptions: SimpleOption[], selectedViaHotspots: Record<string, number[]> = {}) => {
+  if (viaRoutesLoading || viaRoutesError) return;
   if (!activeViaRouteRow) {
     setViaDialogOpen(false);
     return;
@@ -468,6 +484,7 @@ const routeChanged =
     ...activeViaRouteRow,
     via: "",
     via_routes: [],
+    via_hotspot_selections: {},
     no_of_km: 0,
   };
 
@@ -499,13 +516,22 @@ const routeChanged =
       via_routes: viaRouteIds,
     };
 
+    const useRoadPreview = isTravelExpertUIAccount() && viaRouteIds.length > 1;
     const checkData = await api(
-      "/itinerary-via-routes/check-distance-limit",
+      useRoadPreview ? "/itinerary-via-routes/optimize-preview" : "/itinerary-via-routes/check-distance-limit",
       {
         method: "POST",
         body: checkBody,
       }
     );
+    if (useRoadPreview && checkData?.success) {
+      const data = checkData.data;
+      if (data?.distance_source !== "osrm" || typeof data.total_km !== "number" || !Number.isFinite(data.total_km) || data.total_km <= 0 ||
+          !Array.isArray(data.via_route_ids) || JSON.stringify(data.via_route_ids.map(String)) !== JSON.stringify(viaRouteIds.map(String))) {
+        setViaValidationError("Verified Via Route order or distance changed. Reopen the Via Route popup and try again.");
+        return;
+      }
+    }
 
         /* DVI_TE_DAILY_450KM_V1: Travel Expert only; check this day's whole selected route before accepting a new Via location. */
     if (isTravelExpertUIAccount()) {
@@ -565,6 +591,14 @@ if (!checkData?.success) {
   ...activeViaRouteRow,
   via: viaText,
   via_routes: viaRoutesArray,
+  via_hotspot_selections: (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN)
+    ? Object.fromEntries(selectedOptions.map((option) => {
+        const viaId = String(option.id);
+        const chosen = selectedViaHotspots[viaId] ?? [];
+        const valid = [...new Set(chosen.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
+        return [viaId, valid] as const;
+      }).filter((entry) => entry[1].length > 0))
+    : undefined,
   no_of_km: finalKm,
 };
 
@@ -598,6 +632,9 @@ toast({
     setViaDialogOpen(isOpen);
     if (!isOpen) setViaValidationError("");
     if (!isOpen) {
+      ++viaRoutesRequestRef.current;
+      setViaRoutesLoading(false);
+      setViaRoutesError("");
       setActiveViaRouteRow(null);
       setActiveViaRouteIds([]);
     }
@@ -613,6 +650,7 @@ toast({
     viaValidationError,
     clearViaValidationError: () => setViaValidationError(""),
     viaRoutesLoading,
+    viaRoutesError,
     activeViaRouteRow,
     activeViaRouteIds,
     openViaRoutes,

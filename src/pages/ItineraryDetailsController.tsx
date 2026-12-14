@@ -1,3 +1,4 @@
+import { OfflineBookingPanelContext } from "./hotel-list/OfflineBookingPanelContext";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
 import { USER_ROLES } from "@/constants/systemRoles";
@@ -8,7 +9,8 @@ import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { ItineraryClipboardMode } from "@/services/itinerary";
 import { ItineraryService } from "@/services/itinerary";
-import { api } from "@/lib/api";
+import { api, isImpersonationBrowserSession } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import {
   DEFAULT_EXTERNAL_STAY_MESSAGE,
 } from "./itinerary-details/hooks/useExternalStayEntries";
@@ -69,6 +71,7 @@ import { useHotspotState } from "./itinerary-details/hooks/useHotspotState";
 import { useFitHereProgressTimer } from "./itinerary-details/hooks/useFitHereProgressTimer";
 import { useItineraryCostViewModel } from "./itinerary-details/hooks/useItineraryCostViewModel";
 import { useItineraryRouteState } from "./itinerary-details/hooks/useItineraryRouteState";
+import { useAutomaticSightseeing } from "./itinerary-details/hooks/useAutomaticSightseeing";
 import { useItineraryQuotationState } from "./itinerary-details/hooks/useItineraryQuotationState";
 import { useHotelSelectionState } from "./itinerary-details/hooks/useHotelSelectionState";
 import { useMediaShareState } from "./itinerary-details/hooks/useMediaShareState";
@@ -198,6 +201,9 @@ const {
   const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
+  const { canScheduleSelected, scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
+    itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary,
+  );
 
   const routeSupportWorkflow = useItineraryRouteSupportWorkflow({
     routeState,
@@ -1534,7 +1540,11 @@ initialHotelReset: !embeddedLeg &&
     handleConfirmQuotation: (options) => handleConfirmQuotation(options),
   });
 
+  const [offlinePanel, setOfflinePanel] = useState<{ host: HTMLElement; blocked: boolean; revision: number; ready: boolean; error?: string } | null>(null);
+  const offlinePanelHost = useRef<HTMLElement | null>(null);
+  const [offlinePanelBusy, setOfflinePanelBusy] = useState(false);
   const quotationConfirmationWorkflow = useItineraryQuotationConfirmationWorkflow({
+    inlineGuestAutosave: Boolean(offlinePanel),
     routeState, quotationState, hotelSelectionState, hotelWorkflowState, hotelContext: quotationHotelContext,
     itinerary, hotelDetails, quoteId, requiresHotelBookingFlow, requiresDetailedPassengerFlow,
     canConfirmQuotation, isVehicleOnlyItinerary, shouldEnableWalletTopUpOnConfirm,
@@ -1551,7 +1561,34 @@ initialHotelReset: !embeddedLeg &&
 },
 confirmRequiredAmount,
 });
-  const { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, handleConfirmQuotation, holdRequests, refreshHoldRequests, vsrConfirmationReview, clearVsrConfirmationReview } = quotationConfirmationWorkflow;
+  const { openConfirmQuotationModal, holdHotels, holdHotel, resendHotelHold, saveGuestDetails, handleConfirmQuotation, holdRequests, refreshHoldRequests, vsrConfirmationReview, clearVsrConfirmationReview, inlineGuestPending, inlineGuestSaveError, retryInlineGuestSave } = quotationConfirmationWorkflow;
+  const offlinePanelScope = { planId: Number(itinerary?.planId || 0), groupType: Number(activeHotelGroupType || itinerary?.selectedHotelGroupType || hotelDetails?.hotelTabs?.[0]?.groupType || 0) };
+  const offlinePanelStartRef = useRef({ scope: offlinePanelScope, openConfirmQuotationModal });
+  offlinePanelStartRef.current = { scope: offlinePanelScope, openConfirmQuotationModal };
+  const registerOfflinePanel = useCallback((host: HTMLElement, planId: number, groupType: number) => {
+    const current = offlinePanelStartRef.current;
+    if (current.scope.planId !== planId || current.scope.groupType !== groupType || offlinePanelHost.current === host) return;
+    offlinePanelHost.current = host;
+    setOfflinePanel({ host, blocked: true, revision: 0, ready: false });
+    // Defer opening until after the host is registered; avoids opening a second modal.
+    void Promise.resolve().then(async () => {
+      if (offlinePanelHost.current !== host) return;
+      let success = false;
+      try { success = await current.openConfirmQuotationModal({ inline: true }); } catch { /* expose failure below */ }
+      if (offlinePanelHost.current !== host) { if (!offlinePanelHost.current) setConfirmQuotationModal(false); return; }
+      setOfflinePanel(previous => previous?.host === host ? { ...previous, ready: success, error: success ? undefined : "Unable to prepare package booking." } : previous);
+    });
+  }, [setConfirmQuotationModal]);
+  const unregisterOfflinePanel = useCallback((host: HTMLElement) => {
+    if (offlinePanelHost.current !== host) return;
+    offlinePanelHost.current = null;
+    setOfflinePanel(null);
+    setOfflinePanelBusy(false);
+    setConfirmQuotationModal(false);
+  }, [setConfirmQuotationModal]);
+  const updateOfflinePanel = useCallback((host: HTMLElement, blocked: boolean, revision: number) => {
+    setOfflinePanel(previous => previous?.host === host && (previous.blocked !== blocked || previous.revision !== revision) ? { ...previous, blocked, revision } : previous);
+  }, []);
   const hotelConfirmationLinkConsumedRef = useRef(false);
   useEffect(() => {
     if (embeddedLeg) return;
@@ -1868,7 +1905,15 @@ const effectiveDayDisplayOffset = embeddedLeg
   ? dayDisplayOffset
   : previousDaysOffset;
 
-return <ItineraryDetailsPageView
+return <OfflineBookingPanelContext.Provider value={{ ...offlinePanelScope,
+  ready: Boolean(offlinePanel?.ready), error: offlinePanel?.error,
+  busy: isOpeningConfirmQuotation || isPrebooking || quotationState.isConfirmingQuotation || quotationState.isWalletTopUpSubmitting || offlinePanelBusy,
+  guestPending: inlineGuestPending, guestError: inlineGuestSaveError, retryGuestSave: retryInlineGuestSave,
+  leadGuest: { name: quotationState.guestDetails.name, salutation: quotationState.guestDetails.salutation },
+  setLeadGuest: patch => { quotationState.setGuestDetails(previous => ({ ...previous, ...patch })); retryInlineGuestSave(); },
+  closedHost: offlinePanel?.ready && !confirmQuotationModal ? offlinePanel.host : undefined,
+  register: registerOfflinePanel, unregister: unregisterOfflinePanel, update: updateOfflinePanel,
+}}><ItineraryDetailsPageView
       isConfirmedPresentation={isConfirmedPresentation}
       routeProgress={{
         visible: isApplyingRouteTimeUpdate || isRebuilding || isSwitchingRouteOption,
@@ -1887,6 +1932,13 @@ travelSections={{
    hideActions: embeddedLeg || isHistoricalRevision,
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
+  improveSightseeingAction: !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
+    itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
+      <Button type="button" variant="outline" size="sm" disabled={isImproving}
+        onClick={() => void improveSightseeingWithAi()}>
+        {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
+      </Button>
+    ) : undefined,
   embeddedLeg,
   legNumber,
   hideCurrentSummary: !embeddedLeg && !currentLegVisible,
@@ -1914,6 +1966,10 @@ handleOpenVoucher,
 setVoucherModal,
 setIncidentalModal,
 modifyItineraryHref,
+  canEditTripSummary: isTravelExpertUIAccount() && [2, 3].includes(Number(itineraryPreference)) &&
+    !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg &&
+    !isImpersonationBrowserSession() && !isSwitchingRouteOption &&
+    !isApplyingRouteTimeUpdate && !isRebuilding,
 handleDownloadInvoice,
   hotelReadOnly,
    overallTripCostWithHotels: isHistoricalRevision
@@ -2056,7 +2112,18 @@ actions: { isConfirmedPresentation, onCopyClipboard: handleClipboardModeWithLegS
   }
 }, modifyItineraryHref, continueItineraryHref, onDownloadInvoice: handleDownloadInvoice, readOnly: effectiveReadOnly, isConfirmedItinerary, onExtendTrip: () => setCancelModalOpen(true), onConfirmQuotation: () => { void openConfirmQuotationModal(); }, isOpeningConfirmQuotation, canConfirmQuotation, isExpiredItinerary, itineraryDateRange: itinerary.dateRange,
 onCopyLink: handleCopyLink,
+
 onDownloadPdf: handleDownloadPdf,
+
+itineraryPreference: Number(itineraryPreference),
+
+pdfRecommendations: paraRecommendations.map(
+  (item) => ({
+    groupType: Number(item.groupType),
+    label: item.label,
+  }),
+),
+
 onShareEmail: handleShareEmail,
 onBackToTop: () =>
   window.scrollTo({
@@ -2099,12 +2166,28 @@ onBackToTop: () =>
           onConfirm: () => void handleDeleteGuideAssignment(),
         },
       }}
-      addHotspotDialog={addHotspotDialogProps}
+      addHotspotDialog={{
+        ...addHotspotDialogProps,
+        list: {
+          ...addHotspotDialogProps.list,
+          onScheduleSelected: canScheduleSelected
+            ? async selection => {
+              const context = addHotspotDialogProps.list.returnContext;
+              const submitted = await scheduleSelectedSightseeing(Number(context?.planId), Number(context?.routeId), selection);
+              if (submitted) addHotspotDialogProps.onOpenChange(false);
+              return submitted;
+            } : undefined,
+        },
+      }}
       arrivalPolicyDialog={arrivalPolicyDialogProps}
       hotelDialogs={hotelDialogProps}
       mediaDialogs={mediaDialogProps}
       quotation={{
-        open: confirmQuotationModal,
+        open: confirmQuotationModal && (!offlinePanel || offlinePanel.ready),
+        inlineHost: offlinePanel?.host,
+        inlineBlocked: Boolean(offlinePanel && (offlinePanel.blocked || inlineGuestPending || inlineGuestSaveError)),
+        inlineBookingRevision: offlinePanel?.revision,
+        onInlineBusyChange: setOfflinePanelBusy,
         onOpenChange: (open) => {
           if (!open) clearVsrConfirmationReview();
           setConfirmQuotationModal(open);
@@ -2129,7 +2212,7 @@ onBackToTop: () =>
       ancillaryModals={ancillaryModalProps}
       routeRestrictionError={routeRestrictionError}
       onCloseRouteRestrictionError={() => setRouteRestrictionError(null)}
-    />;
+    /></OfflineBookingPanelContext.Provider>;
 };
 
 export default ItineraryDetails;

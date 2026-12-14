@@ -59,7 +59,7 @@ departureLocation,
 setDepartureLocation,
     calendarLocationNames,
     itineraryTypes, itineraryTypeSelect, setItineraryTypeSelect,
-    itineraryPreference, setItineraryPreference, travelTypes, arrivalType, setArrivalType,
+    itineraryPreference, setItineraryPreference, transportTripType, setTransportTripType, travelTypes, arrivalType, setArrivalType,
     departureType, setDepartureType, entryTicketOptions, entryTicketRequired,
     setEntryTicketRequired, budget, setBudget, rooms, setRooms, addRoom, removeRoom,
     defaultRoomTemplate, setDefaultRoomTemplate,
@@ -94,7 +94,7 @@ transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes,
     isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
     setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
     continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
-    viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+    viaRoutesLoading, viaRoutesError, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
   } = context;
   // Hide the original itinerary/route editor only for the authorized
   // Travel Expert hotel-search view. Never change other roles or modes.
@@ -2199,6 +2199,8 @@ return (
 )}
 <fieldset ref={dviFreezePlanRef} disabled={isItinerarySaveFrozen} className="contents" data-dvi-save-freeze={isItinerarySaveFrozen ? "locked" : "editable"}>
 <ItineraryPlanBlock
+  transportTripType={transportTripType}
+  setTransportTripType={setTransportTripType}
   travelExpertCabs={isTravelExpertCabs}
   pageMode={pageMode}
   agents={agents}
@@ -2737,6 +2739,8 @@ enableToursOptimization={
         onOpenChange={handleViaDialogOpenChange}
         routes={viaRoutes}
         loading={viaRoutesLoading}
+        routesLoadError={viaRoutesError}
+        onRetryRoutes={() => { if (activeViaRouteRow) void openViaRoutes(activeViaRouteRow); }}
         activeRoute={
           activeViaRouteRow
             ? {
@@ -2749,6 +2753,7 @@ enableToursOptimization={
             : null
         }
         initialIds={activeViaRouteIds}
+        initialHotspotSelections={activeViaRouteRow?.via_hotspot_selections}
         maxRoutes={2}
         onSubmit={handleViaDialogSubmit}
       />

@@ -40,3 +40,5 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Full Vite production build
         run: npm run build
+      - name: Vendor combined PDF regression test
+        run: npx --no-install vitest run src/pages/vendor/vendorConfirmedDocumentBundle.test.ts

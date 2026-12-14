@@ -30,6 +30,7 @@ fetchHotelFacilities,
 
 import { locationsApi } from "@/services/locations";
 import { ItineraryPlanBlock } from "./TravelExpertItineraryPlanBlock";
+import type { TransportTripType } from "./helpers/useTransportTripRouting";
 import { RouteDetailsBlock } from "./TravelExpertRouteDetailsBlock";
 import { VehicleBlock } from "./TravelExpertVehicleBlock";
 import { ViaRouteDialog } from "./ViaRouteDialog";
@@ -71,8 +72,10 @@ import {
   DEFAULT_ITINERARY_END_TIME,
 } from "./helpers/createItinerary.utils";
 import type { VehicleRow } from "./helpers/createItinerary.utils";
-import { useCreateItinerarySave } from "./helpers/useCreateItinerarySave";
+import { guestVehicleSignature, type GuestVehicleRequest } from "./helpers/guestVehicleReconciliation";
+import { useCreateItinerarySave, type ArrivalPolicySaveDecision } from "./helpers/useCreateItinerarySave";
 import { useCreateItineraryRouteSave } from "./helpers/useCreateItineraryRouteSave";
+import { ItinerarySaveNoticeDialog } from "./helpers/ItinerarySaveNoticeDialog";
 import { CreateItineraryView } from "./helpers/TravelExpertCreateItineraryView";
 import { useCreateItineraryEffects } from "./helpers/useTravelExpertCreateItineraryEffects";
 import {
@@ -325,6 +328,7 @@ const continueFromPlanId =
   const [itineraryPreference, setItineraryPreference] = useState<"vehicle" | "hotel" | "both">(
     "both"
   );
+  const [transportTripType, setTransportTripType] = useState<TransportTripType>("outstation");
   const effectiveItineraryPreference = getEffectiveItineraryPreference(
     loggedInUser as any,
     itineraryPreference,
@@ -505,6 +509,15 @@ const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
     { id: 1, type: "", count: 1 },
   ]);
 
+  const guestVehicleRequestRef = useRef<GuestVehicleRequest | null>(null);
+  const onGuestRoomsApplied = (nextRooms: typeof rooms) => {
+    const nextPax = getTotalTravellingPaxFromCounts(getTravellerCountsFromRooms(nextRooms));
+    if (nextPax !== totalTravellingPax) {
+      guestVehicleRequestRef.current = { pax: nextPax, vehicleSignature: guestVehicleSignature(vehicles) };
+    }
+    setRooms(nextRooms);
+  };
+
   const vehiclePaxValidationError = useMemo(
     () =>
       getVehiclePaxValidationError({
@@ -529,6 +542,7 @@ const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
     viaRoutes,
     /* DVI_TE_VIA_450_INLINE_ERROR_V1 */ viaValidationError, clearViaValidationError,
     viaRoutesLoading,
+    viaRoutesError,
     activeViaRouteRow,
     activeViaRouteIds,
     openViaRoutes,
@@ -619,17 +633,11 @@ const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
   const [transportLoadingMessageIndex, setTransportLoadingMessageIndex] = useState(0);
   const [isResolvingArrivalPolicy, setIsResolvingArrivalPolicy] = useState(false);
   const [lastArrivalPolicyDecisionKey, setLastArrivalPolicyDecisionKey] = useState<string | null>(null);
-  const [arrivalPolicyDecision, setArrivalPolicyDecision] = useState<{
-    previousDayBillingDecisionProvided: boolean;
-    previousDayBillingConfirmed: boolean;
-  }>({
+  const [arrivalPolicyDecision, setArrivalPolicyDecision] = useState<ArrivalPolicySaveDecision>({
     previousDayBillingDecisionProvided: false,
     previousDayBillingConfirmed: false,
   });
-  const arrivalPolicyDecisionRef = useRef<{
-    previousDayBillingDecisionProvided: boolean;
-    previousDayBillingConfirmed: boolean;
-  }>({
+  const arrivalPolicyDecisionRef = useRef<ArrivalPolicySaveDecision>({
     previousDayBillingDecisionProvided: false,
     previousDayBillingConfirmed: false,
   });
@@ -655,10 +663,7 @@ const vehicleTypeRequestRef = useRef(0);
 
 const saveProgressTimerRef = useRef<number | null>(null);
 
-  const applyArrivalPolicyDecision = (decision: {
-    previousDayBillingDecisionProvided: boolean;
-    previousDayBillingConfirmed: boolean;
-  }) => {
+  const applyArrivalPolicyDecision = (decision: ArrivalPolicySaveDecision) => {
     arrivalPolicyDecisionRef.current = decision;
     setArrivalPolicyDecision(decision);
   };
@@ -1316,6 +1321,7 @@ const [savedLegRetry, setSavedLegRetry] = useState(0);
 const isPersistedEmbeddedLeg = Boolean(embeddedDraft && initialDraft?.savedLeg);
 
 useCreateItineraryEffects({
+  setTransportTripType,
   pageMode, startTime, endTime, embeddedDraft,
   savedEmbeddedLeg: embeddedDraft ? initialDraft?.savedLeg : undefined,
   savedEditLookups: embeddedDraft ? initialDraft?.savedEditLookups : undefined,
@@ -1370,6 +1376,7 @@ setDepartureLocation, setTripStartDate, setTripEndDate, setStartTime, setEndTime
     defaultRouteWarningShownRef, setShowDefaultRouteSuggestions, vehicleTypeRequestRef,
     setVehicleTypes, setSelectedVehicleIds, setEligibleVehicleTypeIds,
     travellerCounts, totalTravellingPax, fetchStoredSourceLocations,
+    guestVehicleRequestRef,
 setTransportEarlyArrivalOption, setTransportEarlyArrivalHotelName,
 setTransportEarlyArrivalLocationName,
 setTransportEarlyArrivalRestMinutes,
@@ -1747,6 +1754,7 @@ setInlineDrafts((previous) => [
     handleSaveClick,
     handleConfirmClose,
 } = useCreateItinerarySave({
+  transportTripType,
   isAddRouteContinuation,
   continuationSource,
   agentId,
@@ -2169,11 +2177,13 @@ const extractRouteFamilyBaseQuoteId = (response: any, quoteId?: string): string 
   const familyMatch = first.match(/^(.*)-R\d+$/i);
   return familyMatch?.[1] ? String(familyMatch[1]).trim() : first;
 };
-const { handleSaveWithType } = useCreateItineraryRouteSave({
+const { handleSaveWithType, saveNotice } = useCreateItineraryRouteSave({
   // DVI Journey: Create Itinerary only (never Smart Booking).
   dviEnableJourneyAnimation: pageMode === "create-itinerary",
   dviJourneyFrom: arrivalLocation,
   dviJourneyTo: departureLocation,
+  dviJourneyArrivalType: travelTypes.find(item => String(item.id) === String(arrivalType))?.label,
+  dviJourneyDepartureType: travelTypes.find(item => String(item.id) === String(departureType))?.label,
   buildPayload,
   routeDetails,
   savedEditPlanIds,
@@ -2429,9 +2439,13 @@ arrivalLocation,
 
  return (
   <>
+    <ItinerarySaveNoticeDialog notice={saveNotice} />
    <CreateItineraryView
   context={{
+    transportTripType, setTransportTripType,
     embeddedDraft,
+    editSummaryBookmarkSearch: searchParams.toString(),
+    editSummaryBookmarkReady: Boolean(itineraryPlanId && savedEditPlanIds.includes(itineraryPlanId) && !loading),
     protectVehicleSelection: Boolean(itineraryPlanId || continueFromPlanId || initialDraft?.savedLeg?.plan),
     dviFreezeDuringSave: Boolean(dviFreezeDuringSave || (dviFreezeApprovedRole && (
       dviFreezeAllRoutesPending || isSaving || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open
@@ -2463,6 +2477,7 @@ setArrivalLocation: handleArrivalLocationChange,
         isVehicleAgentLogin, travelTypes, arrivalType, setArrivalType,
         departureType, setDepartureType, entryTicketOptions, entryTicketRequired,
          setEntryTicketRequired, budget, setBudget, rooms, setRooms, addRoom, removeRoom,
+         onGuestRoomsApplied,
          defaultRoomTemplate, setDefaultRoomTemplate,
         guideOptions, guideRequired, setGuideRequired, nationalities, nationality, setNationality,
         foodPreferences, foodPreference, setFoodPreference, mealPlanOptions, mealPlanCode,
@@ -2497,7 +2512,7 @@ openViaRoutes, isViaRouteDisabled, deleteDay, refreshRouteDistance, deleteRouteD
         isResolvingArrivalPolicy, getArrivalPolicyDecisionKey, runArrivalPolicyGate,
         setLastArrivalPolicyDecisionKey, applyArrivalPolicyDecision, setPendingPayload,
         continueToRouteConfirmation, viaDialogOpen, handleViaDialogOpenChange, viaRoutes,
-        viaValidationError, clearViaValidationError, viaRoutesLoading, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
+        viaValidationError, clearViaValidationError, viaRoutesLoading, viaRoutesError, activeViaRouteRow, activeViaRouteIds, handleViaDialogSubmit,
     }}
   />
 

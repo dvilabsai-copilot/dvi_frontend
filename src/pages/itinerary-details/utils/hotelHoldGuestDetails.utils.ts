@@ -5,14 +5,47 @@ type GuestDetails = {
   age?: unknown;
 };
 
-/** Guest details are persistable when they satisfy the guest-details endpoint contract. */
-export const canPersistHotelHoldGuestDetails = (guest: GuestDetails): boolean => {
-  const age = Number(String(guest.age ?? "").trim());
+export const canPersistHotelHoldGuestDetails = (
+  guest: GuestDetails,
+): boolean => {
+  const name = String(
+    guest.name ?? "",
+  ).trim();
+
+  const phone = String(
+    guest.contactNo ?? "",
+  ).trim();
+
+  const email = String(
+    guest.emailId ?? "",
+  ).trim();
+
+  const ageText = String(
+    guest.age ?? "",
+  ).trim();
+
+  const age = Number(ageText);
+
+  const validAge =
+    !ageText ||
+    (
+      Number.isInteger(age) &&
+      age > 0 &&
+      age <= 120
+    );
+
+  const validEmail =
+    !email ||
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+  const validPhone =
+    /^\+?[\d\s()-]{7,20}$/.test(phone) &&
+    phone.replace(/\D/g, "").length >= 7;
+
   return Boolean(
-    String(guest.name || "").trim()
-    && String(guest.contactNo || "").trim()
-    && String(guest.emailId || "").trim()
-    && Number.isFinite(age)
-    && age > 0,
+    name &&
+    validPhone &&
+    validAge &&
+    validEmail
   );
 };

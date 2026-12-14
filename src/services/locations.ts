@@ -12,6 +12,7 @@ export type LocationRow = {
 
   destination_location: string;
   destination_city: string;
+  destination_city_id?: number | null;
   destination_state: string;
   destination_latitude: string;
   destination_longitude: string;
@@ -248,6 +249,7 @@ function toLocationRow(raw: any): LocationRow {
 
     destination_location: asStr(raw.destination_location),
     destination_city: asStr(dstCity),
+    destination_city_id: raw.destination_city_id == null ? null : asNum(raw.destination_city_id),
     destination_state: asStr(dstState),
     destination_latitude: asStr(dstLat),
     destination_longitude: asStr(dstLng),

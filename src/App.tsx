@@ -34,6 +34,8 @@ import { ErrorBoundary } from "@/pages/itinerary-details/components/ErrorBoundar
 import { RoleScopedCreateItinerary } from "./pages/CreateItinerary/RoleScopedCreateItinerary";
 import { LatestItinerary } from "./pages/LatestItinerary";
 import { ConfirmedItineraries } from "./pages/ConfirmedItineraries";
+// DVI_VENDOR_CONFIRMED_DETAIL_V4
+import { VendorConfirmedItineraryView } from './pages/vendor/VendorConfirmedItineraryView';
 import BookActivitiesPage from "./pages/book-activities/BookActivitiesPage";
 import { CancelledItineraries } from "./pages/CancelledItineraries";
 import { AccountsManager } from "./pages/accounts/AccountsManager";
@@ -75,6 +77,8 @@ import VehicleAvailabilityPage from "./pages/vehicle-availability/VehicleAvailab
 import TransportAllocationPage from "./pages/transport-allocation/TransportAllocationPage";
 import { ItineraryDetailsRouter } from "./pages/ItineraryDetailsRouter";
 import HotspotList from "./pages/hotspot/HotspotList";
+import SightseeingTemplates from "./pages/hotspot/SightseeingTemplates";
+import DestinationIntelligence from "./pages/hotspot/DestinationIntelligence";
 import HotspotForm from "./pages/hotspot/HotspotForm";
 import HotspotPreview from "./pages/hotspot/HotspotPreview";
 import ParkingChargeBulkImport from "./pages/hotspot/ParkingChargeBulkImport";
@@ -408,7 +412,7 @@ const App = () => (
               path="/confirmed-itinerary/:id"
               element={
                 <MainLayout>
-                  <ItineraryDetailsRouter />
+                  {getAuthenticatedRoleId(getAuthenticatedUser()) === USER_ROLES.VENDOR ? <VendorConfirmedItineraryView /> : <ItineraryDetailsRouter />}
                 </MainLayout>
               }
             />
@@ -834,6 +838,8 @@ const App = () => (
             />
 
             {/* Hotspots */}
+            <Route path="/sightseeing-templates" element={<MainLayout><SightseeingTemplates /></MainLayout>} />
+            <Route path="/destination-intelligence" element={<MainLayout><DestinationIntelligence /></MainLayout>} />
             <Route
               path="/hotspots"
               element={

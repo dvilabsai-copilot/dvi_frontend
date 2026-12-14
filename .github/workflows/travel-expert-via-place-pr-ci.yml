@@ -1,0 +1,33 @@
+name: Travel Expert Via Route Place checks
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'src/pages/CreateItinerary/TravelExpertViaRouteCreator.tsx'
+      - 'src/pages/CreateItinerary/travelExpertViaPlaceSafety.ts'
+      - 'src/pages/CreateItinerary/travelExpertViaPlaceSafety.test.ts'
+      - '.github/workflows/travel-expert-via-place-pr-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  travel-expert-via-place:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test Via Route search and save regression cases
+        env:
+          NODE_OPTIONS: --max-old-space-size=1536
+        run: npx vitest run src/pages/CreateItinerary/travelExpertViaPlaceSafety.test.ts --maxWorkers=1 --no-file-parallelism
+      - name: Verify frontend build
+        run: npm run build

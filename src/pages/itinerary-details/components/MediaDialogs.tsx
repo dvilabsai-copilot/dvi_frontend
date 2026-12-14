@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { HotspotGalleryCaption } from "@/components/HotspotGalleryCaption";
 
 export interface GalleryDialogState {
   open: boolean;
@@ -40,16 +41,19 @@ export function GalleryDialog({
             <p className="text-sm text-[#6c6c6c] text-center py-8">No images available</p>
           ) : (
             <div className="flex flex-col gap-3">
-              <div className="relative w-full bg-black rounded-lg overflow-hidden" style={{ height: 340 }}>
-                <img src={state.images[activeIndex]} alt={`${state.title} ${activeIndex + 1}`} className="w-full h-full object-contain" />
-                {state.images.length > 1 && (
-                  <>
-                    <button className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/80 text-white rounded-full w-9 h-9 flex items-center justify-center text-lg" onClick={() => setActiveIndex((i) => (i - 1 + state.images.length) % state.images.length)}>&#8249;</button>
-                    <button className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/80 text-white rounded-full w-9 h-9 flex items-center justify-center text-lg" onClick={() => setActiveIndex((i) => (i + 1) % state.images.length)}>&#8250;</button>
-                    <span className="absolute bottom-2 right-3 bg-black/50 text-white text-xs px-2 py-0.5 rounded-full">{activeIndex + 1} / {state.images.length}</span>
-                  </>
-                )}
-              </div>
+              <figure className="space-y-2">
+                <div className="relative w-full bg-black rounded-lg overflow-hidden" style={{ height: 340 }}>
+                  <img src={state.images[activeIndex]} alt={`${state.title} ${activeIndex + 1}`} className="w-full h-full object-contain" />
+                  {state.images.length > 1 && (
+                    <>
+                      <button className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/80 text-white rounded-full w-9 h-9 flex items-center justify-center text-lg" onClick={() => setActiveIndex((i) => (i - 1 + state.images.length) % state.images.length)}>&#8249;</button>
+                      <button className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/80 text-white rounded-full w-9 h-9 flex items-center justify-center text-lg" onClick={() => setActiveIndex((i) => (i + 1) % state.images.length)}>&#8250;</button>
+                      <span className="absolute bottom-2 right-3 bg-black/50 text-white text-xs px-2 py-0.5 rounded-full">{activeIndex + 1} / {state.images.length}</span>
+                    </>
+                  )}
+                </div>
+                {state.images[activeIndex] && <HotspotGalleryCaption imageUrl={state.images[activeIndex]} />}
+              </figure>
               {state.images.length > 1 && (
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {state.images.map((img, index) => (

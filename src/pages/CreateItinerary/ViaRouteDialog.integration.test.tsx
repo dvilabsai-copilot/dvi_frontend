@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ViaRouteDialog } from "./ViaRouteDialog";
+const mocks = vi.hoisted(() => ({ role: 1, list: vi.fn(), api: vi.fn() }));
+vi.mock("@/services/accessControl", () => ({ getAuthenticatedRoleId: () => mocks.role, isTravelExpertUIAccount: () => mocks.role === 8 }));
+vi.mock("@/services/hotspotService", () => ({ hotspotService: { listHotspots: mocks.list } }));
+vi.mock("@/lib/api", () => ({ api: mocks.api }));
+vi.mock("./TravelExpertViaRouteCreator", () => ({ TravelExpertViaRouteCreator: () => null }));
+const route = { id: "1", label: "Kanchi" };
+const other = { id: "2", label: "Vellore" };
+const activeRoute = { day: 2, date: "11/12/2026", source: "Chennai", next: "Bengaluru", initialSelected: [] };
+const hotspot = { id: "11", name: "Temple", places: ["Kanchi"], toPlaces: [], priority: 1 };
+const props = () => ({ open: true, onOpenChange: vi.fn(), routes: [route, other], loading: false, activeRoute, onSubmit: vi.fn(), initialIds: ["1"] });
+const toggle = () => screen.getByRole("button", { name: /Expand or collapse matching hotspots for Kanchi/i });
+const add = () => screen.getByRole("button", { name: "Add another via route" });
+beforeEach(() => { mocks.role = 1; mocks.list.mockReset().mockResolvedValue([hotspot]); mocks.api.mockReset(); });
+afterEach(cleanup);
+describe("Via Route dialog regression", () => {
+  it.each([8, 1, 6, 4])("distinguishes an empty response and no extra dropdown for role %s", async role => {
+    mocks.role = role;
+    render(<ViaRouteDialog {...props()} routes={[]} initialIds={[]} />);
+    fireEvent.click(add());
+    expect(screen.getByRole("alert")).toHaveTextContent(/No Via Routes available/);
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+    expect(screen.queryByText(/choose a Via Route in the existing empty row first/i)).toBeNull();
+  });
+  it.each([8, 1, 6, 4])("shows retry instead of empty guidance and disables Submit for role %s", role => {
+    mocks.role = role;
+    const retry = vi.fn(); const p = props();
+    render(<ViaRouteDialog {...p} routes={[]} routesLoadError="Via Routes could not be loaded. Check the connection and retry." onRetryRoutes={retry} />);
+    expect(screen.queryByText(/No Via Routes available/)).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry Via Routes" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(p.onSubmit).not.toHaveBeenCalled();
+  });
+  it("does not collapse on pointerdown; completes Add and preserves selected hotspots", async () => {
+    const p = props(); render(<ViaRouteDialog {...p} />);
+    fireEvent.click(toggle());
+    const checkbox = await screen.findByRole("checkbox", { name: "Select Temple" });
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    expect(screen.queryByText("Priority 1")).toBeNull();
+    fireEvent.pointerDown(add());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.pointerUp(add()); fireEvent.click(add());
+    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle());
+    expect(screen.getByRole("checkbox", { name: "Select Temple" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(p.onSubmit).toHaveBeenCalledWith([route], { "1": [11] });
+  });
+  it("keeps keyboard activation working when another button collapses hotspots", async () => {
+    const user = userEvent.setup(); render(<ViaRouteDialog {...props()} />);
+    fireEvent.click(toggle());
+    await screen.findByRole("checkbox", { name: "Select Temple" });
+    add().focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  });
+  it("shows unavailable saved selections even collapsed and expands on Submit", async () => {
+    const p = props(); render(<ViaRouteDialog {...p} initialHotspotSelections={{ "1": [99] }} />);
+    await screen.findByText(/Some saved hotspots are no longer linked/);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(p.onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Clear unavailable" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(p.onSubmit).toHaveBeenCalledWith([route], {});
+  });
+  it("keeps blocked saved hotspot load errors visible and retryable", async () => {
+    mocks.list.mockRejectedValueOnce(new Error("offline"));
+    render(<ViaRouteDialog {...props()} initialHotspotSelections={{ "1": [11] }} />);
+    await screen.findByText(/Saved hotspots could not be verified/);
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Show affected hotspots" }));
+    const panel = screen.getByRole("region", { name: /Matching Hotspots for Kanchi/ });
+    fireEvent.click(within(panel).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select Temple" })).toBeChecked());
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+  it("does not create another row once every option is selected", async () => {
+    render(<ViaRouteDialog {...props()} routes={[route]} />);
+    fireEvent.click(add());
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+    expect(screen.getByText(/No more Via Routes available/)).toBeVisible();
+  });
+});

@@ -18,11 +18,15 @@ describe("Travel Expert measured daily route guard", () => {
     expect(payload.routes[0].no_of_km).toBe(0);
   });
 
-  it("rejects a direct route when the lookup cannot return real road mileage", async () => {
+  it("reports an unavailable direct lookup for server verification and still checks known distances", async () => {
     const resolver = vi.fn().mockResolvedValue(0);
-    expect((await validateTravelExpertDailyKm([route(0)], resolver)).error).toContain("Road distance is unavailable");
+    const empty = await validateTravelExpertDailyKm([route(0)], resolver);
+    expect(empty.error).toBe("");
+    expect(empty.lookupWarnings[0]).toContain("had no road distance");
     resolver.mockRejectedValue(new Error("API 500"));
-    expect((await validateTravelExpertDailyKm([route(0)], resolver)).error).toContain("Could not verify");
+    const offline = await validateTravelExpertDailyKm([route(0)], resolver);
+    expect(offline.lookupWarnings[0]).toContain("could not be checked");
+    expect((await validateTravelExpertDailyKm([route(0), route(451, true)], resolver)).error).toContain("exceeds");
   });
 
   it("never calls a direct resolver for Via Routes; unmeasured Via Routes fail", async () => {

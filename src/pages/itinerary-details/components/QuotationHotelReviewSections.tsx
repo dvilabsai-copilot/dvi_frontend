@@ -216,6 +216,7 @@ type QuotationHotelReviewSectionsProps = {
   onBulkHoldAvailabilityChange?: (allHotelsHeld: boolean) => void;
   headerActions?: ReactNode;
   compact?: boolean;
+  hideReviewCheckbox?: boolean;
 };
 
 /** Owns the external-stay, non-TBO, and TBO prebook review sections in quotation confirmation. */
@@ -255,6 +256,7 @@ export function QuotationHotelReviewSections({
   onBulkHoldAvailabilityChange,
   headerActions,
   compact = false,
+  hideReviewCheckbox = false,
 }: QuotationHotelReviewSectionsProps) {
   const [extensionTarget, setExtensionTarget] = useState<HotelHoldExtensionTarget | null>(null);
   const [extensionWarningTarget, setExtensionWarningTarget] = useState<HotelHoldExtensionTarget | null>(null);
@@ -1140,7 +1142,7 @@ export function QuotationHotelReviewSections({
           <QuotationPrebookAcceptanceNotice priceChanged={hasPrebookPriceChanged} accepted={hasAcceptedUpdatedPrice} setAccepted={setHasAcceptedUpdatedPrice} />
         </div>
       )}
-      {compact && requiresHotelBookingFlow && (
+      {compact && requiresHotelBookingFlow && !hideReviewCheckbox && (
         <label className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
           <input type="checkbox" className="mt-0.5" checked={hasAcceptedUpdatedPrice} onChange={(event) => setHasAcceptedUpdatedPrice(event.target.checked)} />
           <span>I have reviewed the selected hotel details before final booking confirmation.</span>
