@@ -730,7 +730,6 @@ const viaCount = row.via_routes?.length || viaLabels.length;
 <TableRow
   key={idx}
   data-dvi-route-date-missing={liveWarningsEnabled && !String(row.date || "").trim() ? "true" : undefined}
-  data-dvi-route-source-missing={liveWarningsEnabled && !String(row.source || "").trim() ? "true" : undefined}
   data-dvi-route-next-missing={liveWarningsEnabled && !String(row.next || "").trim() ? "true" : undefined}
   className="overflow-visible"
   style={{

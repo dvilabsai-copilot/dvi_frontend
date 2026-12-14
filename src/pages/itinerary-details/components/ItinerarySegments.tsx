@@ -1,6 +1,7 @@
 // DVI_TE_INTERNATIONAL_UI_V2
 import { useLocation as useDviPremiumLocation } from "react-router-dom";
 import React from "react";
+import { HouseboatJourneyNotice } from "./HouseboatJourneyNotice";
 import { AlertTriangle, Bell, Building2, Car, Clock, Coffee, Edit, MapPin, Plus, Ticket, Timer, Trash2, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -966,6 +967,11 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                      </div>
                   );
                 })}
+
+                <HouseboatJourneyNotice
+                  preferHouseboats={day.preferHouseboats}
+                  hasSightseeing={hasSightseeing}
+                />
 
                 {showHillStationJourneyMessage && (
                   <div className="mt-3 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">

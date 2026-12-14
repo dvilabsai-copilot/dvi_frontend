@@ -2444,6 +2444,8 @@ arrivalLocation,
   context={{
     transportTripType, setTransportTripType,
     embeddedDraft,
+    editSummaryBookmarkSearch: searchParams.toString(),
+    editSummaryBookmarkReady: Boolean(itineraryPlanId && savedEditPlanIds.includes(itineraryPlanId) && !loading),
     protectVehicleSelection: Boolean(itineraryPlanId || continueFromPlanId || initialDraft?.savedLeg?.plan),
     dviFreezeDuringSave: Boolean(dviFreezeDuringSave || (dviFreezeApprovedRole && (
       dviFreezeAllRoutesPending || isSaving || showRouteConfirm || isResolvingArrivalPolicy || arrivalPolicyModal.open

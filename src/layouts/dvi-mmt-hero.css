@@ -2298,3 +2298,135 @@ table[data-testid="hotel-list-table"] > tbody > tr > td:nth-child(2) {
   padding-inline: 0 !important;
 }
 /* The itinerary detail already fills the viewport; retain its small inner card gutter. */
+
+/* DVI_TE_PREMIUM_GLASS_NAV_20261214 BEGIN — Travel Expert only; presentation, no routing or permission changes. */
+@media (min-width: 768px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-hero-shell {
+    box-sizing: border-box;
+    width: calc(100% - 16px) !important;
+    margin: 3px auto !important;
+    border: 1px solid transparent !important;
+    border-radius: 20px !important;
+    background: linear-gradient(112deg,#082750 0%,#103f73 52%,#182c62 84%,#302064 100%) padding-box,
+      linear-gradient(112deg,#35d4fc 0%,#5489fb 43%,#6552de 78%,#d989ff 100%) border-box !important;
+    box-shadow: inset 0 1px 0 #ffffff25, inset 0 -2px 8px #578bff26, 0 4px 13px #142b5930 !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a,button) {
+    border-radius: 10px !important;
+    border-bottom: 2px solid transparent !important;
+    color: #f6f8ff !important;
+    background: transparent !important;
+    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a,button):not(:disabled):hover {
+    background: #ffffff18 !important;
+    color: #ffffff !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a[aria-current="page"],a[class*="from-fuchsia"],button[class*="from-fuchsia"]), .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a[aria-current="page"],a[class*="from-fuchsia"],button[class*="from-fuchsia"]):not(:disabled):hover {
+    background: linear-gradient(155deg,#ffffff,#ece4ff) !important;
+    color: #5121a6 !important;
+    border-bottom-color: #ae79ee !important;
+    box-shadow: inset 0 0 0 1px #ffffffa6, 0 2px 8px #a46eff45 !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a,button):disabled { cursor: not-allowed !important; }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a,button):focus-visible,
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-brand button:focus-visible,
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-te-side-action]:focus-visible {
+    outline: 2px solid #f2d6ff !important;
+    outline-offset: 1px !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-travel-expert-name="true"] {
+    border-radius: 999px !important;
+    background: linear-gradient(150deg,#ffffff,#eee8ff) !important;
+    color: #192750 !important;
+    border-color: #d4c8fa !important;
+    box-shadow: 0 1px 5px #050d3526 !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-te-side-action="legacy"] {
+    border-radius: 999px !important;
+    background: #0d2b53 !important;
+    border-color: #91b9f1 !important;
+    box-shadow: none !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-te-side-action="legacy"]:hover { background: #234b7a !important; }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-te-side-action="logout"] {
+    border-radius: 999px !important;
+    background: linear-gradient(120deg,#762bd8,#a02ce6) !important;
+    border-color: #c595ff !important;
+    box-shadow: 0 2px 8px #a950ef55, inset 0 1px 0 #ffffff35 !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-te-side-action="logout"]:hover {
+    background: linear-gradient(120deg,#6420c5,#8a20d0) !important;
+  }
+}
+/* A wide desktop gets the reference's capsule. Smaller screens keep the existing grid and menu. */
+@media (min-width: 1360px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-hero-shell {
+    width: calc(100% - 24px) !important;
+    margin: 3px auto !important;
+    border-radius: 999px !important;
+    grid-template-columns: 74px minmax(0,1fr) minmax(0,max-content) !important;
+    gap: 0 7px !important;
+    padding: 4px 12px !important;
+    min-height: 70px !important;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-brand { border-inline-end: 1px solid #9abfff45; }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-stable-header-actions="true"] {
+    padding: 3px !important;
+    gap: 5px !important;
+    border-radius: 999px;
+    background: #061a3933;
+    box-shadow: inset 0 1px 3px #ffffff10;
+  }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-travel-expert-name="true"] { max-width: 190px !important; padding: 5px 8px !important; }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-te-side-action] { padding: 5px 9px !important; }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a,button) { min-height: 52px !important; }
+}
+@media (min-width: 1600px) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-hero-shell { grid-template-columns: 84px minmax(0,1fr) minmax(0,max-content) !important; }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a,button) > span:last-child { font-size: 12px !important; }
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero [data-dvi-travel-expert-name="true"] { max-width: 230px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-nav-slot nav[data-dvi-mmt-dark-topbar] > div > div > :is(a,button) { transition: none !important; }
+}
+/* DVI_TE_PREMIUM_GLASS_NAV_20261214 END */
+
+/* DVI_TE_PEARL_WHITE_LOGO_V1 BEGIN */
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-brand button {
+  box-sizing: border-box;
+  width: min(100%, 76px) !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: 58px !important;
+  min-height: 58px !important;
+  padding: 5px 7px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #f5f7fc !important;
+  border: 1px solid #dce3ef !important;
+  border-radius: 14px !important;
+  box-shadow: 0 2px 5px #101d3520 !important;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-brand img {
+  display: block !important;
+  width: 100% !important;
+  max-width: 54px !important;
+  height: 46px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  object-fit: contain !important;
+  object-position: center !important;
+  filter: none !important;
+}
+.dvi-mmt-root[data-dvi-mmt="true"][data-dvi-stable-navigation="true"] .dvi-mmt-hero .dvi-mmt-brand button:focus-visible {
+  outline: 2px solid #a78bfa !important;
+  outline-offset: 2px !important;
+}
+/* DVI_TE_PEARL_WHITE_LOGO_V1 END */
