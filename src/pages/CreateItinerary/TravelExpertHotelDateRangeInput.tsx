@@ -51,6 +51,8 @@ export function TravelExpertHotelDateRangeInput({
 }: HotelDateRangeInputProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
+  // DVI_TOURS_CALENDAR_RESELECT_V1: only the shared Tours dialog; preserve Hotels behavior.
+  const canReselectArrival = calendarDialogStyle && !searchBarStyle;
   // DVI_TE_HOTELS_CALENDAR_ANCHORED_V4: Hotels-only. Never scroll the whole page to open a calendar.
   const teHotelClosedFromPageScrollRef = useRef(false);
 
@@ -90,9 +92,8 @@ export function TravelExpertHotelDateRangeInput({
     if (isBefore(dayStart, startOfDay(new Date()))) return true;
     if (minimum && isBefore(dayStart, minimum)) return true;
     if (maximum && isBefore(maximum, dayStart)) return true;
-    // As in the Cabs example, dates earlier than the start become unavailable
-    // only while selecting the end of a new range.
-    if (draftStart && !draftEnd && isBefore(dayStart, draftStart)) return true;
+    // Other calendar variants retain the existing end-date restriction.
+    if (!canReselectArrival && draftStart && !draftEnd && isBefore(dayStart, draftStart)) return true;
     return false;
   };
 
@@ -100,7 +101,8 @@ export function TravelExpertHotelDateRangeInput({
     if (isDateDisabled(day)) return;
     const date = startOfDay(day);
     const value = format(date, "yyyy-MM-dd");
-    if (!draftStart || draftEnd) {
+    // A valid earlier click restarts the arrival selection, without Clear.
+    if (!draftStart || draftEnd || (canReselectArrival && isBefore(date, draftStart))) {
       setDraftStart(date);
       setDraftEnd(undefined);
       setHovered(undefined);
@@ -201,7 +203,7 @@ export function TravelExpertHotelDateRangeInput({
           disabled={isDateDisabled}
           onDayClick={handleDateClick}
           onDayMouseEnter={(day) => {
-            if (draftStart && !draftEnd && !isDateDisabled(day)) setHovered(day);
+            if (draftStart && !draftEnd && !isDateDisabled(day) && !isBefore(startOfDay(day), draftStart)) setHovered(day);
           }}
           onDayMouseLeave={() => setHovered(undefined)}
           className="p-2"
@@ -229,6 +231,7 @@ export function TravelExpertHotelDateRangeInput({
   })
   }}
         />
+        {!canReselectArrival && (
         <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-2 pt-3 pb-1">
 
           <button
@@ -243,6 +246,7 @@ export function TravelExpertHotelDateRangeInput({
             }}
           >Clear</button>
         </div>
+        )}
 
   </DialogContent>
 </Dialog>
@@ -331,7 +335,7 @@ export function TravelExpertHotelDateRangeInput({
           disabled={isDateDisabled}
           onDayClick={handleDateClick}
           onDayMouseEnter={(day) => {
-            if (draftStart && !draftEnd && !isDateDisabled(day)) setHovered(day);
+            if (draftStart && !draftEnd && !isDateDisabled(day) && !isBefore(startOfDay(day), draftStart)) setHovered(day);
           }}
           onDayMouseLeave={() => setHovered(undefined)}
           className="p-2"

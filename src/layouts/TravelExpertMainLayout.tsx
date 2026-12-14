@@ -104,7 +104,7 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
   title="Refresh page"
   className="inline-flex cursor-pointer rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
 >
-  <img src={!isTravelExpertLayout && isDviMenuCompact ? "/assets/img/dvi-header-transparent.png" : "/assets/img/dvi-header-white-red-v2.png"} alt="DVI Holidays" />
+  <img src={isTravelExpertLayout || isDviMenuCompact ? "/assets/img/dvi-header-transparent.png" : "/assets/img/dvi-header-white-red-v2.png"} alt="DVI Holidays" />
 </button>
   </div>
             <div className="dvi-mmt-nav-slot hidden min-w-0 md:block">

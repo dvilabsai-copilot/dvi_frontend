@@ -784,3 +784,49 @@ section:has(> [data-dvi-premium-day=true]) {margin-bottom:8px!important;padding-
   box-shadow: inset 0 0 0 1px #96600d, inset 0 -2px 0 #96600d !important;
   font-weight: 700;
 }
+
+/* DVI_TE_TIMELINE_RAIL_ALIGNMENT_V1 — presentation only. */
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"] {
+  align-items: stretch;
+}
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"] > .dvi-timeline-rail {
+  align-self: stretch;
+  justify-content: flex-start;
+  padding-block: 4px 0;
+  gap: 0;
+  min-width: 0;
+}
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"] > .dvi-timeline-rail > span:not(.dvi-timeline-dot) {
+  flex: 0 0 auto;
+  line-height: 16px;
+  white-space: nowrap;
+  margin-bottom: 4px;
+}
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"] > .dvi-timeline-rail > .dvi-timeline-dot {
+  flex: 0 0 auto;
+}
+/* The line is a flex child, not an absolutely positioned 43px offset. */
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"] > .dvi-timeline-rail::after {
+  position: static;
+  flex: 1 1 0px;
+  min-height: 0;
+  width: 1px;
+  transform: none;
+  margin: 0;
+}
+/* No dangling line after the last real timeline row (including a trailing CTA). */
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"]:not(:has(~ [data-dvi-timeline-row="true"])) > .dvi-timeline-rail::after {
+  display: none;
+}
+/* The card column must fill the same row, even for short messages. */
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"] > .dvi-timeline-content {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"] > .dvi-timeline-content > div:only-child {
+  flex-grow: 1;
+}
+[data-dvi-premium-timeline="true"] > [data-dvi-timeline-row="true"][data-dvi-segment-type="travel"] > .dvi-timeline-content > div:only-child > div:first-child {
+  flex-grow: 1;
+}
