@@ -25,11 +25,6 @@ const snapshot = {
   plan, quoteId: "TEST/01", hotels: [{ hotelName: "Hotel" }],
   hotelTabs: [{ groupType: 3, totalAmount: 420 }], hotelRatesVisible: false,
 };
-const quote = {
-  planId: 900, confirmed_itinerary_plan_ID: 21, quoteId: "TEST/01",
-  overallCost: "12345.67", dateRange: "20 Dec – 21 Dec", nightCount: 1, dayCount: 2,
-  adults: 2, roomCount: 1, children: 0, infants: 0,
-};
 const confirmed = vi.mocked(ItineraryService.getConfirmedItineraryDetails);
 const getQuote = vi.mocked(ItineraryService.getDetails);
 const details = (id = 21) => <MemoryRouter><ConfirmedItineraryDetails confirmedPlanId={id} /></MemoryRouter>;
@@ -37,7 +32,6 @@ const details = (id = 21) => <MemoryRouter><ConfirmedItineraryDetails confirmedP
 beforeEach(() => {
   vi.clearAllMocks();
   confirmed.mockResolvedValue(snapshot);
-  getQuote.mockResolvedValue(quote);
   vi.mocked(ItineraryService.getConfirmedItineraries).mockResolvedValue({
     data: [{ ...plan, booking_quote_id: "TEST/01" }], recordsTotal: 1, recordsFiltered: 1,
   });
@@ -66,13 +60,17 @@ describe("confirmed booking navigation", () => {
 });
 
 describe("confirmed details", () => {
-  it("loads a matching quote and keeps hotel subtotal and rate visibility separate", async () => {
+  it("uses the saved amount even if a quote or a hotel subtotal is different", async () => {
+    confirmed.mockResolvedValue({
+      ...snapshot, totalCost: "12345.67", startDate: "2026-12-20T12:00:00Z",
+      endDate: "2026-12-21T23:59:00Z", nights: 1, days: 2,
+    });
     render(details());
     expect(await screen.findByText("₹12,345.67")).toBeInTheDocument();
     expect(screen.getByText("900/TEST/01/420/false")).toBeInTheDocument();
-    expect(screen.getByText("20 Dec – 21 Dec (1N, 2D)")).toBeInTheDocument();
+    expect(screen.getByText(/20 Dec 2026 to 21 Dec 2026 .*1N, 2D/)).toBeInTheDocument();
     expect(confirmed).toHaveBeenCalledWith("21");
-    expect(getQuote).toHaveBeenCalledWith("TEST/01");
+    expect(getQuote).not.toHaveBeenCalled();
   });
 
   it("preserves a genuine zero and handles an empty hotel list", async () => {
@@ -83,12 +81,18 @@ describe("confirmed details", () => {
     expect(getQuote).not.toHaveBeenCalled();
   });
 
-  it.each([{ confirmed_itinerary_plan_ID: 22 }, { planId: 901 }, { quoteId: "DIFFERENT" },
-    { overallCost: " " }, { overallCost: "NaN" }])("rejects invalid totals or mismatches %j", async change => {
-    getQuote.mockResolvedValue({ ...quote, ...change });
+  it.each([undefined, null, " ", "NaN", Infinity])("leaves missing or invalid cost %j unavailable", async totalCost => {
+    confirmed.mockResolvedValue({ ...snapshot, totalCost });
     render(details());
     expect(await screen.findByText("Unavailable")).toBeInTheDocument();
-    expect(screen.queryByText(/₹/)).toBeNull();
+    expect(screen.queryByText(/₹|Invalid Date/)).toBeNull();
+    expect(getQuote).not.toHaveBeenCalled();
+  });
+
+  it("rejects a mismatched confirmation ID", async () => {
+    render(details(22));
+    expect(await screen.findByText("Itinerary not found")).toBeInTheDocument();
+    expect(getQuote).not.toHaveBeenCalled();
   });
 
   it("does not fetch a quote after the confirmation is denied", async () => {
