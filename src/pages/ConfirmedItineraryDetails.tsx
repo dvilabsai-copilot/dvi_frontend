@@ -9,7 +9,7 @@ import { ArrowLeft, Download } from 'lucide-react';
 import { ItineraryService } from '@/services/itinerary';
 import { useToast } from '@/components/ui/use-toast';
 import { HotelList } from './HotelList';
-import type { ItineraryDetailsResponse, ItineraryHotelTab } from './itinerary-details/itinerary-details.types';
+import type { ItineraryHotelTab } from './itinerary-details/itinerary-details.types';
 import { ConfirmedItineraryCancellationResults } from './ConfirmedItineraryCancellationResults';
 import {
   Dialog,
@@ -69,7 +69,6 @@ interface ConfirmedItineraryDetail {
   departureLocation?: string;
   startDate?: string;
   endDate?: string;
-  dateRange?: string;
   nights?: number;
   days?: number;
   adults?: number;
@@ -96,31 +95,11 @@ function costAmount(value: unknown): number | null {
   return Number.isFinite(amount) ? amount : null;
 }
 
-// The confirmed hotel subtotal excludes other services. Use the matching quotation for the full price.
-async function withQuoteSummary(snapshot: ConfirmedItineraryDetail) {
-  if (costAmount(snapshot.totalCost) !== null || !snapshot.quoteId) return snapshot;
-  const quote: ItineraryDetailsResponse | null = await ItineraryService.getDetails(snapshot.quoteId)
-    .catch(() => null);
-  if (!quote || quote.quoteId !== snapshot.quoteId ||
-      Number(quote.planId) !== Number(snapshot.plan.itinerary_plan_ID) ||
-      Number(quote.confirmed_itinerary_plan_ID) !== Number(snapshot.plan.confirmed_itinerary_plan_ID)) {
-    return snapshot;
-  }
-
-  return {
-    ...snapshot,
-    totalCost: costAmount(quote.overallCost),
-    dateRange: snapshot.dateRange ?? quote.dateRange,
-    nights: snapshot.nights ?? quote.nightCount,
-    days: snapshot.days ?? quote.dayCount,
-    adults: snapshot.adults ?? quote.adults,
-    children: snapshot.children ?? quote.children,
-    infants: snapshot.infants ?? quote.infants,
-    rooms: snapshot.rooms ?? quote.roomCount,
-    guide: snapshot.guide ?? (quote.guideForItinerary == null ? undefined : quote.guideForItinerary === 1),
-    arrivalLocation: snapshot.arrivalLocation ?? quote.days?.[0]?.departure ?? undefined,
-    departureLocation: snapshot.departureLocation ?? quote.days?.at(-1)?.arrival ?? undefined,
-  };
+function bookingDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  return date.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 interface ConfirmedItineraryDetailsProps {
@@ -181,8 +160,7 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
       if (Number(snapshot?.plan?.confirmed_itinerary_plan_ID) !== confirmedPlanId) {
         throw new Error('Confirmation ID does not match this booking.');
       }
-      const details = await withQuoteSummary(snapshot);
-      if (request.current === current) setItinerary(details);
+      setItinerary(snapshot);
     } catch (error: any) {
       if (request.current !== current) return;
       toast({
@@ -383,12 +361,10 @@ export const ConfirmedItineraryDetails: React.FC<ConfirmedItineraryDetailsProps>
     );
   }
 
+  // Neither a recalculated quotation nor a hotel subtotal is the booked net amount.
   const totalCost = costAmount(itinerary.totalCost);
-  const dateRange = itinerary.dateRange || (itinerary.startDate && itinerary.endDate
-    ? [itinerary.startDate, itinerary.endDate].map(date => new Date(date).toLocaleDateString(
-        'en-IN', { year: 'numeric', month: 'short', day: 'numeric' }
-      )).join(' to ')
-    : null);
+  const dateRange = [bookingDate(itinerary.startDate), bookingDate(itinerary.endDate)]
+    .filter(Boolean).join(' to ');
 
   return (
     <div className="min-h-screen bg-[#f8f5fc]">
