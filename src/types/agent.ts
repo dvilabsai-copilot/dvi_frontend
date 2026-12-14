@@ -46,6 +46,7 @@ export interface AgentListRow {
    * 10 = Hotel Admin
    */
   roleId?: number | null;
+  loginEnabled?: boolean;
 }
 export interface AgentStaff {
   id: number;
