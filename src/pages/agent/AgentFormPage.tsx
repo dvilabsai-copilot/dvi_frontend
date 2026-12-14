@@ -34,6 +34,7 @@ import {
 
 import { SubscriptionRenewalModal } from "@/components/SubscriptionRenewalModal";
 import { paymentService } from "@/services/paymentService";
+import { canManuallyCreditWallet } from "@/services/accessControl";
 import { useRazorpayCheckout } from "@/hooks/useRazorpayCheckout";
 
 const TABS = [
@@ -46,6 +47,7 @@ const TABS = [
 export default function AgentFormPage() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const allowManualCredit = canManuallyCreditWallet();
 
   const { openCheckout } =
     useRazorpayCheckout();
@@ -857,7 +859,7 @@ const handleStaffStatusChange = async (staffRow: AgentStaff, checked: boolean) =
 };
 
   const handleWalletSubmit = async () => {
-    if (!validAgentId || !walletAmount) return;
+    if (!canManuallyCreditWallet() || !validAgentId || !walletAmount) return;
     try {
       if (walletType === "cash") {
         await AgentAPI.addCashWallet?.(validAgentId, parseFloat(walletAmount), walletRemark);
@@ -1263,7 +1265,7 @@ const handleStaffStatusChange = async (staffRow: AgentStaff, checked: boolean) =
                   <p className="text-sm text-[#6e8676]">Cash Wallet</p>
                 </div>
               </div>
-              <div className="flex gap-2">
+              {allowManualCredit && <div className="flex gap-2">
                 <Button
                   variant="outline"
                   className="border-[#d9c8ef] text-[#7a5a99] hover:bg-[#f6effb] hover:text-[#6b4c89]"
@@ -1286,7 +1288,7 @@ const handleStaffStatusChange = async (staffRow: AgentStaff, checked: boolean) =
                   <Plus className="mr-1 h-4 w-4" />
                   Add Coupon Wallet
                 </Button>
-              </div>
+              </div>}
             </div>
 
             <h3 className="mb-2 font-semibold text-[#4f4766]">List of Cash wallet History</h3>
@@ -1408,16 +1410,18 @@ const handleStaffStatusChange = async (staffRow: AgentStaff, checked: boolean) =
         saving={savingStaff}
         onSubmit={handleStaffSubmit}
       />
-      <AgentWalletDialog
-        open={walletModalOpen}
-        onOpenChange={setWalletModalOpen}
-        walletType={walletType}
-        walletAmount={walletAmount}
-        setWalletAmount={setWalletAmount}
-        walletRemark={walletRemark}
-        setWalletRemark={setWalletRemark}
-        onSubmit={handleWalletSubmit}
-      />
+      {allowManualCredit && (
+        <AgentWalletDialog
+          open={walletModalOpen}
+          onOpenChange={setWalletModalOpen}
+          walletType={walletType}
+          walletAmount={walletAmount}
+          setWalletAmount={setWalletAmount}
+          walletRemark={walletRemark}
+          setWalletRemark={setWalletRemark}
+          onSubmit={handleWalletSubmit}
+        />
+      )}
 
       <SubscriptionRenewalModal
   open={subscriptionModalOpen}

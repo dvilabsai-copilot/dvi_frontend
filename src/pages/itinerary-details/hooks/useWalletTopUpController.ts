@@ -1,5 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { AgentAPI } from "@/services/agentService";
+import { canManuallyCreditWallet } from "@/services/accessControl";
 import { ItineraryService } from "@/services/itinerary";
 import { toast } from "sonner";
 
@@ -73,6 +74,7 @@ export const useWalletTopUpController = ({
   }, [confirmRequiredAmount, planId, quoteId, setShowWalletTopUpPanel, setWalletShortfallAmount, setWalletTopUpAmount, setWalletTopUpRemark]);
 
   const handleWalletTopUpAndContinue = useCallback(async () => {
+  if (!canManuallyCreditWallet()) return;
   if (!shouldEnableWalletTopUpOnConfirm || !agentInfo?.agent_id) {
     toast.error("Agent information is missing. Please reopen Confirm Quotation.");
     return;

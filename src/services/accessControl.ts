@@ -99,6 +99,10 @@ export function getAuthenticatedRoleId(
   return Number(user?.roleID ?? user?.role ?? 0) || 0;
 }
 
+export function canManuallyCreditWallet(): boolean {
+  return !isImpersonationBrowserSession() && getAuthenticatedRoleId() === USER_ROLES.ADMIN;
+}
+
 /** Travel Expert UI presentation only. This helper does NOT grant API permissions. */
 export function isTravelExpertUIAccount(
   user: AuthTokenPayload | null = getAuthenticatedUser(),
