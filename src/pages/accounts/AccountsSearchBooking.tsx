@@ -1,3 +1,4 @@
+import { bookingDetailsPath } from "../confirmedNavigation";
 import { useState } from "react";
 import { ExternalLink, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -72,7 +73,7 @@ export function AccountsSearchBooking() {
               </dl>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => booking.status === "Confirmed" && booking.planId ? navigate(`/confirmed-itinerary/${booking.planId}`) : navigate(`/itinerary-details/${encodeURIComponent(booking.quoteId)}`)}>
+              <Button variant="outline" onClick={() => navigate(bookingDetailsPath(booking))}>
                 <ExternalLink className="mr-2 h-4 w-4" />View Itinerary
               </Button>
               <Button onClick={() => navigate(`/accounts-overview?quoteId=${encodeURIComponent(booking.quoteId)}`)} className="bg-[#245bea] hover:bg-[#1749c5]">

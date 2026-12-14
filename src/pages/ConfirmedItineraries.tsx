@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { confirmedTicketPath } from './confirmedNavigation';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -398,17 +398,6 @@ const voucherBusyRef = useRef(false);
     setStartDateObj(undefined);
     setEndDateObj(undefined);
     setCurrentPage(1);
-  };
-
-  const openLatestItineraryTicket = (itinerary: ConfirmedItinerary) => {
-    const latestTicketId =
-      itinerary.booking_quote_id || String(itinerary.itinerary_plan_ID);
-
-    const latestTicketUrl = `${window.location.origin}/itinerary-details/${encodeURIComponent(
-      latestTicketId
-    )}`;
-
-    window.open(`${latestTicketUrl}${latestTicketUrl.includes("?") ? "&" : "?"}dviFrom=confirmed`, '_blank', 'noopener,noreferrer');
   };
 
   const canDownloadTransportVoucher = (
@@ -1216,23 +1205,17 @@ const totalPages =
       </Button>
 
       {/* View Itinerary */}
-      <Link
-        to={`/confirmed-itinerary/${itinerary.itinerary_plan_ID}`}
-      >
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 w-8 p-0"
+      <Button asChild size="sm" variant="ghost" className="h-8 w-8 p-0">
+        <a
+          href={confirmedTicketPath(itinerary.booking_quote_id || String(itinerary.itinerary_plan_ID))}
+          target="_blank"
+          rel="noopener noreferrer"
           title="View Latest Itinerary Ticket"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            openLatestItineraryTicket(itinerary);
-          }}
+          aria-label="View Latest Itinerary Ticket"
         >
           <Eye className="h-4 w-4 text-[#d546ab]" />
-        </Button>
-      </Link>
+        </a>
+      </Button>
 
       {/* Cancel Itinerary */}
       {!isVehicleAgent && (

@@ -5,6 +5,7 @@ import { ItineraryService } from "@/services/itinerary";
 export type AccountsBooking = {
   quoteId: string;
   planId?: number;
+  confirmedPlanId?: number;
   status: "Confirmed" | "Latest" | "Accounts";
   agent: string;
   guest: string;
@@ -37,7 +38,8 @@ function toLatestBooking(item: any): AccountsBooking {
 function toConfirmedBooking(item: any): AccountsBooking {
   return {
     quoteId: asText(item.booking_quote_id, item.itinerary_quote_ID),
-    planId: Number(item.itinerary_plan_ID || item.confirmed_itinerary_plan_ID || 0) || undefined,
+    planId: Number(item.itinerary_plan_ID) || undefined,
+    confirmedPlanId: Number(item.confirmed_itinerary_plan_ID) || undefined,
     status: "Confirmed",
     agent: asText(item.agent_name, item.agent),
     guest: asText(item.primary_customer_name, item.guest_name),
