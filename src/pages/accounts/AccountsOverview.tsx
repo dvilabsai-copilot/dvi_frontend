@@ -1,3 +1,4 @@
+import { bookingDetailsPath } from "../confirmedNavigation";
 import {
   useEffect,
   useMemo,
@@ -687,6 +688,7 @@ const statusStyles = {
 
 type BookingMeta = {
   quoteId: string;
+  confirmedPlanId?: number;
   planId?: number;
 
   status:
@@ -1238,14 +1240,8 @@ async function findItineraryMetadata(
           quoteId,
         ),
 
-      planId:
-        Number(
-          confirmedBooking
-            ?.itinerary_plan_ID ||
-            confirmedBooking
-              ?.confirmed_itinerary_plan_ID ||
-            0,
-        ) || undefined,
+      planId: Number(confirmedBooking.itinerary_plan_ID) || undefined,
+      confirmedPlanId: Number(confirmedBooking.confirmed_itinerary_plan_ID) || undefined,
 
       status:
         "Confirmed",
@@ -2550,6 +2546,7 @@ if (isBookingSearch) {
     firstRow;
 
   const initialMeta: BookingMeta = {
+    confirmedPlanId: itineraryLookup?.confirmedPlanId,
     quoteId:
       usableText(
         itineraryLookup?.quoteId,
@@ -2693,6 +2690,7 @@ if (
             ),
 
           planId,
+          confirmedPlanId: current?.confirmedPlanId,
 
           status:
             "Confirmed",
@@ -3467,37 +3465,13 @@ const handleEditBooking =
     );
   };
 
-const handleViewItinerary =
-  () => {
-    const planId =
-      Number(
-        bookingMeta
-          ?.planId ||
-          0,
-      );
-
-    if (
-      bookingMeta
-        ?.status ===
-        "Confirmed" &&
-      planId
-    ) {
-      navigate(
-        `/confirmed-itinerary/${planId}`,
-      );
-
-      return;
-    }
-
-    if (
-      selectedQuoteId
-    ) {
-      navigate(
-        `/itinerary-details/${encodeURIComponent(
-          selectedQuoteId,
-        )}`,
-      );
-
+const handleViewItinerary = () => {
+    if (selectedQuoteId) {
+      navigate(bookingDetailsPath({
+        quoteId: selectedQuoteId,
+        status: bookingMeta?.status ?? "Accounts",
+        confirmedPlanId: bookingMeta?.confirmedPlanId,
+      }));
       return;
     }
 

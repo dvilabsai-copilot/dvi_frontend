@@ -26,6 +26,10 @@ export type DashboardAdminOverviewProps = {
 };
 
 export function DashboardAdminOverview({ adminData, api, setApi, current }: DashboardAdminOverviewProps) {
+  // The dashboard API groups trips by calendar month on the UTC server.
+  const now = new Date();
+  const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const previousMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
   const user = getAuthenticatedUser();
   const isTravelExpertUI = isTravelExpertUIAccount(user);
   const travelExpertName =
@@ -99,7 +103,7 @@ export function DashboardAdminOverview({ adminData, api, setApi, current }: Dash
         <p className="mb-3 text-xl font-semibold text-gray-400">
           Last Month Profit
         </p>
-        <p className="mb-4 text-lg text-gray-400">October 2025</p>
+        <p className="mb-4 text-lg text-gray-400">{monthLabel.format(previousMonth)}</p>
        <p className="text-3xl font-bold text-slate-700">
   INR {adminData.profit.lastMonth.toLocaleString("en-IN", {
     minimumFractionDigits: 2,
@@ -112,7 +116,7 @@ export function DashboardAdminOverview({ adminData, api, setApi, current }: Dash
         <p className="mb-3 text-xl font-semibold text-gray-400">
           Current Month Profit
         </p>
-        <p className="mb-4 text-lg text-gray-400">November 2025</p>
+        <p className="mb-4 text-lg text-gray-400">{monthLabel.format(now)}</p>
 
         <div className="flex items-center gap-3">
         <p className="text-3xl font-bold text-slate-700">
