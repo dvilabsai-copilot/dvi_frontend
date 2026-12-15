@@ -164,6 +164,12 @@ export type AvailableHotspot = {
   isManual?: boolean;
 };
 
+export type HotelSelectionSummary = {
+  overallCost?: number | string | null;
+  costBreakdown?: CostBreakdown | null;
+  airportTransfer?: { day: ItineraryDay; vehicles?: ItineraryDetailsResponse["vehicles"] };
+};
+
 export type ItineraryDay = {
   id: number;
   dayNumber: number;

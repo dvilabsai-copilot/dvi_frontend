@@ -123,6 +123,28 @@ describe("itinerary hotel availability feedback", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it("refreshes only the saved airport day when a hotel is changed twice", () => {
+    const { result } = renderHook(useHotelAvailabilityFixture);
+    const day = { id: 11, dayNumber: 11, date: "2027-01-25", departure: "Rameswaram",
+      arrival: "Madurai", distance: "180", startTime: "08:00", endTime: "18:00", segments: [] };
+    const airport = { ...day, id: 12, dayNumber: 12, date: "2027-01-26", departure: "Madurai",
+      arrival: "Madurai Airport", distance: "12.50" };
+    act(() => result.current.routeState.setItinerary({ ...editedItinerary, days: [day, airport] }));
+    for (const distance of ["17.90", "12.50"]) {
+      const selection = {
+        groupType: 1, provider: "tbo", hotelCode: distance === "17.90" ? "1367084" : "1130208",
+        hotelName: distance === "17.90" ? "Poppys Hotel Madurai" : "Hotel Duke",
+        bookingCode: "room", roomType: "Double", netAmount: 5000, checkInDate: day.date, checkOutDate: airport.date,
+      };
+      act(() => result.current.workflow.handleHotelSelectionsChange({ 11: selection }, {
+        airportTransfer: { day: { ...airport, distance } },
+      }));
+      expect(result.current.routeState.itinerary?.days[0]).toBe(day);
+      expect(result.current.routeState.itinerary?.days[1].distance).toBe(distance);
+      expect(result.current.routeState.itinerary?.overallCost).toBe(editedItinerary.overallCost);
+    }
+  });
+
   it("updates only the saved recommendation subtotal without reloading the selection routes", () => {
     const { result } = renderHook(useHotelAvailabilityFixture);
     const tabs = [

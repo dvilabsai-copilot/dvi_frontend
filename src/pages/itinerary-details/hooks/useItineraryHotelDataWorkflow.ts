@@ -13,7 +13,7 @@ import {
 import type { useItineraryRouteState } from "./useItineraryRouteState";
 import type { useHotelWorkflowState } from "./useHotelWorkflowState";
 import type { useHotelSelectionState } from "./useHotelSelectionState";
-import type { CostBreakdown, HotelAvailabilityChangeSummary } from "../itinerary-details.types";
+import type { HotelSelectionSummary, HotelAvailabilityChangeSummary } from "../itinerary-details.types";
 import { claimAutomaticHotelValidation, mergeAcknowledgedHotelDetails } from "../utils/automaticHotelValidation";
 
 type RouteState = ReturnType<typeof useItineraryRouteState>;
@@ -299,7 +299,7 @@ useEffect(() => {
   }, [cacheRouteHotelDetails, captureHotelScope, hotelAvailabilityChangeSummary, hotelDetails, invalidateHotelReads, quoteId, setActiveHotelListTotal, setHotelDetails, setItinerary]);
   const handleHotelSelectionsChange = useCallback((
     selections: HotelSelectionChangeMap,
-    financialSummary?: { overallCost?: number | string | null; costBreakdown?: CostBreakdown | null },
+    financialSummary?: HotelSelectionSummary,
   ) => {
     const targetGroupType = Number(
       Object.values(selections).find((selection) => Number(selection?.groupType || 0) > 0)?.groupType
@@ -334,8 +334,13 @@ useEffect(() => {
     // retain the previous room's totals or recalculate them in the browser.
     if (financialSummary) {
       invalidateHotelReads();
-      setItinerary((previous) => previous ? {
+      const pickup = financialSummary.airportTransfer;
+      setItinerary((previous) => previous && previous.quoteId === quoteId ? {
         ...previous,
+        ...(pickup ? {
+          days: previous.days.map(day => day.id === pickup.day.id ? pickup.day : day),
+          vehicles: pickup.vehicles ?? previous.vehicles,
+        } : {}),
         overallCost: financialSummary.overallCost ?? previous.overallCost,
         costBreakdown: financialSummary.costBreakdown ?? previous.costBreakdown,
       } : previous);
