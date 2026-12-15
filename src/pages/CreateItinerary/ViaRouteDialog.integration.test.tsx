@@ -134,4 +134,47 @@ describe("Via Route dialog regression", () => {
     expect(mocks.list).not.toHaveBeenCalled();
   });
 
+  it.each([1, 8])("role %s refuses more than 25 unique selections without silently truncating", async role => {
+    mocks.role = role; const p = props();
+    mocks.list.mockResolvedValue(Array.from({ length: 26 }, (_, i) => ({ ...hotspot, id: String(i + 101), name: "Limit stop " + (i + 1), priority: 1 })));
+    render(<ViaRouteDialog {...p} />); fireEvent.click(toggle());
+    const first = await screen.findByRole("checkbox", { name: "Select Limit stop 1" });
+    fireEvent.click(screen.getByRole("button", { name: "Select Visible" }));
+    expect(screen.getByText(/Select at most 25 hotspots for one day/)).toBeVisible();
+    expect(first).not.toBeChecked();
+    for (let i = 1; i <= 25; i++) fireEvent.click(screen.getByRole("checkbox", { name: "Select Limit stop " + i, exact: true }));
+    const last = screen.getByRole("checkbox", { name: "Select Limit stop 26", exact: true });
+    fireEvent.click(last); expect(last).not.toBeChecked();
+    expect(screen.getByText("25 / 25 unique hotspots selected for this day")).toBeVisible();
+    fireEvent.click(first); fireEvent.click(last); expect(last).toBeChecked();
+    expect(screen.getByText("25 / 25 unique hotspots selected for this day")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(p.onSubmit).toHaveBeenCalledTimes(1);
+    expect(p.onSubmit.mock.calls[0][1]["1"]).toHaveLength(25);
+  });
+  it.each([1, 8])("role %s Clear Visible preserves hidden saved selections", async role => {
+    mocks.role = role; const p = props();
+    mocks.list.mockResolvedValue([{ ...hotspot, id: "11", name: "Top", priority: 1 }, { ...hotspot, id: "15", name: "Extra", priority: 5 }]);
+    render(<ViaRouteDialog {...p} initialHotspotSelections={{ "1": [11, 15] }} />);
+    fireEvent.click(toggle());
+    const top = await screen.findByRole("checkbox", { name: "Select Top" });
+    expect(top).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Clear Visible" }));
+    expect(top).not.toBeChecked();
+    expect(screen.getByText(/1 additional selected hotspot preserved/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Add More Hotspots/ }));
+    expect(screen.getByRole("checkbox", { name: "Select Extra" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(p.onSubmit).toHaveBeenCalledWith([route], { "1": [15] });
+  });
+  it("blocks an over-limit restored day until the count is reduced", async () => {
+    const p = props(); const ids = Array.from({length: 26}, (_, i) => i + 101);
+    mocks.list.mockResolvedValue(ids.map(id => ({ ...hotspot, id: String(id), name: "Saved stop " + id, priority: 1 })));
+    render(<ViaRouteDialog {...p} initialHotspotSelections={{ "1": ids }} />);
+    fireEvent.click(toggle());
+    const first = await screen.findByRole("checkbox", { name: "Select Saved stop 101" });
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+    fireEvent.click(first);
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
 });
