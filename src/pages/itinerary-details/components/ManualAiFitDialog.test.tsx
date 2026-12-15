@@ -22,6 +22,44 @@ it("shows the validated route first, marks only the visit and states when nothin
   expect(screen.getByText(/the plan keeps the scheduled visits/i)).toBeVisible();
   expect(screen.getByRole("button", {name: "Confirm this route"})).toBeEnabled();
 });
+const detour = { minutes: 67, limitMinutes: 40, km: 52.5, limitKm: 25 };
+it("shows red detour costs, requires consent per review and sends it only on confirmation", async () => {
+  const view = render(preview({ ...result, detour }));
+  expect(screen.getByText("27 min over")).toBeVisible();
+  expect(screen.getByText("27.5 km over")).toBeVisible();
+  expect(screen.getByText("PROPOSED · OVER LIMIT").closest('[role="listitem"]')).toHaveClass("bg-red-50");
+  expect(screen.queryByText("INSERTED")).toBeNull();
+  const confirm = screen.getByRole("button", { name: "Confirm this route" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(confirm).toBeEnabled();
+  view.rerender(preview({ ...result, detour: { ...detour, minutes: 35, km: 25.9 }, review: { ...result.review!, id: 101 } }));
+  expect(screen.getByText("0.9 km over")).toBeVisible();
+  expect(screen.queryByText("27 min over")).toBeNull();
+  expect(confirm).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  vi.mocked(api).mockRejectedValueOnce(new Error("Test submission"));
+  fireEvent.click(confirm);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Test submission");
+  expect(api).toHaveBeenCalledWith("itineraries/1/manual-ai-fit/reviews/101/confirm",
+    { method: "POST", body: { confirmed: true, acknowledgeDetour: true, acknowledgeReplacement: false } });
+  vi.mocked(api).mockClear();
+});
+
+it("shows a blocked detour and the missed stop without offering to save it", () => {
+  const failed = { day: 1, fits: false, reasons: ["Closed"], detour,
+    attempt: [...day.timeline, { ...day.timeline[1], hotspotId: 1, name: "Garden", conflict: "No valid visit window" }] };
+  const view = render(preview(failed));
+  const route = within(screen.getByRole("region", { name: "Day 1 estimated route" }));
+  expect(route.getByText("PROPOSED · OVER LIMIT")).toBeVisible();
+  expect(route.getByText("No valid visit window")).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Confirm/i })).toBeNull();
+  view.rerender(preview({ ...failed, nextDay: { ...result, review: { ...result.review!, after: [{ ...day, day: 2 }] } } }));
+  expect(screen.getByRole("button", { name: "Add to Day 2" })).toBeEnabled();
+  expect(screen.getByText("INSERTED")).toBeVisible();
+});
+
 it("lists actual replacements and requires acknowledgment before confirmation", () => {
   render(preview({ ...result, removed: ["Garden"] }));
   const removals = within(screen.getByRole("region", {name: "Hotspots removed to fit this visit"}));

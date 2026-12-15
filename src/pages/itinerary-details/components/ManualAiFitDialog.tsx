@@ -6,13 +6,14 @@ import { AttemptTimelinePreview } from "@/components/itinerary/manual-fit/Manual
 import { api } from "@/lib/api";
 import { ProposedRouteMap, type MapStop, type RoadShape } from "./ProposedRouteMap";
 
-type TimelineRow = { kind: string; name: string; start: number; end: number; km: number | null;
+type TimelineRow = { kind: string; name: string; start: number; end: number; km: number | null; conflict?: string;
   hotspotId?: number; openingWindows?: { start: number; end: number }[]; hoursStatus?: string };
 type Day = { day: number; mapStops?: MapStop[]; entry: number; parking: number; arrival: number | null; plannedArrival?: number;
   target: number; timeline: TimelineRow[] };
 type AdmissionDay = { routeId: number; date: string };
 type ConfirmedAdmission = { date: string; startTime: string; reference: string };
 type FitDayResult = { day?: number; fits: boolean; status?: "fits" | "does_not_fit" | "cannot_verify" | "already_scheduled";
+  detour?: { minutes: number; km: number; limitMinutes: number; limitKm: number }; attempt?: TimelineRow[];
   reason?: string; reasons: string[]; removed?: string[];
   order?: { id: number; name: string }[]; aiProposed?: boolean;
   admissionRequired?: AdmissionDay; admissionConfirmed?: boolean;
@@ -33,13 +34,35 @@ function FitReasons({ reasons }: { reasons: string[] }) {
   </ul>;
 }
 
-function DayWithoutFit({ day, next, children }: { day: FitDayResult; next?: boolean; children?: ReactNode }) {
+function DetourWarning({ detour }: { detour: NonNullable<FitDayResult["detour"]> }) {
+  const metrics = [
+    { name: "Driving time", unit: "min", value: detour.minutes, limit: detour.limitMinutes },
+    { name: "Distance", unit: "km", value: detour.km, limit: detour.limitKm },
+  ];
+  return <section aria-label="Detour warning" className="rounded-lg border border-red-200 bg-red-50 p-3">
+    <h4 className="font-semibold text-red-900">Detour exceeds the limit</h4>
+    <p className="mb-2 text-sm text-slate-700">Extra driving compared with the direct route between required stops. Visit time is separate.</p>
+    <div className="grid gap-2 sm:grid-cols-2">
+      {metrics.map(({ name, unit, value, limit }) => <div key={name} className={value > limit ? "text-red-800" : "text-slate-700"}>
+        <strong>{name} +{value} {unit}</strong> · Limit {limit} {unit} · {value > limit
+          ? <strong>{Math.round((value - limit) * 10) / 10} {unit} over</strong> : "Within limit"}
+      </div>)}
+    </div>
+  </section>;
+}
+
+function DayWithoutFit({ day, selectedId, next, children }: { day: FitDayResult; selectedId: number; next?: boolean; children?: ReactNode }) {
   const status = day.status === "already_scheduled" ? "Already scheduled" :
     day.status === "cannot_verify" ? "Could not verify a fit" : "No verified fit found";
   return <section className="space-y-2">
     <h3 className="font-semibold">{day.day ? `Day ${day.day}${next ? " (next day)" : ""} · ${status}` : status}</h3>
+    {day.detour && <DetourWarning detour={day.detour} />}
+    {day.attempt?.length ? <>
+      <p className="font-medium">Estimated timeline only. This route cannot be confirmed.</p>
+      <AttemptTimelinePreview rows={timelineCards(day.attempt, day, selectedId)} label={`Day ${day.day} estimated route`} wrap />
+    </> : null}
     <FitReasons reasons={day.reasons} />
-    {!!day.order?.length && <p>Attempted order · {day.order.map(stop => stop.name).join(" → ")}</p>}
+    {!day.attempt?.length && !!day.order?.length && <p>Attempted order · {day.order.map(stop => stop.name).join(" → ")}</p>}
     {children}
   </section>;
 }
@@ -84,10 +107,28 @@ function openingHours(row: TimelineRow) {
   return row.openingWindows.map(w => `${clock(w.start)}–${clock(w.end)}`).join(", ");
 }
 
+function timelineCards(rows: TimelineRow[], proposal: FitDayResult, selectedId: number) {
+  const remainingVisits = [...(proposal.order ?? [])];
+  return rows.map(row => {
+    const drive = row.kind === "Drive";
+    const title = drive && !/transfer|^travel$/i.test(row.name) ? `Travel to ${row.name}` : row.name;
+    const index = row.kind === "Visit" ? remainingVisits.findIndex(stop => row.hotspotId != null ? stop.id === row.hotspotId : stop.name === row.name) : -1;
+    const visit = index >= 0 ? remainingVisits.splice(index, 1)[0] : undefined;
+    const inserted = row.kind === "Visit" && (row.hotspotId ?? visit?.id) === selectedId;
+    return {
+      type: row.kind, name: title,
+      timeRange: `${clock(row.start)}–${clock(row.end)}${row.km != null ? ` · ${row.km} km` : ""}`,
+      operatingHours: openingHours(row), hasConflict: !!row.conflict, conflictLabel: row.conflict,
+      isInserted: inserted, isDetour: inserted && !!proposal.detour,
+    };
+  });
+}
+
 export function ManualAiFitDialog({ name, selectedId, planId, result, failure, onClose }: {
   name: string; selectedId: number; planId: number; result?: ManualFitResult; failure?: string; onClose: () => void;
 }) {
   const [confirmedRemoval, setConfirmedRemoval] = useState(false);
+  const [acceptedDetour, setAcceptedDetour] = useState<number>();
   const [saving, setSaving] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [roads, setRoads] = useState<RoadShape[] | null>();
@@ -141,26 +182,15 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
       error={admissionError?.routeId === admission.routeId ? admissionError.message : undefined}
       onCheck={confirmation => void checkAdmission(admission.routeId, confirmation)} />;
   };
-  const remainingVisits = [...(proposal?.order ?? [])];
-  const routeCards = after?.timeline.map(row => {
-    const drive = row.kind === "Drive";
-    const title = drive && !/transfer|^travel$/i.test(row.name) ? `Travel to ${row.name}` : row.name;
-    const index = row.kind === "Visit" ? remainingVisits.findIndex(stop => row.hotspotId != null ? stop.id === row.hotspotId : stop.name === row.name) : -1;
-    const visit = index >= 0 ? remainingVisits.splice(index, 1)[0] : undefined;
-    return {
-      type: row.kind,
-      name: title,
-      timeRange: `${clock(row.start)}–${clock(row.end)}${row.km != null ? ` · ${row.km} km` : ""}`,
-      operatingHours: openingHours(row),
-      isInserted: row.kind === "Visit" && (row.hotspotId ?? visit?.id) === selectedId,
-    };
-  });
+  const routeCards = after && proposal && timelineCards(after.timeline, proposal, selectedId);
+  const needsConsent = (!!removed.length && !confirmedRemoval) || (!!proposal?.detour && acceptedDetour !== review?.id);
   const confirm = async () => {
-    if (!review || !after || saving) return;
+    if (!review || !after || saving || needsConsent) return;
     setSaving(true);
     try {
       await api(`itineraries/${planId}/manual-ai-fit/reviews/${review.id}/confirm`, {
-        method: "POST", body: { confirmed: true, acknowledgeReplacement: confirmedRemoval } });
+        method: "POST", body: { confirmed: true, acknowledgeReplacement: confirmedRemoval,
+          ...(proposal?.detour && { acknowledgeDetour: true }) } });
       window.location.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save this route.");
@@ -173,8 +203,8 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
       <DialogDescription>{name}</DialogDescription>
       <div className="min-h-0 min-w-0 space-y-4 overflow-y-auto" aria-live="polite">
         {failure ? <p role="alert">{failure}</p> : !result ? <p>Checking route options, travel and opening hours…</p> : <>
-          {currentDay && !currentDay.fits && <DayWithoutFit day={currentDay}>{admissionForm(result)}</DayWithoutFit>}
-          {nextDay && !after && <DayWithoutFit day={nextDay} next>{admissionForm(result.nextDay)}</DayWithoutFit>}
+          {currentDay && !currentDay.fits && <DayWithoutFit day={currentDay} selectedId={selectedId}>{admissionForm(result)}</DayWithoutFit>}
+          {nextDay && !after && <DayWithoutFit day={nextDay} selectedId={selectedId} next>{admissionForm(result.nextDay)}</DayWithoutFit>}
           {(currentDay?.fits || nextDay?.fits) && !after && <p>Reopen the itinerary to review the current route.</p>}
           {after && <>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,6 +214,7 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
                 {mapOpen ? "Hide Map" : "Show Map"}
               </Button>}
             </div>
+            {proposal?.detour && <DetourWarning detour={proposal.detour} />}
             <p>
               {selectedVisit
                 ? <>{name} fits from {visitClock(selectedVisit.start)} to {visitClock(selectedVisit.end)}.</>
@@ -208,13 +239,18 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
               </section>}
             </>}
             {before && <p>Entry {amount(before.entry)} → {amount(after.entry)} · Parking {amount(before.parking)} → {amount(after.parking)}</p>}
+            {proposal?.detour && review && <label className="flex items-center gap-2 font-medium text-red-800">
+              <input type="checkbox" disabled={saving} checked={acceptedDetour === review.id}
+                onChange={event => setAcceptedDetour(event.target.checked ? review.id : undefined)} />
+              I accept the extra driving beyond the detour limit for Day {after.day}.
+            </label>}
           </>}
         </>}
         {error && <p role="alert">{error}</p>}
       </div>
       <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={onClose}>Close</Button>
-        {after && <Button disabled={saving || (!!removed.length && !confirmedRemoval)} onClick={() => void confirm()}>
-          {saving ? "Saving…" : proposal?.admissionConfirmed ? `Add to Day ${after.day}` : "Confirm this route"}</Button>}</div>
+        {after && <Button disabled={saving || needsConsent} onClick={() => void confirm()}>
+          {saving ? "Saving…" : proposal?.admissionConfirmed || (currentDay?.detour && proposal === nextDay) ? `Add to Day ${after.day}` : "Confirm this route"}</Button>}</div>
     </DialogContent>
   </Dialog>;
 }

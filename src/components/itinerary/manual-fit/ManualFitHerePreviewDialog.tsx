@@ -248,6 +248,7 @@ export const AttemptTimelinePreview = ({
           const isExplanationOnly = row?.explanationOnly === true;
           const hasConflict = row?.hasConflict === true || String(row?.status || "").toUpperCase() === "CONFLICT";
           const isInserted = row?.isInserted === true;
+          const isDetour = isInserted && row?.isDetour === true;
           const isProtected = row?.isProtected === true || String(row?.status || "").toUpperCase() === "PROTECTED";
           const isTravel = String(row?.type || "").toLowerCase() === "travel";
           const name = label ? getRowName(row) : getShortName(getRowName(row));
@@ -256,7 +257,7 @@ export const AttemptTimelinePreview = ({
           const operatingHours = getRowOperatingHoursLabel(row);
           const cardClass = isRemoved || isExplanationOnly
             ? "border-red-200 bg-red-50 text-red-900 opacity-90"
-            : hasConflict
+            : hasConflict || isDetour
               ? "border-red-300 bg-red-50 text-red-900"
               : isInserted || changeLabel
                 ? "border-emerald-300 bg-emerald-50 text-emerald-900"
@@ -283,8 +284,9 @@ export const AttemptTimelinePreview = ({
                   </p>
                 ) : null}
                 {isRemoved ? <p className="mt-1 font-bold text-red-700">REMOVED - not in recalculated route</p> : null}
-                {hasConflict ? <p className="mt-1 font-bold text-red-700">CONFLICT</p> : null}
-                {isInserted && !hasConflict ? <p className="mt-1 font-bold text-emerald-700">INSERTED</p> : null}
+                {isDetour ? <p className="mt-1 font-bold text-red-700">PROPOSED · OVER LIMIT</p> : null}
+                {hasConflict ? <p className="mt-1 font-bold text-red-700">{row.conflictLabel || "CONFLICT"}</p> : null}
+                {isInserted && !hasConflict && !isDetour ? <p className="mt-1 font-bold text-emerald-700">INSERTED</p> : null}
                 {isProtected ? <p className="mt-1 font-bold text-sky-700">PROTECTED</p> : null}
                 {changeLabel ? <p className="mt-1 font-semibold text-emerald-700">{changeLabel}</p> : null}
               </div>
