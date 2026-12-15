@@ -154,7 +154,7 @@ function MatchingViaRouteHotspots({
                       }} />
                     <span className="min-w-0 break-words text-[#4a4260]">{hotspot.name}</span>
                   </span>
-                  <span className="shrink-0 rounded-full bg-[#f1e8f8] px-2 py-0.5 text-[10px] text-[#74538d]">{Number.isInteger(hotspot.priority) && hotspot.priority > 0 ? "P" + hotspot.priority : "Other"}</span>
+
                 </label>
               );
             })}
