@@ -19,6 +19,7 @@ export interface AgentListRow {
   nationality: string;
   subscriptionType: string;
   roleId?: number | null;
+  loginEnabled?: boolean;
 }
 export interface Agent {
   id: number;
@@ -200,6 +201,7 @@ const toListRowFromLegacyDTO =
      */
     roleId:
       null,
+    loginEnabled: r.status === "1" ? true : r.status === "0" ? false : undefined,
   });
 
 const toAgentFromView = (v: AgentViewDTO): Agent => ({
@@ -286,6 +288,7 @@ const toListRowFromFullItem =
       ).toString() ||
       '—',
 
+    loginEnabled: typeof v.login_enabled === "boolean" ? v.login_enabled : undefined,
     roleId:
       v.roleID !==
         undefined &&
