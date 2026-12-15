@@ -1,3 +1,4 @@
+import { resolveBookingOwner } from "@/services/bookingWallet";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { api } from "@/lib/api";
 import { offlineHotelBookingApi } from "@/pages/hotel-list/offlineHotelBooking";
@@ -26,6 +27,7 @@ type AgentInfo = {
   agent_name: string;
   agent_display_name?: string;
   agent_id?: number;
+  planId: number;
 };
 type HotelHoldRequest = Record<string, unknown>;
 
@@ -229,6 +231,9 @@ const guestDetailsSignature = JSON.stringify({
     inlineGuestLastSaved.current = "";
     setInlineGuestSaveError("");
     if (options?.inline) setGuestDetails({ salutation: "", name: "", contactNo: "", age: "", nationality: confirmDefaultNationality || "IN", panNo: "", passportNo: "", alternativeContactNo: "", emailId: "", arrivalDateTime: "", arrivalPlace: "", arrivalFlightDetails: "", departureDateTime: "", departurePlace: "", departureFlightDetails: "" });
+    setAgentInfo(null);
+    setWalletBalanceAmount(0);
+    setWalletBalance(formatCurrency(0));
     setIsOpeningConfirmQuotation(true);
     setConfirmQuotationModal(true);
     setPrebookData(null);
@@ -243,35 +248,28 @@ const guestDetailsSignature = JSON.stringify({
 
     try {
       const customerInfo = asRecord(await ItineraryService.getCustomerInfoForm(itinerary.planId));
-      const initialWalletAmount = parseWalletAmount(customerInfo.wallet_balance);
-
-      setWalletBalance(String(customerInfo.wallet_balance || formatCurrency(initialWalletAmount)));
-      setWalletBalanceAmount(initialWalletAmount);
-
       const planDetails = asRecord(await api(`itineraries/edit/${itinerary.planId}`, { method: "GET" }));
       const plan = asRecord(planDetails.plan);
-      const agentId = plan.agent_ID || plan.agent_id || planDetails.agent_ID || planDetails.agent_id || customerInfo.agent_id;
-
-      console.log("[openConfirmQuotationModal] planDetails:", planDetails);
-      console.log("[openConfirmQuotationModal] customerInfo:", customerInfo);
-      console.log("[openConfirmQuotationModal] agentId resolved to:", agentId);
-
-      if (agentId) {
-        try {
-          await refreshConfirmWalletBalance(Number(agentId));
-        } catch (error) {
-          console.warn("Failed to fetch wallet balance:", error);
-        }
-      }
-
+      const agentId = resolveBookingOwner(
+        plan.agent_ID ?? plan.agent_id ?? planDetails.agent_ID ?? planDetails.agent_id,
+        customerInfo.agent_id,
+      );
       if (!agentId) {
-        console.error("Failed to load agent information. Available data:", { planDetails, customerInfo });
-        toast.error("Failed to load agent information. Please try again.");
+        toast.error("Cannot verify the itinerary wallet. Refresh the itinerary before confirming.");
         setConfirmQuotationModal(false);
         return false;
       }
 
-            const agentInfo = {
+      const initialWalletAmount = parseWalletAmount(customerInfo.wallet_balance);
+      setWalletBalance(String(customerInfo.wallet_balance || formatCurrency(initialWalletAmount)));
+      setWalletBalanceAmount(initialWalletAmount);
+      try {
+        await refreshConfirmWalletBalance(agentId);
+      } catch (error) {
+        console.warn("Failed to fetch wallet balance:", error);
+      }
+      const agentInfo = {
+        planId: Number(itinerary.planId),
         quotation_no: String(customerInfo.quotation_no || ""),
         agent_name: String(customerInfo.agent_name || ""),
         agent_display_name: String(customerInfo.agent_display_name || customerInfo.agent_name || ""),

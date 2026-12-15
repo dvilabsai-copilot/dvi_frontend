@@ -4,6 +4,10 @@ import { ApiError } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
 import { useQuotationConfirmationSubmission } from "./useQuotationConfirmationSubmission";
 
+vi.mock("@/services/accessControl", () => ({
+  getAuthenticatedUser: () => ({ role: 4, agentId: 1 }),
+}));
+
 vi.mock("@/services/itinerary", () => ({
   ItineraryService: {
     confirmQuotation: vi.fn(),
@@ -22,7 +26,7 @@ function setup(overrides: Partial<Parameters<typeof useQuotationConfirmationSubm
     requiresHotelBookingFlow: true,
     canConfirmQuotation: true,
     hasAcceptedUpdatedPrice: true,
-    agentInfo: { agent_id: 1 },
+    agentInfo: { agent_id: 1, planId: 12206 },
     externalStayEntries: [],
     validateQuotationPassengers: () => ({ normalizedAdditionalAdults: [], normalizedAdditionalChildren: [], normalizedAdditionalInfants: [], passengers: [] }),
     prepareQuotationHotelSelections: () => ({ groupTypeValue: 3, autoSelectedHotels: { 10: { hotelCode: "123", hotelName: "Tea Castle", netAmount: 1050 } } }),
@@ -181,4 +185,16 @@ it.each([
     ],
   }));
   expect(manual ? ItineraryService.confirmQuotation : ItineraryService.confirmManualQuotation).not.toHaveBeenCalled();
+});
+
+it("blocks stale plan or foreign wallet before wallet refresh and both submission paths", async () => {
+  for (const agentInfo of [{ agent_id: 1, planId: 5 }, { agent_id: 23, planId: 12206 }]) {
+    vi.clearAllMocks();
+    const refreshConfirmWalletBalance = vi.fn();
+    const { result } = setup({ agentInfo, refreshConfirmWalletBalance, shouldEnableWalletTopUpOnConfirm: true, confirmRequiredAmount: 10 });
+    await act(async () => result.current.handleConfirmQuotation());
+    expect(refreshConfirmWalletBalance).not.toHaveBeenCalled();
+    expect(ItineraryService.confirmQuotation).not.toHaveBeenCalled();
+    expect(ItineraryService.confirmManualQuotation).not.toHaveBeenCalled();
+  }
 });
