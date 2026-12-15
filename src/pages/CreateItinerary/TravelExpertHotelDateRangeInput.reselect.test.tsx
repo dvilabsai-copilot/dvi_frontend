@@ -30,15 +30,26 @@ function dates() { return screen.getByTestId("dates").textContent; }
 describe("Tours calendar earlier arrival re-selection", () => {
   beforeEach(() => vi.setSystemTime(new Date(2026, 11, 14, 12)));
   afterEach(() => { cleanup(); vi.useRealTimers(); });
-  it("has no Clear button and accepts 22 -> 16 -> 15 -> 19", () => {
+  it("allows Clear Dates and accepts 22 -> 16 -> 15 -> 19", () => {
     render(<Harness />);
     const dialog = openCalendar();
-    expect(dialog.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect((dialog.getByRole("button", { name: "Clear Dates" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(dialog.queryByRole("button", { name: "Confirm Dates" })).toBeNull();
     choose(22); expect(dates()).toBe("2026-12-22|");
     expect((dialog.getByRole("button", { name: "16 Dec" }) as HTMLButtonElement).disabled).toBe(false);
     choose(16); expect(dates()).toBe("2026-12-16|");
     choose(15); expect(dates()).toBe("2026-12-15|");
     choose(19); expect(dates()).toBe("2026-12-15|2026-12-19");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const reopened = openCalendar();
+    expect(reopened.getByText("4 Nights")).toBeTruthy();
+    expect(reopened.getByText("5 Days")).toBeTruthy();
+    fireEvent.click(reopened.getByRole("button", { name: "Clear Dates" }));
+    expect(dates()).toBe("|");
+    expect(reopened.getByText("0 Nights")).toBeTruthy();
+    expect(reopened.getByText("0 Days")).toBeTruthy();
+    expect(reopened.queryByRole("button", { name: "Confirm Dates" })).toBeNull();
+    expect((reopened.getByRole("button", { name: "Clear Dates" }) as HTMLButtonElement).disabled).toBe(true);
   });
   it("retains the past, minimum and maximum rules", () => {
     render(<Harness min="2026-12-16" />); const dialog = openCalendar(); choose(22);

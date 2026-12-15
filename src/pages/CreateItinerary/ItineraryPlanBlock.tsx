@@ -627,6 +627,8 @@ const {
   previewArrivalDateLabel,
   previewDepartureDateLabel,
   handleTripDayClick,
+  clearTripDates,
+  confirmTripDates,
   handleTripDatesOpenChange,
   disablePastAndToday,
 } = useItineraryPlanDates({
@@ -1494,6 +1496,7 @@ const {
   </PopoverTrigger>
 
 <PopoverContent
+  data-dvi-trip-dates="true"
   side="bottom"
   align="end"
   sideOffset={4}
@@ -1503,7 +1506,8 @@ const {
     z-[9999]
     w-auto
     max-w-[calc(100vw-1rem)]
-    overflow-visible
+    overflow-y-auto
+    overflow-x-hidden
     p-0
     bg-white
     border
@@ -1512,30 +1516,22 @@ const {
     shadow-xl
   "
 >
- <div className="border-b border-[#efe7fb] bg-white px-3 py-2">
-  <div className="space-y-1.5">
-    <div className="text-xs font-medium text-[#4a4260]">
-      {tripStartDateObj && !tripEndDateObj
-        ? "Select departure date"
-        : "Select trip dates"}
+ <div className="dvi-trip-date-header border-b border-[#efe7fb] bg-white px-3 py-3">
+  <div className="mb-2 text-sm font-medium text-[#4a4260]">
+    {tripStartDateObj && !tripEndDateObj ? "Select departure date" : "Select trip dates"}
+  </div>
+  <div className="dvi-trip-date-summary" aria-live="polite" aria-atomic="true">
+    <div>{previewNoOfNights} Night{previewNoOfNights !== 1 ? "s" : ""}</div>
+    <div>{tripStartDateObj ? previewNoOfDays : 0} Day{!tripStartDateObj || previewNoOfDays !== 1 ? "s" : ""}</div>
+  </div>
+  <div className="mt-2 grid grid-cols-2 gap-2">
+    <div className="min-w-0 rounded-lg border border-[#eadcff] bg-[#faf7ff] px-2 py-2">
+      <div className="text-xs font-medium text-slate-600">Arrival Date</div>
+      <div className="dvi-trip-date-value">{tripStartDateObj ? format(tripStartDateObj, "dd MMM yyyy") : previewArrivalDateLabel}</div>
     </div>
-
-    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-      <div className="rounded-full border border-[#eadcff] bg-[#f8f3ff] px-2 py-0.5 font-medium text-[#5c2db1]">
-        Arrival: {previewArrivalDateLabel}
-      </div>
-
-      <div className="rounded-full border border-[#eadcff] bg-[#f8f3ff] px-2 py-0.5 font-medium text-[#5c2db1]">
-        Departure: {previewDepartureDateLabel}
-      </div>
-
-      <div className="rounded-full bg-[#f3ecfb] px-2 py-0.5 font-medium text-[#5c2db1]">
-        {previewNoOfNights} Night{previewNoOfNights !== 1 ? "s" : ""}
-      </div>
-
-      <div className="rounded-full bg-[#f3ecfb] px-2 py-0.5 font-medium text-[#5c2db1]">
-        {previewNoOfDays} Day{previewNoOfDays !== 1 ? "s" : ""}
-      </div>
+    <div className="min-w-0 rounded-lg border border-[#eadcff] bg-[#faf7ff] px-2 py-2">
+      <div className="text-xs font-medium text-slate-600">Departure Date</div>
+      <div className="dvi-trip-date-value">{previewRange?.to && previewDepartureDateLabel !== "Select end date" ? format(previewRange.to, "dd MMM yyyy") : previewDepartureDateLabel}</div>
     </div>
   </div>
 </div>
@@ -1592,7 +1588,7 @@ className="p-2"
     months:
       "flex flex-col sm:flex-row gap-3 space-y-0 sm:space-x-0",
 month:
-  "min-h-[220px] space-y-1",
+  "min-h-[300px] space-y-1",
 
     caption:
       "relative flex h-7 items-center justify-center",
@@ -1650,7 +1646,7 @@ day:
       "",
 
     day_range_middle:
-      "bg-[#f3ecfb] text-[#2f2f2f]",
+      "dvi-trip-range-middle",
 
     day_hidden:
       "invisible",
@@ -1661,6 +1657,14 @@ day:
      isLoading={visibleEventsQuery.isLoading}
      isError={visibleEventsQuery.isError}
    />
+   <div className="grid grid-cols-2 gap-2 border-t border-[#efe7fb] bg-white px-3 py-3">
+     <Button type="button" variant="outline" className="h-10 min-w-0 border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff] hover:text-[#5b21b6]" onClick={clearTripDates} disabled={!tripStartDate && !tripEndDate}>
+       Clear Dates
+     </Button>
+     <Button type="button" className="h-10 min-w-0 bg-[#075fbf] text-white hover:bg-[#064d9b]" onClick={confirmTripDates} disabled={!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj}>
+       Confirm Dates
+     </Button>
+   </div>
    </PopoverContent>
 </Popover>
 
