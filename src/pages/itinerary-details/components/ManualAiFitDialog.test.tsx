@@ -22,6 +22,44 @@ it("shows the validated route first, marks only the visit and states when nothin
   expect(screen.getByText(/the plan keeps the scheduled visits/i)).toBeVisible();
   expect(screen.getByRole("button", {name: "Confirm this route"})).toBeEnabled();
 });
+const detour = { minutes: 67, limitMinutes: 40, km: 52.5, limitKm: 25 };
+it("shows red detour costs, requires consent per review and sends it only on confirmation", async () => {
+  const view = render(preview({ ...result, detour }));
+  expect(screen.getByText("27 min over")).toBeVisible();
+  expect(screen.getByText("27.5 km over")).toBeVisible();
+  expect(screen.getByText("PROPOSED · OVER LIMIT").closest('[role="listitem"]')).toHaveClass("bg-red-50");
+  expect(screen.queryByText("INSERTED")).toBeNull();
+  const confirm = screen.getByRole("button", { name: "Confirm this route" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(confirm).toBeEnabled();
+  view.rerender(preview({ ...result, detour: { ...detour, minutes: 35, km: 25.9 }, review: { ...result.review!, id: 101 } }));
+  expect(screen.getByText("0.9 km over")).toBeVisible();
+  expect(screen.queryByText("27 min over")).toBeNull();
+  expect(confirm).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  vi.mocked(api).mockRejectedValueOnce(new Error("Test submission"));
+  fireEvent.click(confirm);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Test submission");
+  expect(api).toHaveBeenCalledWith("itineraries/1/manual-ai-fit/reviews/101/confirm",
+    { method: "POST", body: { confirmed: true, acknowledgeDetour: true, acknowledgeReplacement: false } });
+  vi.mocked(api).mockClear();
+});
+
+it("shows a blocked detour and the missed stop without offering to save it", () => {
+  const failed = { day: 1, fits: false, reasons: ["Closed"], detour,
+    attempt: [...day.timeline, { ...day.timeline[1], hotspotId: 1, name: "Garden", conflict: "No valid visit window" }] };
+  const view = render(preview(failed));
+  const route = within(screen.getByRole("region", { name: "Day 1 estimated route" }));
+  expect(route.getByText("PROPOSED · OVER LIMIT")).toBeVisible();
+  expect(route.getByText("No valid visit window")).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Confirm/i })).toBeNull();
+  view.rerender(preview({ ...failed, nextDay: { ...result, review: { ...result.review!, after: [{ ...day, day: 2 }] } } }));
+  expect(screen.getByRole("button", { name: "Add to Day 2" })).toBeEnabled();
+  expect(screen.getByText("INSERTED")).toBeVisible();
+});
+
 it("lists actual replacements and requires acknowledgment before confirmation", () => {
   render(preview({ ...result, removed: ["Garden"] }));
   const removals = within(screen.getByRole("region", {name: "Hotspots removed to fit this visit"}));
@@ -57,7 +95,7 @@ it("plots returned roads on demand, retries a missing route and reuses it on reo
   vi.mocked(api).mockResolvedValueOnce({ legs: null }).mockResolvedValueOnce({ legs: [road, road, road] });
   const view = render(preview(result));
   expect(screen.queryByRole("button", { name: "Show Map" })).toBeNull();
-  view.rerender(preview({ ...result, review: { ...result.review!, after: [
+  const mappedResult: ManualFitResult = { ...result, review: { ...result.review!, after: [
     { ...day, mapStops: [
       { kind: "start", name: "Mysuru Station", point: {lat:12.3,lon:76.6}, hotspotId:null, start:480,end:480,incoming:null },
       { kind: "visit", name: "Palace", point: {lat:12.31,lon:76.61}, hotspotId:44, start:540,end:580,
@@ -66,7 +104,8 @@ it("plots returned roads on demand, retries a missing route and reuses it on reo
         incoming:{start:580,end:585,km:0} },
       { kind: "end", name: "Hotel", point:null, hotspotId:null,start:690,end:690,incoming:{start:660,end:690,km:5} },
     ] },
-  ] } }));
+  ] } };
+  view.rerender(preview(mappedResult));
   const show = screen.getByRole("button", { name: "Show Map" });
   expect(show).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(show);
@@ -93,6 +132,10 @@ it("plots returned roads on demand, retries a missing route and reuses it on reo
   fireEvent.click(screen.getByRole("button", {name:"Show Map"}));
   expect(api).toHaveBeenCalledTimes(2);
   expect(api).toHaveBeenCalledWith("itineraries/1/manual-ai-fit/reviews/99/road-map", {redirectOnForbidden:false});
+  view.rerender(preview({ ...mappedResult, detour }));
+  const warningMap = within(screen.getByRole("figure", { name:"Proposed route map" }));
+  expect(warningMap.getByText("Proposed · Over limit").closest("li")).toHaveClass("bg-red-50");
+  expect(warningMap.getByRole("img").querySelector('circle[fill="#b91c1c"]')).toBeTruthy();
 });
 
 it("shows why Day 1 failed and confirms using the verified next-day review", async () => {

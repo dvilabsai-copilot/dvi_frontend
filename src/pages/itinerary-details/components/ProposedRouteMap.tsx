@@ -54,11 +54,13 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[]) {
   return { pins: markers, legs };
 }
 
-export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, saved = false }: {
+export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, saved = false, overLimit = false }: {
+  overLimit?: boolean;
   stops: MapStop[]; roads?: (RoadShape | null)[] | null; onRetry: () => void; selectedId?: number; saved?: boolean; clock: (minutes: number) => string;
 }) {
   const time = (value: number | null) => value == null ? '—' : clock(value);
   const highlighted = (stop: MapStop) => saved ? stop.manual === true : stop.hotspotId === selectedId;
+  const accent = overLimit ? '#b91c1c' : '#047857';
   const { pins: points, legs } = plot(stops, roads ?? []);
   let visit = 0;
   const labels = stops.map(stop => {
@@ -104,7 +106,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, sav
             <line x1={p.x} y1={p.y} x2={p.pin.x} y2={p.pin.y} stroke="#64748b" />
             <circle cx={p.x} cy={p.y} r="2" fill="#334155" />
             <circle cx={p.pin.x} cy={p.pin.y} r="10" stroke="white" strokeWidth="1.5"
-              fill={highlighted(stops[i]) ? '#047857' : '#403773'} />
+              fill={highlighted(stops[i]) ? accent : '#403773'} />
             <text x={p.pin.x} y={p.pin.y + 4} fontSize="11" textAnchor="middle" fill="white" fontWeight="bold">{labels[i]}</text>
           </g>)}
           {sides.map((side, sideIndex) => {
@@ -118,7 +120,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, sav
               const name = stops[i].name;
               const title = name.length > 24 ? name.slice(0, 23).trimEnd() + '…' : name;
               return <text key={i} x={x} y={y} textAnchor={sideIndex ? 'end' : 'start'} fontSize="9" fontWeight="bold"
-                stroke="white" strokeWidth="3" paintOrder="stroke" fill={highlighted(stops[i]) ? '#047857' : '#1e293b'}>
+                stroke="white" strokeWidth="3" paintOrder="stroke" fill={highlighted(stops[i]) ? accent : '#1e293b'}>
                 <tspan>{labels[i]} · {title}</tspan><tspan x={x} dy="11" fontWeight="normal">{time(stops[i].start)}</tspan>
               </text>;
             });
@@ -134,9 +136,11 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, sav
         {stops.map((stop, i) => {
           const inserted = highlighted(stop);
           const road = roads?.[i - 1];
-          return <li key={i} className={`flex gap-2 rounded-md px-2 py-1.5 text-sm ${inserted ? 'border border-emerald-500 bg-emerald-50' : ''}`}>
-            <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${inserted ? 'bg-emerald-700' : 'bg-[#403773]'}`}>{labels[i]}</span>
-            <div><p className="font-semibold">{stop.name} {saved && stop.kind === 'visit' && !inserted && <span className="text-xs text-slate-600">Automatic</span>} {inserted && <span className="text-xs text-emerald-800">{saved ? 'Manual' : 'Inserted'}</span>}</p>
+          const highlight = overLimit ? 'border border-red-500 bg-red-50' : 'border border-emerald-500 bg-emerald-50';
+          return <li key={i} className={`flex gap-2 rounded-md px-2 py-1.5 text-sm ${inserted ? highlight : ''}`}>
+            <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+              style={{ backgroundColor: inserted ? accent : '#403773' }}>{labels[i]}</span>
+            <div><p className="font-semibold">{stop.name} {saved && stop.kind === 'visit' && !inserted && <span className="text-xs text-slate-600">Automatic</span>} {inserted && <span className={overLimit ? 'text-xs text-red-800' : 'text-xs text-emerald-800'}>{saved ? 'Manual' : overLimit ? 'Proposed · Over limit' : 'Inserted'}</span>}</p>
               <p className="tabular-nums">{time(stop.start)}{stop.end !== stop.start && '–' + time(stop.end)}</p>
               {stop.incoming && <p className="text-xs text-slate-600">Drive {time(stop.incoming.start)}–{time(stop.incoming.end)}{stop.incoming.km != null && ` · ${stop.incoming.km} km`}</p>}
               {saved && i > 0 && !road && <p className="text-xs text-slate-600">Road geometry unavailable for this saved leg</p>}

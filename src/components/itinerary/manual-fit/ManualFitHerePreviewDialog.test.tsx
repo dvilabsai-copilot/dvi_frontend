@@ -27,7 +27,7 @@ describe("Exact Fit Here timeline", () => {
     expect(timeline.getByText("Visit 15")).toBeVisible();
     expect(timeline.getByText("Check-in at Casa Montana")).toBeVisible();
     expect(timeline.getByText("07:08 PM")).toBeVisible();
-    expect(screen.getByRole("button", { name: /confirm fit here/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cannot Confirm This Position" })).toBeDisabled();
     expect(screen.queryByText("Can Fit Directly")).toBeNull();
   });
 });
