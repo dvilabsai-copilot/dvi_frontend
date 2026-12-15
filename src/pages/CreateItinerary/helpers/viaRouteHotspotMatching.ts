@@ -26,3 +26,15 @@ export function buildViaHotspotIndex(hotspots: HotspotListItem[]): Map<string, H
   }
   return index;
 }
+
+/** Priority VALUES 1, 2 or 3 are shown by default; other exact-linked matches remain selectable. */
+export function splitViaHotspotsByPriority(items: readonly HotspotListItem[]): {
+  priority: HotspotListItem[]; additional: HotspotListItem[];
+} {
+  const priority: HotspotListItem[] = [], additional: HotspotListItem[] = [];
+  for (const item of items) {
+    const rank = item.priority;
+    (Number.isInteger(rank) && rank >= 1 && rank <= 3 ? priority : additional).push(item);
+  }
+  return { priority, additional };
+}

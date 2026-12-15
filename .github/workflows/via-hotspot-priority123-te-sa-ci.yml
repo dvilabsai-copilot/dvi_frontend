@@ -1,0 +1,28 @@
+name: Via Route priority 1-3 - Travel Expert and Super Admin
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - 'src/pages/CreateItinerary/ViaRouteDialog.tsx'
+      - 'src/pages/CreateItinerary/helpers/viaRouteHotspotMatching.ts'
+      - 'src/pages/CreateItinerary/helpers/viaRouteHotspotMatching.test.ts'
+      - 'src/pages/CreateItinerary/ViaRouteDialog.integration.test.tsx'
+      - '.github/workflows/via-hotspot-priority123-te-sa-ci.yml'
+permissions:
+  contents: read
+jobs:
+  priority-hotspots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify hotspot ranking, both role dialogs and saved selections
+        run: node node_modules/vitest/vitest.mjs run src/pages/CreateItinerary/helpers/viaRouteHotspotMatching.test.ts src/pages/CreateItinerary/ViaRouteDialog.integration.test.tsx src/pages/CreateItinerary/helpers/viaRouteSelectedOnlyPayload.test.ts --maxWorkers=1 --no-file-parallelism
+      - name: Build entire frontend
+        run: npm run build

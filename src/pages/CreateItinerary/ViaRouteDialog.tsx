@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
 import { hotspotService, type HotspotListItem } from "@/services/hotspotService";
-import { buildViaHotspotIndex, normalizeViaHotspotKey } from "./helpers/viaRouteHotspotMatching";
+import { buildViaHotspotIndex, normalizeViaHotspotKey, splitViaHotspotsByPriority } from "./helpers/viaRouteHotspotMatching";
 import { TravelExpertViaRouteCreator } from "./TravelExpertViaRouteCreator";
 import { Label } from "@/components/ui/label";
 import {
@@ -86,9 +86,15 @@ function MatchingViaRouteHotspots({
   route, hotspotsByRoute, loading, error, selectedIds, onSelectedIdsChange, onRetry, expanded, onToggle,
 }: MatchingHotspotsProps) {
   const hotspots = route ? (hotspotsByRoute.get(normalizeViaHotspotKey(route.label)) ?? []) : [];
+  const { priority, additional } = splitViaHotspotsByPriority(hotspots);
+  const [showAdditional, setShowAdditional] = useState(false);
+  const visibleHotspots = showAdditional ? hotspots : priority;
   const validIds = new Set(hotspots.map(spot => Number(spot.id)).filter(id => Number.isSafeInteger(id) && id > 0));
+  const visibleIds = [...new Set(visibleHotspots.map(h => Number(h.id)).filter(id => validIds.has(id)))];
   const chosen = new Set(selectedIds);
   const selectedCount = [...validIds].filter(id => chosen.has(id)).length;
+  const selectedVisibleCount = visibleIds.filter(id => chosen.has(id)).length;
+  const additionalSelected = additional.filter(h => chosen.has(Number(h.id))).length;
 
   return (
     <section data-via-hotspot-area aria-label={`Matching Hotspots for ${route?.label || "selected Via Route"}`}
@@ -121,14 +127,17 @@ function MatchingViaRouteHotspots({
         <>
           <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
             <Button type="button" variant="outline" size="sm" className="h-7 text-xs"
-              disabled={selectedCount === validIds.size}
-              onClick={() => onSelectedIdsChange([...validIds])}>Select All</Button>
+              disabled={visibleIds.length === 0 || selectedVisibleCount === visibleIds.length}
+              onClick={() => onSelectedIdsChange([...new Set([...selectedIds, ...visibleIds])])}>Select Visible</Button>
             <Button type="button" variant="outline" size="sm" className="h-7 text-xs"
               disabled={selectedCount === 0}
               onClick={() => onSelectedIdsChange([])}>Clear All</Button>
           </div>
+          <p className="mt-2 text-xs text-[#695778]">Priority 1–3 first · {priority.length} priority · {hotspots.length} total</p>
+          {!showAdditional && priority.length === 0 && <p className="mt-2 text-xs text-muted-foreground">No Priority 1–3 hotspots here. Use Add More Hotspots for other matches.</p>}
+          {!showAdditional && additionalSelected > 0 && <p className="mt-2 text-xs text-[#68478a]" aria-live="polite">{additionalSelected} additional selected hotspot{additionalSelected === 1 ? "" : "s"} preserved. Use Add More Hotspots to review.</p>}
           <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-1" role="group" aria-label="Choose matching hotspots">
-            {hotspots.map((hotspot) => {
+            {visibleHotspots.map((hotspot) => {
               const hotspotId = Number(hotspot.id);
               const valid = validIds.has(hotspotId);
               return (
@@ -145,10 +154,17 @@ function MatchingViaRouteHotspots({
                       }} />
                     <span className="min-w-0 break-words text-[#4a4260]">{hotspot.name}</span>
                   </span>
+                  <span className="shrink-0 rounded-full bg-[#f1e8f8] px-2 py-0.5 text-[10px] text-[#74538d]">{Number.isInteger(hotspot.priority) && hotspot.priority > 0 ? "P" + hotspot.priority : "Other"}</span>
                 </label>
               );
             })}
           </div>
+          {additional.length > 0 && <div className="mt-2 flex justify-center">
+            <Button type="button" variant="outline" size="sm" className="min-h-9 w-full border-[#d8c2eb] bg-white text-xs text-[#724393] sm:w-auto"
+              aria-expanded={showAdditional} onClick={() => setShowAdditional(v => !v)}>
+              {showAdditional ? "Show Only Top Priorities" : "Add More Hotspots (" + additional.length + ")"}
+            </Button>
+          </div>}
         </>
       )}
       </>}
@@ -738,6 +754,7 @@ const handleSubmit = () => {
                 {showMatchingHotspots && row.selectedId && (
                   <div className="basis-full min-w-0">
                     <MatchingViaRouteHotspots
+                      key={String(row.id) + ":" + row.selectedId}
                       route={availableRoutes.find((option) => String(option.id) === row.selectedId)}
                       hotspotsByRoute={hotspotsByRoute}
                       loading={hotspotsLoading}
