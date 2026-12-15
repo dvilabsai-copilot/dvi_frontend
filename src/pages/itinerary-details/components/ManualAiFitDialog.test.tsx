@@ -95,7 +95,7 @@ it("plots returned roads on demand, retries a missing route and reuses it on reo
   vi.mocked(api).mockResolvedValueOnce({ legs: null }).mockResolvedValueOnce({ legs: [road, road, road] });
   const view = render(preview(result));
   expect(screen.queryByRole("button", { name: "Show Map" })).toBeNull();
-  view.rerender(preview({ ...result, review: { ...result.review!, after: [
+  const mappedResult: ManualFitResult = { ...result, review: { ...result.review!, after: [
     { ...day, mapStops: [
       { kind: "start", name: "Mysuru Station", point: {lat:12.3,lon:76.6}, hotspotId:null, start:480,end:480,incoming:null },
       { kind: "visit", name: "Palace", point: {lat:12.31,lon:76.61}, hotspotId:44, start:540,end:580,
@@ -104,7 +104,8 @@ it("plots returned roads on demand, retries a missing route and reuses it on reo
         incoming:{start:580,end:585,km:0} },
       { kind: "end", name: "Hotel", point:null, hotspotId:null,start:690,end:690,incoming:{start:660,end:690,km:5} },
     ] },
-  ] } }));
+  ] } };
+  view.rerender(preview(mappedResult));
   const show = screen.getByRole("button", { name: "Show Map" });
   expect(show).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(show);
@@ -131,6 +132,10 @@ it("plots returned roads on demand, retries a missing route and reuses it on reo
   fireEvent.click(screen.getByRole("button", {name:"Show Map"}));
   expect(api).toHaveBeenCalledTimes(2);
   expect(api).toHaveBeenCalledWith("itineraries/1/manual-ai-fit/reviews/99/road-map", {redirectOnForbidden:false});
+  view.rerender(preview({ ...mappedResult, detour }));
+  const warningMap = within(screen.getByRole("figure", { name:"Proposed route map" }));
+  expect(warningMap.getByText("Proposed · Over limit").closest("li")).toHaveClass("bg-red-50");
+  expect(warningMap.getByRole("img").querySelector('circle[fill="#b91c1c"]')).toBeTruthy();
 });
 
 it("shows why Day 1 failed and confirms using the verified next-day review", async () => {

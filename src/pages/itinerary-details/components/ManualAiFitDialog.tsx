@@ -225,7 +225,8 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
             {proposal?.admissionConfirmed && <p>Entry time checked using the reservation you provided.</p>}
             <FitReasons reasons={proposal?.reasons ?? []} />
             {proposal?.aiProposed && proposal.reason && <p>{proposal.reason}</p>}
-            {!!mapStops?.length && mapOpen && <ProposedRouteMap stops={mapStops} roads={roads} onRetry={loadRoads} selectedId={selectedId} clock={clock} />}
+            {!!mapStops?.length && mapOpen && <ProposedRouteMap stops={mapStops} roads={roads} onRetry={loadRoads}
+              selectedId={selectedId} overLimit={!!proposal?.detour} clock={clock} />}
             {routeCards && <>
               <AttemptTimelinePreview rows={routeCards} label={`Day ${after.day} proposed route`} wrap />
               {!!removed.length && <section aria-label="Hotspots removed to fit this visit" className="space-y-2 rounded-lg border p-3">
@@ -239,16 +240,17 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
               </section>}
             </>}
             {before && <p>Entry {amount(before.entry)} → {amount(after.entry)} · Parking {amount(before.parking)} → {amount(after.parking)}</p>}
-            {proposal?.detour && review && <label className="flex items-center gap-2 font-medium text-red-800">
-              <input type="checkbox" disabled={saving} checked={acceptedDetour === review.id}
-                onChange={event => setAcceptedDetour(event.target.checked ? review.id : undefined)} />
-              I accept the extra driving beyond the detour limit for Day {after.day}.
-            </label>}
           </>}
         </>}
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={onClose}>Close</Button>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {after && proposal?.detour && review && <label className="mr-auto flex items-center gap-2 text-sm font-medium text-red-800">
+          <input type="checkbox" disabled={saving} checked={acceptedDetour === review.id}
+            onChange={event => setAcceptedDetour(event.target.checked ? review.id : undefined)} />
+          I accept the extra driving beyond the detour limit for Day {after.day}.
+        </label>}
+        <Button variant="outline" disabled={saving} onClick={onClose}>Close</Button>
         {after && <Button disabled={saving || needsConsent} onClick={() => void confirm()}>
           {saving ? "Saving…" : proposal?.admissionConfirmed || (currentDay?.detour && proposal === nextDay) ? `Add to Day ${after.day}` : "Confirm this route"}</Button>}</div>
     </DialogContent>
