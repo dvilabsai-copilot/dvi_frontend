@@ -338,7 +338,10 @@ useEffect(() => {
       setItinerary((previous) => previous && previous.quoteId === quoteId ? {
         ...previous,
         ...(pickup ? {
-          days: previous.days.map(day => day.id === pickup.day.id ? pickup.day : day),
+          days: previous.days.map(day => {
+            if (day.id === pickup.day.id) return pickup.day;
+            return pickup.arrivalDay?.id === day.id ? pickup.arrivalDay : day;
+          }),
           vehicles: pickup.vehicles ?? previous.vehicles,
         } : {}),
         overallCost: financialSummary.overallCost ?? previous.overallCost,

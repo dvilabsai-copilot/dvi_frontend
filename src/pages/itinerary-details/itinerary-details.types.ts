@@ -167,7 +167,7 @@ export type AvailableHotspot = {
 export type HotelSelectionSummary = {
   overallCost?: number | string | null;
   costBreakdown?: CostBreakdown | null;
-  airportTransfer?: { day: ItineraryDay; vehicles?: ItineraryDetailsResponse["vehicles"] };
+  airportTransfer?: { day: ItineraryDay; arrivalDay?: ItineraryDay; vehicles?: ItineraryDetailsResponse["vehicles"] };
 };
 
 export type ItineraryDay = {
