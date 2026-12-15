@@ -24,6 +24,8 @@ import {
 } from "@/components/AutoSuggestSelect";
 import { LocationOption } from "@/services/itineraryDropdownsMock";
 import { locationsApi } from "@/services/locations";
+import { toast } from "sonner";
+import { RouteDestinationSearchNotice, checkRouteDestination, routeDistanceWarning } from "./helpers/RouteDestinationSearchNotice";
 import { useHouseboatPreference } from "./helpers/useHouseboatPreference";
 import { prioritizeExistingItineraryLocation } from "./helpers/prioritizeExistingItineraryLocation";
 import { resolveSelectedDepartureRouteEndpoint } from "./helpers/resolveSelectedDepartureRouteEndpoint";
@@ -186,6 +188,9 @@ export const RouteDetailsBlock = ({
   const departureLocationObj = resolveSelectedDepartureRouteEndpoint(locations, departureLocation);
 
   // Row-specific NEXT DESTINATION options (per source)
+  const latestRouteRows = useRef(routeDetails);
+  latestRouteRows.current = routeDetails;
+  const destinationSelectionRequests = useRef<Record<number, number>>({});
   const [destinationOptionsMap, setDestinationOptionsMap] = useState<
     Record<number, AutoSuggestOption[]>
   >({});
@@ -237,6 +242,7 @@ const [hoveredDirectRouteRow, setHoveredDirectRouteRow] = useState<number | null
   dayNo: row.day,
   totalNoOfDays: routeDetails.length,
   departureLocation,
+  enforceDailyLimit: true,
 });
 
 const destLocations = data.rows
@@ -678,9 +684,9 @@ const viaCount = row.via_routes?.length || viaLabels.length;
 } else {
                 // Normal row: use provided options or global fallback
                 rowSpecificOptions =
-                  destinationOptionsMap[idx] &&
-                  destinationOptionsMap[idx]!.length > 0
-                    ? destinationOptionsMap[idx]!
+                  row.source
+                    ? (loadedSources[idx] === [row.source, row.day, routeDetails.length, departureLocation || ""].join("|")
+                        ? destinationOptionsMap[idx] || [] : [])
                     : globalLocationOptions;
                 // Preserve an already-loaded Suggested Route destination.
                 const currentSuggestedDestination = String(nextDestinationValue || "").trim();
@@ -867,6 +873,22 @@ className={`min-w-0 flex-1 ${
       if (isLastRowLocked) return;
 
       const chosen = String(val || "");
+      const requestId = (destinationSelectionRequests.current[idx] || 0) + 1;
+      destinationSelectionRequests.current[idx] = requestId;
+      if (chosen && chosen !== row.next && row.source) {
+        try {
+          const status = await checkRouteDestination(row.source, chosen, true);
+          const latest = latestRouteRows.current[idx];
+          if (destinationSelectionRequests.current[idx] !== requestId || !latest ||
+              latest.id !== row.id || latest.source !== row.source || latest.day !== row.day || latest.date !== row.date || latest.next !== row.next) return;
+          const warning = routeDistanceWarning(status, row.day);
+          if (warning) { toast.error(warning); return; }
+        } catch {
+          if (destinationSelectionRequests.current[idx] === requestId) toast.error("Unable to verify the destination distance. Please try again.");
+          return;
+        }
+      }
+
       void houseboats.promptForDestination(row, chosen, !isLastRow);
 
       const updatedRow: RouteDetailRow = {
@@ -923,6 +945,7 @@ className={`min-w-0 flex-1 ${
         : "Next Destination"
     }
     noResultsMessage={LOCATION_NOT_AVAILABLE_MESSAGE}
+    renderNoResults={(query) => <RouteDestinationSearchNotice source={row.source} day={row.day} query={query} storedNames={globalLocationOptions.map(option => option.value)} missingMessage={LOCATION_NOT_AVAILABLE_MESSAGE} />}
     disabled={isLastRowLocked}
   />
 </div>

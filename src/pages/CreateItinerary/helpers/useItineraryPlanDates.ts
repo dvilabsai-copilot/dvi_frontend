@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import "./tripDatePopup.css";
 import { differenceInCalendarDays } from "date-fns";
 import {
   formatDDMMYYYY,
@@ -176,7 +177,18 @@ export function useItineraryPlanDates({
     setTripEndDate(clickedDate);
     setHoveredToDate(undefined);
 
-    // Close only after both dates are selected.
+    // Keep the popup open so the selected range can be confirmed explicitly.
+  };
+
+  const clearTripDates = () => {
+    setTripStartDate("");
+    setTripEndDate("");
+    setHoveredToDate(undefined);
+  };
+
+  const confirmTripDates = () => {
+    if (!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj) return;
+    setHoveredToDate(undefined);
     setIsTripDatesOpen(false);
   };
 
@@ -214,6 +226,8 @@ export function useItineraryPlanDates({
     previewArrivalDateLabel,
     previewDepartureDateLabel,
     handleTripDayClick,
+    clearTripDates,
+    confirmTripDates,
     handleTripDatesOpenChange,
     disablePastAndToday,
   };

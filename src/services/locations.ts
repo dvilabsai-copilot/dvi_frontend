@@ -154,6 +154,7 @@ export type ItineraryLocationQuery = {
   dayNo?: number;
   totalNoOfDays?: number;
   departureLocation?: string;
+  enforceDailyLimit?: boolean;
 };
 
 export type LocationDropdownQuery =
@@ -281,6 +282,8 @@ async function fetchItineraryOrderedLocations(args: ItineraryLocationQuery) {
       params.set("total_no_of_days", String(args.totalNoOfDays));
     }
 
+    if (args.enforceDailyLimit) params.set("enforce_daily_limit", "true");
+
     if (args.departureLocation) {
       params.set("departure_location", args.departureLocation);
     }
@@ -318,6 +321,7 @@ export const locationsApi = {
   dayNo?: number;
   totalNoOfDays?: number;
   departureLocation?: string;
+  enforceDailyLimit?: boolean;
 }) {
   if (params?.itineraryMode) {
     const items = await fetchItineraryOrderedLocations({
@@ -327,6 +331,7 @@ export const locationsApi = {
       dayNo: params.dayNo,
       totalNoOfDays: params.totalNoOfDays,
       departureLocation: params.departureLocation,
+      enforceDailyLimit: params.enforceDailyLimit,
     });
 
     const rows = items.map((item, index) => ({
