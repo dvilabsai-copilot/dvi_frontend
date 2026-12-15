@@ -1,3 +1,4 @@
+import { canUseBookingWallet } from "@/services/bookingWallet";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { ApiError } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
@@ -80,7 +81,7 @@ export function useQuotationConfirmationSubmission({
   requiresDetailedPassengerFlow: boolean;
   hasAcceptedUpdatedPrice: boolean;
   shouldEnableWalletTopUpOnConfirm: boolean;
-  agentInfo: { agent_id?: number } | null;
+  agentInfo: { agent_id?: number; planId: number } | null;
   confirmRequiredAmount: number;
   externalStayEntries: readonly UnknownRecord[];
   validateQuotationPassengers: () => ValidatedQuotationPassengers | null;
@@ -107,6 +108,12 @@ export function useQuotationConfirmationSubmission({
   } = {}) => {
     if (!itinerary?.planId) {
       toast.error("Missing itinerary plan information");
+      return;
+    }
+
+    if (!agentInfo?.agent_id || agentInfo.planId !== Number(itinerary.planId) ||
+        !canUseBookingWallet(agentInfo.agent_id)) {
+      toast.error("Cannot verify the itinerary wallet. Reopen Confirm Quotation and try again.");
       return;
     }
 
@@ -274,12 +281,7 @@ export function useQuotationConfirmationSubmission({
         phone: guestDetails.contactNo,
         email: guestDetails.emailId,
       };
-      if (!agentInfo?.agent_id) {
-        toast.error("Missing agent information for final confirmation. Please reopen Confirm Quotation and retry.");
-        return;
-      }
-
-            const routeContext = buildQuotationHotelRouteContext({
+      const routeContext = buildQuotationHotelRouteContext({
         requiresHotelBookingFlow,
         hotelBookings: hotelBookings as readonly UnknownRecord[],
         prebookHotelEntries: [],

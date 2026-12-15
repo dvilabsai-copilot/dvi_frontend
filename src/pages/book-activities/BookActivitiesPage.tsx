@@ -1,3 +1,4 @@
+import { canUseBookingWallet } from "@/services/bookingWallet";
 /* eslint-disable no-unsafe-finally */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -440,7 +441,7 @@ export default function BookActivitiesPage() {
   const loadAgents = useCallback(async () => {
     try {
       const rows = await BookActivitiesAPI.agents();
-      setAgents(rows);
+      setAgents(rows.filter((row) => canUseBookingWallet(Number(row.id))));
     } catch (error) {
       console.error("Failed to load agents", error);
       toast.error("Failed to load agents for activity booking");
@@ -562,6 +563,10 @@ export default function BookActivitiesPage() {
     if (!selectedActivity) return;
     if (!bookingForm.agentId) {
       toast.error("Please select an agent");
+      return;
+    }
+    if (!canUseBookingWallet(Number(bookingForm.agentId))) {
+      toast.error("Please select an authorized booking wallet.");
       return;
     }
     if (!bookingForm.name.trim()) {

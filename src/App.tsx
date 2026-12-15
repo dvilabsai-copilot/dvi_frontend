@@ -21,6 +21,7 @@ import { InspectionDeterrent } from "@/components/security/InspectionDeterrent";
 import DynamicMeta from "@/components/DynamicMeta";
 import { DviJourneyOverlay } from "@/components/create-itinerary/DviJourneyOverlay";
 import { getToken } from "@/lib/api";
+import { useAgentSessionMonitor } from "@/hooks/useAgentSessionMonitor";
 import {
   canCurrentUserAccessRoute,
   getAuthenticatedRoleId,
@@ -188,6 +189,7 @@ const RequireAuth = () => {
   const token = getToken();
   const impersonationSession = typeof window !== "undefined" && window.sessionStorage.getItem("dvi.impersonation.active") === "1";
   const location = useLocation();
+  useAgentSessionMonitor(token, impersonationSession);
 
   if (!token && !impersonationSession) {
     return <Navigate to="/login" replace state={{ returnTo: voucherPreviewPath(location.pathname) }} />;

@@ -96,18 +96,6 @@ const getRoleLabel = (
   )?.label ??
   `Role ${roleId}`;
 
-type FullItem = {
-  agent_ID: number;
-  login_enabled?: boolean;
-};
-
-/** Accepts either array or envelope from /agents/full */
-function extractFullItems(payload: any): FullItem[] {
-  if (Array.isArray(payload)) return payload as FullItem[];
-  if (payload && Array.isArray(payload.data)) return payload.data as FullItem[];
-  return [];
-}
-
 export default function AgentListPage() {
   const navigate =
   useNavigate();
@@ -171,7 +159,7 @@ const [search, setSearch] =
   const [downloadingXLS, setDownloadingXLS] = useState(false);
 
   // account-login state (id -> boolean) and updating flag
-  const [loginEnabled, setLoginEnabled] = useState<Record<number, boolean>>({});
+  const [loginEnabled, setLoginEnabled] = useState<Partial<Record<number, boolean>>>({});
   const [updatingId, setUpdatingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -183,22 +171,11 @@ const [search, setSearch] =
       setRows(data);
       setFiltered(data);
 
-      // 2) Build login map without per-id calls:
-      //    Query /agents/full once and read login_enabled for each agent.
-      try {
-        const fullPayload = await api("/agents/full?limit=1000");
-        const items = extractFullItems(fullPayload);
-        const map: Record<number, boolean> = {};
-        for (const it of items) {
-          const id = Number((it as any)?.agent_ID);
-          if (Number.isFinite(id)) {
-            map[id] = !!it.login_enabled;
-          }
-        }
-        setLoginEnabled(map);
-      } catch {
-        // If /agents/full fails for some reason, keep previous loginEnabled state.
+      const map: Partial<Record<number, boolean>> = {};
+      for (const row of data) {
+        if (typeof row.loginEnabled === "boolean") map[row.id] = row.loginEnabled;
       }
+      setLoginEnabled(map);
     } catch (err: any) {
       toast.error(err?.message || "Failed to load agents");
     } finally {
@@ -229,7 +206,7 @@ const [search, setSearch] =
           r.mobileNumber,
           r.travelExpert,
           r.subscriptionType,
-          (loginEnabled[r.id] ? "login enabled on true yes" : "login disabled off false no"),
+          (loginEnabled[r.id] === true ? "login enabled on true yes" : loginEnabled[r.id] === false ? "login disabled off false no" : "login status unavailable"),
         ]
           .join(" ")
           .toLowerCase();
@@ -272,7 +249,7 @@ const [search, setSearch] =
       show(r.state),
       show(r.nationality),
       show(r.subscriptionType),
-      loginEnabled[r.id] ? "ON" : "OFF",
+      loginEnabled[r.id] === true ? "ON" : loginEnabled[r.id] === false ? "OFF" : "UNKNOWN",
     ]);
 
   const toCSV = (data: string[][]) => {
@@ -343,26 +320,30 @@ const [search, setSearch] =
     }
   };
 
-  // toggle login handler (unchanged)
+  // Show ON/OFF only after the server confirms the persisted result.
   const toggleLogin = async (agentId: number) => {
-    const current = !!loginEnabled[agentId];
+    const current = loginEnabled[agentId];
+    if (!isAdmin || updatingId !== null || typeof current !== "boolean") return;
     const next = !current;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    setUpdatingId(agentId);
     try {
-      setUpdatingId(agentId);
-      setLoginEnabled((m) => ({ ...m, [agentId]: next })); // optimistic
-
-      // Adjust path/payload if your backend differs
-      await api(`/agents/${agentId}/login`, {
-        method: "PUT",
-        body: { enable: next },
+      const response = await api(`/agents/${agentId}/login`, {
+        method: "PUT", body: { enable: next }, signal: controller.signal,
       });
-
+      if (response?.agent_ID !== agentId || response?.login_enabled !== next) {
+        throw new Error("Unable to verify the saved login status.");
+      }
+      setLoginEnabled(m => ({ ...m, [agentId]: response.login_enabled }));
       toast.success(`Account login ${next ? "enabled" : "disabled"}`);
     } catch (e: any) {
-      setLoginEnabled((m) => ({ ...m, [agentId]: current })); // revert
-      const msg = typeof e?.message === "string" ? e.message : "Toggle failed";
-      toast.error(msg.includes("404") ? "Login toggle API not implemented on server" : msg);
+      // A failed/timed-out response may still have committed on the server.
+      // Do not display the previous state as if it were confirmed.
+      setLoginEnabled(m => ({ ...m, [agentId]: undefined }));
+      toast.error(controller.signal.aborted ? "Request timed out. Refresh to verify login status." : e?.message || "Unable to verify login status.");
     } finally {
+      window.clearTimeout(timeout);
       setUpdatingId(null);
     }
   };
@@ -574,8 +555,9 @@ return (
                 </TableRow>
               ) : (
                 paginated.map((r, idx) => {
-                  const isOn = !!loginEnabled[r.id];
-                  const disabled = updatingId === r.id;
+                  const isOn = loginEnabled[r.id] === true;
+                  const statusKnown = typeof loginEnabled[r.id] === "boolean";
+                  const disabled = !isAdmin || !statusKnown || updatingId !== null || convertingId !== null;
                   return (
                     <TableRow key={r.id}>
                       <TableCell>{(currentPage - 1) * pageSize + idx + 1}</TableCell>
@@ -650,6 +632,11 @@ return (
 
                       {/* Toggle */}
                       <TableCell>
+                        {!statusKnown ? (
+                          <button type="button" className="text-xs text-muted-foreground underline" disabled={updatingId !== null} onClick={() => void load()}>
+                            Status unavailable — refresh
+                          </button>
+                        ) : (
                         <button
                           type="button"
                           disabled={disabled}
@@ -660,6 +647,7 @@ return (
                           } ${disabled ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
                           aria-pressed={isOn}
                           aria-label="Toggle account login"
+                          aria-busy={updatingId === r.id}
                         >
                           <span
                             className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
@@ -667,6 +655,8 @@ return (
                             }`}
                           />
                         </button>
+                        )}
+                        {updatingId === r.id && <span className="ml-2 text-xs text-muted-foreground">Saving…</span>}
                       </TableCell>
                     </TableRow>
                   );

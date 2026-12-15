@@ -50,6 +50,7 @@ export function useQuotationState() {
     agent_name: string;
     agent_display_name?: string;
     agent_id?: number;
+    planId: number;
   } | null>(null);
   const [guestDetails, setGuestDetails] = useState<GuestDetails>({
     salutation: "Mr", name: "", contactNo: "", age: "", nationality: "IN", panNo: "", passportNo: "",

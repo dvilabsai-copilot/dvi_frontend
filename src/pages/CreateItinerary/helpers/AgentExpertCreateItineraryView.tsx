@@ -122,6 +122,7 @@ const [teToursRouteMessage, setTeToursRouteMessage] = useState("");
 // DVI: Undo is local to this draft and only valid while the applied route is unchanged.
 const [teToursUndo, setTeToursUndo] = useState<{
   before: any[]; appliedKey: string; scope: string;
+  appliedDistanceKm?: number; distanceSource?: string;
 } | null>(null);
 const teToursRequestRef = useRef(false);
 const teToursRowKey = (rows: any[]) => JSON.stringify(rows.map(({ no_of_km: _km, ...row }: any) => row));
@@ -1326,6 +1327,14 @@ useEffect(() => {
   }
 }, [dviUpperPlanComplete, dviAutoVehicleSignature, dviAutoVehicleValid]);
 
+
+// DVI_MINIMUM_KM_NON_REGRESSION
+function minimumComparableRoadKm(fresh: unknown, previous: unknown): number | undefined {
+  const valid = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  if (valid(fresh) && valid(previous)) return Math.min(fresh, previous);
+  return valid(previous) ? previous : valid(fresh) ? fresh : undefined;
+}
+
 const handleTeToursOptimizeRoute = async () => {
   if (teToursRequestRef.current || teToursRouteBusy || isSaving) return;
   if (context.inlineRouteStarts?.length > 1) return;
@@ -1367,9 +1376,26 @@ const handleTeToursOptimizeRoute = async () => {
       return;
     }
     // Use only server-verified distance data, never a blank/zero UI km estimate.
-    const originalKm = response.originalDistanceKm;
-    if (typeof originalKm !== "number" || !Number.isFinite(originalKm) || originalKm < 0) {
-      setTeToursRouteMessage("⚠️ Original distance unavailable. Your route remains unchanged.");
+    const previousVerified = teToursUndo && teToursUndo.scope === requestScope && teToursUndo.appliedKey === beforeKey
+      ? teToursUndo : null;
+    // DVI_SPLIT_MATRIX_DRAFT_COMPARISON: never mix earlier independently verified distances with table estimates.
+    const source = String(response.distanceSource ?? "") + (response.distanceBasis === "table" ? ":table" : "");
+    if (previousVerified?.distanceSource && previousVerified.distanceSource !== source) {
+      setTeToursRouteMessage("Road distance source changed. Your verified route remains unchanged.");
+      return;
+    }
+    const previousKm = previousVerified?.distanceSource === source ? previousVerified?.appliedDistanceKm : undefined;
+    // Never substitute a longer route for a previously verified shorter route,
+    // even if a later OSRM request loses or increases the original distance.
+    const originalKm = minimumComparableRoadKm(response.originalDistanceKm, previousKm);
+    // DVI_FEASIBLE_GRAPH_FIRST: an initial unsaved draft may have a verified
+    // alternative even though its original road sum is unavailable. Never use
+    // this exception for a previously optimized route or a table-only estimate.
+    const canReplaceInfeasibleOriginal = !previousVerified && 'originalRouteInfeasible' in response &&
+      response.originalRouteInfeasible === true && response.distanceSource === "osrm" && response.distanceBasis !== "table";
+    const allowVerifiedUnknownOriginal = originalKm === undefined && canReplaceInfeasibleOriginal && response.originalDistanceUnavailable === true;
+    if (originalKm === undefined && !allowVerifiedUnknownOriginal) {
+      setTeToursRouteMessage("Original road distance unavailable. Cannot prove a shorter route; your route remains unchanged.");
       return;
     }
     const from = (row: any) => String(row?.location_name ?? "").trim();
@@ -1405,7 +1431,7 @@ const handleTeToursOptimizeRoute = async () => {
       return;
     }
     const optimizedKm = best.metrics.totalDistanceKm as number;
-    if (optimizedKm >= originalKm) {
+    if (originalKm !== undefined && optimizedKm >= originalKm && !canReplaceInfeasibleOriginal) {
       setTeToursRouteMessage(response.searchExhaustive === true
         ? "🎉 Hooray! No shorter valid route was found. Your route remains unchanged."
         : "No shorter route was found among the evaluated options. Your route remains unchanged.");
@@ -1435,11 +1461,24 @@ const handleTeToursOptimizeRoute = async () => {
       setTeToursRouteMessage("Your route order remains unchanged.");
       return;
     }
-    setTeToursUndo({ before: structuredClone(latest.routeDetails), appliedKey, scope: requestScope });
+    // Repeated improvements keep the original pre-optimization Undo snapshot.
+    setTeToursUndo({ before: previousVerified?.before ?? structuredClone(latest.routeDetails), appliedKey, scope: requestScope, appliedDistanceKm: optimizedKm, distanceSource: source });
     setRouteDetails((previous: any[]) => teToursRowKey(previous) === beforeKey ? nextRows : previous);
+    if (originalKm === undefined) {
+      setTeToursRouteMessage('Verified alternative route: '+optimizedKm+' intercity km. Original road distance unavailable; savings cannot be calculated. Review Route Details before Save & Continue.');
+      return;
+    }
+    if (canReplaceInfeasibleOriginal && optimizedKm >= originalKm) {
+      setTeToursRouteMessage('Verified alternative route: '+optimizedKm+' intercity km. The original route exceeded the daily limit. Review Route Details before Save & Continue.');
+      return;
+    }
     const savedKm = Number((originalKm - optimizedKm).toFixed(2));
-    const distanceLabel = response.distanceSource === "osrm" ? "road-network" : "stored";
-    setTeToursRouteMessage(`🎉 Route optimized! ${originalKm} km → ${optimizedKm} km. Saved ${savedKm} intercity km (${distanceLabel} distance). Review Route Details, then click Save & Continue.`);
+    const distanceLabel = response.distanceBasis === "table" ? "OSRM table estimate; not independently route-verified" : response.distanceSource === "osrm" ? "road-network" : "stored";
+    if (response.distanceBasis === "table") {
+      setTeToursRouteMessage(`Route optimized (OSRM road-distance estimate): ${originalKm} km → ${optimizedKm} km. Estimated saving ${savedKm} intercity km. Independent route verification not performed. Review Route Details before saving.`);
+    } else {
+      setTeToursRouteMessage(`🎉 Route optimized! ${originalKm} km → ${optimizedKm} km. Saved ${savedKm} intercity km (${distanceLabel} distance). Review Route Details, then click Save & Continue.`);
+    }
   } catch (error: any) {
     console.error("Tours optimization preview failed", error);
     setTeToursRouteMessage(String(error?.message || "Could not optimize. Original route preserved."));

@@ -149,10 +149,9 @@ export async function api(path: string, opts: ApiOptions = {} ) {
     ...headers,
   };
 
-  if (auth) {
-    const t = isImpersonationBrowserSession() ? "" : getToken();
-    if (t) h["Authorization"] = `Bearer ${t}`;
-  }
+  const requestIsImpersonation = isImpersonationBrowserSession();
+  const requestToken = auth && !requestIsImpersonation ? getToken() : "";
+  if (requestToken) h["Authorization"] = `Bearer ${requestToken}`;
 
   const url = buildUrl(path);
   let finalBody: BodyInit | null = null;
@@ -180,9 +179,13 @@ export async function api(path: string, opts: ApiOptions = {} ) {
     // Only protected requests represent an expired session. Public login and
     // OTP requests must stay on their screen so they can show the API error.
     if (res.status === 401 && auth) {
-      if (isImpersonationBrowserSession()) clearImpersonationBrowserState();
-      else clearToken();
-      window.location.href = '/login';
+      if (requestIsImpersonation && isImpersonationBrowserSession()) {
+        clearImpersonationBrowserState();
+        window.location.replace('/login');
+      } else if (!requestIsImpersonation && !isImpersonationBrowserSession() && getToken() === requestToken) {
+        clearToken();
+        window.location.replace('/login');
+      }
       throw new ApiError('Session expired. Please login again.', res.status);
     }
 
