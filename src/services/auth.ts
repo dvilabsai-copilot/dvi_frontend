@@ -1,5 +1,12 @@
 // src/services/auth.ts
-import { api, setToken, clearToken } from "@/lib/api";
+import { api, setToken, clearToken, clearImpersonationBrowserState } from "@/lib/api";
+
+function completeDirectLogin(accessToken: unknown) {
+  if (typeof accessToken !== "string" || !accessToken.trim()) return;
+  setToken(accessToken);
+  // Only a successful sign-in in this tab supersedes its Login As session.
+  clearImpersonationBrowserState();
+}
 
 export async function login(email: string, password: string) {
   const data = await api("/auth/login", {
@@ -7,9 +14,7 @@ export async function login(email: string, password: string) {
     auth: false,
     body: { email, password },
   });
-  if (data?.accessToken) {
-    setToken(data.accessToken);
-  }
+  completeDirectLogin(data?.accessToken);
   return data;
 }
 
@@ -28,10 +33,7 @@ export async function verifyLoginEmailOtp(email: string, otp: string) {
     body: { email, otp },
   });
 
-  if (data?.accessToken) {
-    setToken(data.accessToken);
-  }
-
+  completeDirectLogin(data?.accessToken);
   return data;
 }
 
