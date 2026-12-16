@@ -9,7 +9,8 @@ export type SmartDay = {
   day: number; date: string; pickup: string; destination: string; arrival: number | null; plannedArrival?: number;
   margin: number; target: number; deadline: number; warnings: string[];
   parking?: number; entry?: number; mapStops?: MapStop[];
-  timeline: { name: string; kind: string; start: number; end: number; hotspotId?: number; km: number | null; road: number | null }[];
+  timeline: { name: string; kind: string; start: number; end: number; hotspotId?: number; km: number | null; road: number | null;
+    openingWindows?: { start: number; end: number; lastEntry?: number }[]; hoursStatus?: string }[];
 };
 export type Review = {
   selectedHotspotIds: number[]; feasible: boolean; requestVersion: number; conflicts: string[]; alternative: number[];

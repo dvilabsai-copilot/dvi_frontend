@@ -112,10 +112,11 @@ it("gates read-only and disabled quotes and recovers the latest scoped undo on r
   await act(async () => rerender(false));
   expect(result.current?.undo?.applicationId).toBe(77);
   vi.mocked(smartAdd.commit).mockResolvedValue({ id: 89 });
+  vi.mocked(ItineraryService.getDetails).mockRejectedValueOnce(new Error("Temporary network failure")).mockResolvedValueOnce(quote as never);
   vi.spyOn(window,"scrollTo").mockImplementation(() => {});
   await act(async () => { await result.current!.commit(99,77,true); });
   expect(smartAdd.commit).toHaveBeenCalledWith(45,99,77,true);
-  expect(ItineraryService.getDetails).toHaveBeenCalledTimes(1);
+  expect(ItineraryService.getDetails).toHaveBeenCalledTimes(2);
   expect(update).toHaveBeenCalledOnce();
   expect(result.current?.undo).toBeNull();
 });
