@@ -1,3 +1,4 @@
+import TripDurationBalloons from '../../components/itinerary/trip-duration/TripDurationBalloons';
 // DVI_SUPERADMIN_AGENT_UI_20261112: Super Admin uses Agent plan presentation only.
 // DVI_AGENT_NATIONALITY_ALL_MODES_V1
 import "./agent-tours-order.css";
@@ -1383,6 +1384,9 @@ const transportRouting = useTransportTripRouting({
      : undefined
  } data-dvi-te-tours-tight={showTravelExpertToursCounters ? "true" : undefined}
     className="border border-[#efdef8] rounded-lg bg-white shadow-none" data-dvi-te-tours-style={showTravelExpertToursCounters ? "true" : undefined}>
+      {/* DVI_FLOATING_TRIP_DURATION_V3 */}
+      {pageMode === "create-itinerary" && (<TripDurationBalloons arrivalDate={tripStartDate} departureDate={tripEndDate} />)}
+
 
         {/* DVI_TE_TOURS_STRIP_ONLY_V3: Hide original duplicate inputs only on Tours. */}
         <style>{`

@@ -1,3 +1,4 @@
+import TripDurationBalloons from '../../components/itinerary/trip-duration/TripDurationBalloons';
 /* DVI_TE_TOURS_CABS_HOTELS_CENTERED_CALENDAR_V2: Tours Arrival/Departure and TE Cabs use the Hotels centered calendar. */
 /* DVI_TE_TOURS_PARTNER_PINK_TIGHT_V1: Tours styling scope; other modes unchanged. */
 // DVI_TE_TOURS_VEHICLE_AGENT_V6: agent modal uses Tours-scoped vehicle stylesheet.
@@ -1440,6 +1441,9 @@ const transportRouting = useTransportTripRouting({
      : undefined
  } data-dvi-te-tours-tight={showTravelExpertToursCounters ? "true" : undefined}
     className="border border-[#efdef8] rounded-lg bg-white shadow-none" data-dvi-te-tours-style={showTravelExpertToursCounters ? "true" : undefined}>
+      {/* DVI_FLOATING_TRIP_DURATION_V3 */}
+      {pageMode === "create-itinerary" && (<TripDurationBalloons arrivalDate={tripStartDate} departureDate={tripEndDate} />)}
+
 
         {/* DVI_TE_TOURS_STRIP_ONLY_V3: Hide original duplicate inputs only on Tours. */}
         <style>{`
