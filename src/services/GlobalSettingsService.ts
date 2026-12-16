@@ -1,5 +1,9 @@
 import { api } from "../lib/api";
 
+export type MarginRate = { percentage: number; gstIncluded: boolean; gstPercentage: number };
+export type MarginRule = MarginRate & { fromDate: string; toDate: string };
+export type ServiceMarginConfig = { transportDefault: MarginRate; hotelRules: MarginRule[]; transportRules: MarginRule[] };
+
 function normalizeSettingsHtml(
   value: string | null | undefined,
 ): string {
@@ -151,6 +155,7 @@ type GlobalSettingsDTO = Partial<{
   childwithbed_rate_percentage: number | string | null;
   childnobed_rate_percentage: number | string | null;
 
+  dvi_service_margin_config: ServiceMarginConfig | null;
   hotel_margin: number | string | null;
   hotel_margin_gst_type: any;
   hotel_margin_gst_percentage: number | string | null;
@@ -295,6 +300,7 @@ export type GlobalSettings = {
   child_nobed_rate_percentage: number;
 
   // Hotel Default Margin
+  dvi_service_margin_config?: ServiceMarginConfig | null;
   hotel_margin_in_percentage: number;
   hotel_margin_gst_type: boolean;
   hotel_margin_gst_percentage: number;
@@ -477,6 +483,7 @@ const toGlobalSettings = (r: GlobalSettingsDTO): GlobalSettings => {
     childwithbed_rate_percentage: toNumber(r.childwithbed_rate_percentage),
     child_nobed_rate_percentage: toNumber(r.childnobed_rate_percentage),
 
+    dvi_service_margin_config: r.dvi_service_margin_config,
     hotel_margin_in_percentage: toNumber(r.hotel_margin),
     hotel_margin_gst_type: toBool(r.hotel_margin_gst_type),
     hotel_margin_gst_percentage: toNumber(r.hotel_margin_gst_percentage),
@@ -702,9 +709,10 @@ export const globalSettingsService = {
    * PUT /global-settings
    * Body: mapped GlobalSettings → dvi_global_settings columns.
    */
-  async update(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean, blockOyoHotels?: boolean): Promise<GlobalSettings> {
+  async update(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean, blockOyoHotels?: boolean, serviceMarginConfig?: ServiceMarginConfig): Promise<GlobalSettings> {
     const body = {
       ...fromGlobalSettings(payload),
+      ...(serviceMarginConfig !== undefined && { dvi_service_margin_config: serviceMarginConfig }),
       ...(automaticHotspotAiEnabled !== undefined && { automatic_hotspot_ai_enabled: automaticHotspotAiEnabled }),
       ...(blockOyoHotels !== undefined && { block_oyo_hotels: blockOyoHotels }),
     };
@@ -714,6 +722,7 @@ export const globalSettingsService = {
     })) as OneResponseDTO<GlobalSettingsDTO>;
 
     const dto = unwrapOne(res);
+    if (serviceMarginConfig !== undefined && !dto.dvi_service_margin_config) throw new Error("Backend did not return the saved margin configuration.");
     return toGlobalSettings(dto);
   },
 
@@ -829,8 +838,8 @@ export async function getGlobalSettings(): Promise<GlobalSettings> {
   return globalSettingsService.get();
 }
 
-export async function updateGlobalSettings(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean, blockOyoHotels?: boolean): Promise<GlobalSettings> {
-  return globalSettingsService.update(payload, automaticHotspotAiEnabled, blockOyoHotels);
+export async function updateGlobalSettings(payload: GlobalSettings, automaticHotspotAiEnabled?: boolean, blockOyoHotels?: boolean, serviceMarginConfig?: ServiceMarginConfig): Promise<GlobalSettings> {
+  return globalSettingsService.update(payload, automaticHotspotAiEnabled, blockOyoHotels, serviceMarginConfig);
 }
 
 export async function getStates(countryId?: number): Promise<State[]> {

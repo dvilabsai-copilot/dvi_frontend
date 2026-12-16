@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from "react";
 import { useToast } from "@/components/ui/use-toast";
+import { DateMarginRules, TransportMarginCard, emptyServiceMarginConfig } from "./ServiceMarginSettings";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { isImpersonationBrowserSession } from "@/lib/api";
 import { getAuthenticatedRoleId } from "@/services/accessControl";
@@ -475,6 +476,8 @@ export const GlobalSettingsPage = () => {
   const savedOyoBlocking = useRef(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [hotelMarginEditing, setHotelMarginEditing] = useState(false);
+  const [transportMarginEditing, setTransportMarginEditing] = useState(false);
     const [settings, setSettings] =
     useState<GlobalSettings | null>(null);
 
@@ -722,6 +725,15 @@ const handleEditExtraMarginRule = (
   };
   const handleSave = async () => {
     if (!settings) return;
+    if (hotelMarginEditing || transportMarginEditing) {
+      toast({ title: "Complete margin rule", description: "Apply or cancel the open date-wise margin rule before updating.", variant: "destructive" });
+      return;
+    }
+    const transportRate = settings.dvi_service_margin_config?.transportDefault;
+    if (canSetHotspotAi && transportRate && (!Number.isFinite(transportRate.percentage) || transportRate.percentage < 0 || transportRate.percentage > 100 || Math.abs(transportRate.percentage * 100 - Math.round(transportRate.percentage * 100)) > 1e-7)) {
+      toast({ title: "Invalid transport margin", description: "Enter a percentage from 0 to 100 with up to 2 decimal places.", variant: "destructive" });
+      return;
+    }
 
     try {
       const settingsToSave = {
@@ -738,6 +750,7 @@ const handleEditExtraMarginRule = (
         settingsToSave,
         canSetHotspotAi && hotspotAi !== savedHotspotAi.current ? hotspotAi : undefined,
         canSetHotspotAi && blockOyo !== savedOyoBlocking.current ? blockOyo : undefined,
+        canSetHotspotAi ? settingsToSave.dvi_service_margin_config ?? undefined : undefined,
       );
       savedHotspotAi.current = updated.automatic_hotspot_ai_enabled;
       savedOyoBlocking.current = updated.block_oyo_hotels === true;
@@ -745,6 +758,7 @@ const handleEditExtraMarginRule = (
         ...current,
         automatic_hotspot_ai_enabled: updated.automatic_hotspot_ai_enabled,
         block_oyo_hotels: updated.block_oyo_hotels === true,
+        dvi_service_margin_config: updated.dvi_service_margin_config,
       }));
       if (settingsToSave.state_id) {
         await updateStateConfig({
@@ -1387,59 +1401,21 @@ const handleEditExtraMarginRule = (
           </CardContent>
         </Card>
 
-        {/* Hotel Default Margin */}
+        {/* DVI margin configuration: saved separately, not yet active in quotation pricing. */}
         <Card>
-          <CardHeader>
-            <CardTitle className="text-pink-600">Hotel Default Margin</CardTitle>
-            <CardDescription>(If no pricebook data is available for the selected date (within 365 days), this default configuration will be applied)</CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <Label>Hotel Margin (In Percentage) *</Label>
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                step="0.01"
-                value={settings.hotel_margin_in_percentage || 0}
-                onChange={(e) => setSettings({ ...settings, hotel_margin_in_percentage: Number(e.target.value) })}
-              />
-            </div>
-            <div>
-              <Label>Hotel Margin GST Type *</Label>
-              <Select
-                value={settings.hotel_margin_gst_type ? "true" : "false"}
-                onValueChange={(value) => setSettings({ ...settings, hotel_margin_gst_type: value === "true" })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="true">Included</SelectItem>
-                  <SelectItem value="false">Excluded</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Hotel Margin GST Percentage *</Label>
-              <Select
-                value={String(settings.hotel_margin_gst_percentage || 0)}
-                onValueChange={(value) => setSettings({ ...settings, hotel_margin_gst_percentage: Number(value) })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="0">0% GST - %0</SelectItem>
-                  <SelectItem value="5">5% GST - %5</SelectItem>
-                  <SelectItem value="12">12% GST - %12</SelectItem>
-                  <SelectItem value="18">18% GST - %18</SelectItem>
-                  <SelectItem value="28">28% GST - %28</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          <CardContent className="pt-6 space-y-3">
+            {settings.dvi_service_margin_config === undefined && <p className="mb-3 text-sm text-amber-700" role="status">The backend does not expose date-wise margin storage yet. Apply the local migration and restart the updated backend before saving.</p>}
+            <DateMarginRules category="Hotel" rules={(settings.dvi_service_margin_config ?? emptyServiceMarginConfig()).hotelRules}
+              defaultRate={{ percentage: settings.hotel_margin_in_percentage, gstIncluded: settings.hotel_margin_gst_type, gstPercentage: settings.hotel_margin_gst_percentage }}
+              disabled={!canSetHotspotAi || saving || settings.dvi_service_margin_config === undefined}
+              onEditingChange={setHotelMarginEditing}
+              onChange={hotelRules => setSettings(current => current && ({ ...current, dvi_service_margin_config: { ...(current.dvi_service_margin_config ?? emptyServiceMarginConfig()), hotelRules } }))}/>
           </CardContent>
         </Card>
+        <TransportMarginCard config={settings.dvi_service_margin_config ?? emptyServiceMarginConfig()}
+          disabled={!canSetHotspotAi || saving || settings.dvi_service_margin_config === undefined}
+          onEditingChange={setTransportMarginEditing}
+          onChange={dvi_service_margin_config => setSettings(current => current && ({ ...current, dvi_service_margin_config }))}/>
 
         {/* Itinerary Distance */}
         <Card>
