@@ -26,3 +26,31 @@ export function buildViaHotspotIndex(hotspots: HotspotListItem[]): Map<string, H
   }
   return index;
 }
+
+/** Priority VALUES 1, 2 or 3 are shown by default; other exact-linked matches remain selectable. */
+export function splitViaHotspotsByPriority(items: readonly HotspotListItem[]): {
+  priority: HotspotListItem[]; additional: HotspotListItem[];
+} {
+  const priority: HotspotListItem[] = [], additional: HotspotListItem[] = [];
+  for (const item of items) {
+    const rank = item.priority;
+    (Number.isInteger(rank) && rank >= 1 && rank <= 3 ? priority : additional).push(item);
+  }
+  return { priority, additional };
+}
+
+/** Same limit as explicitSelectedViaHotspotIds in viaRouteSelectedOnlyPayload.ts. */
+export const MAX_VIA_HOTSPOTS_PER_DAY = 25;
+
+/** Count unique positive IDs across ACTIVE routes, not old/deleted Via selections. */
+export function countActiveViaHotspots(activeViaIds: readonly string[], groups: Readonly<Record<string, readonly number[]>>): number {
+  return new Set(activeViaIds.flatMap(id => groups[id] ?? [])
+    .filter(id => Number.isSafeInteger(id) && id > 0)).size;
+}
+
+/** Never silently truncate a bulk selection. Allow removals even from an over-limit restored draft. */
+export function canUpdateViaHotspots(activeViaIds: readonly string[], groups: Readonly<Record<string, readonly number[]>>, viaId: string, nextIds: readonly number[]): boolean {
+  const before = countActiveViaHotspots(activeViaIds, groups);
+  const after = countActiveViaHotspots(activeViaIds, { ...groups, [viaId]: nextIds });
+  return after <= MAX_VIA_HOTSPOTS_PER_DAY || after < before;
+}
