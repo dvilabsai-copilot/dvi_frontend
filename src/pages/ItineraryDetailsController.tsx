@@ -71,6 +71,7 @@ import { useHotspotState } from "./itinerary-details/hooks/useHotspotState";
 import { useFitHereProgressTimer } from "./itinerary-details/hooks/useFitHereProgressTimer";
 import { useItineraryCostViewModel } from "./itinerary-details/hooks/useItineraryCostViewModel";
 import { useItineraryRouteState } from "./itinerary-details/hooks/useItineraryRouteState";
+import { useSmartAdd } from "./itinerary-details/hooks/useSmartAdd";
 import { useAutomaticSightseeing } from "./itinerary-details/hooks/useAutomaticSightseeing";
 import { useItineraryQuotationState } from "./itinerary-details/hooks/useItineraryQuotationState";
 import { useHotelSelectionState } from "./itinerary-details/hooks/useHotelSelectionState";
@@ -201,6 +202,7 @@ const {
   const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
+  const smartAdd = useSmartAdd(itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary);
   const { canScheduleSelected, scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
     itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary,
   );
@@ -1983,6 +1985,7 @@ handleDownloadInvoice,
       : overallTripCostWithHotels,
 },
      daysContext: {
+  smartAdd,
   displayDays: Number(itineraryPreference || 0) === 1 ? [] : displayDays,
   dayDisplayOffset: effectiveDayDisplayOffset,
   anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "",

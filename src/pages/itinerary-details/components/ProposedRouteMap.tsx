@@ -54,12 +54,12 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[]) {
   return { pins: markers, legs };
 }
 
-export function ProposedRouteMap({ stops, roads, onRetry, selectedId, clock, saved = false, overLimit = false }: {
+export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedIds, clock, saved = false, overLimit = false }: {
   overLimit?: boolean;
-  stops: MapStop[]; roads?: (RoadShape | null)[] | null; onRetry: () => void; selectedId?: number; saved?: boolean; clock: (minutes: number) => string;
+  stops: MapStop[]; roads?: (RoadShape | null)[] | null; onRetry: () => void; selectedId?: number; selectedIds?: number[]; saved?: boolean; clock: (minutes: number) => string;
 }) {
   const time = (value: number | null) => value == null ? '—' : clock(value);
-  const highlighted = (stop: MapStop) => saved ? stop.manual === true : stop.hotspotId === selectedId;
+  const highlighted = (stop: MapStop) => saved ? stop.manual === true : selectedIds ? selectedIds.includes(stop.hotspotId ?? 0) : stop.hotspotId === selectedId;
   const accent = overLimit ? '#b91c1c' : '#047857';
   const { pins: points, legs } = plot(stops, roads ?? []);
   let visit = 0;

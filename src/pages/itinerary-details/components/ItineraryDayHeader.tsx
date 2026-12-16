@@ -2,6 +2,7 @@ import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { ItineraryDayHeader as TravelExpertItineraryDayHeader } from "./TravelExpertItineraryDayHeader";
 import React from "react";
 import { ArrowRight, Calendar, Clock, Edit, FileText, Loader2, MapPin, Plus, RefreshCw, Route, Trash2, Utensils } from "lucide-react";
+import { SmartAddAction } from "./SmartAddDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -227,6 +228,10 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
           >
             Add Hotspot
           </Button>
+        )}
+
+        {!readOnly && canShowAddHotspotButton && context.smartAdd && (
+          <SmartAddAction workflow={context.smartAdd} route={Number(day.id)} day={day.dayNumber} disabled={!!isRebuilding} />
         )}
 
         {!readOnly && canShowGuideActionButton && (
