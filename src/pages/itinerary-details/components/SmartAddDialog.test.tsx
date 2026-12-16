@@ -41,6 +41,23 @@ it("shows moved and new visits, clear restores the saved plan, exact cached revi
   expect(smartAdd.preview).not.toHaveBeenCalled();
 });
 
+it("locks both independently scrollable groups and the footer during confirmation", async () => {
+  const action = (busy: boolean) => <SmartAddAction workflow={{ plan: 45, busy, undo: null, commit }} day={2} route={99} disabled={false} />;
+  const { rerender } = render(action(false));
+  fireEvent.click(screen.getByText("AI Smart Add"));
+  await screen.findByText("NEW");
+  const gallery = screen.getByRole("group", { name: "Suggested visits" });
+  const review = screen.getByRole("group", { name: "Route review" });
+  expect(gallery.parentElement).not.toBe(review.parentElement);
+  expect(gallery.parentElement).toHaveClass("lg:overflow-y-auto");
+  expect(review.parentElement).toHaveClass("lg:overflow-y-auto");
+  rerender(action(true));
+  expect(screen.getByRole("checkbox", { name: "Stop 2" })).toBeDisabled();
+  expect(review).toBeDisabled();
+  expect(screen.getByText("Saving…")).toBeDisabled();
+  expect(screen.getByText("Cancel")).toBeDisabled();
+});
+
 it("never saves an infeasible set or silently accepts its alternative", async () => {
   vi.mocked(smartAdd.preview).mockImplementation(async (_p,_r,_s,ids,v) =>
     ({ selectedHotspotIds: ids, requestVersion: v, feasible: false, conflicts: ["Cutoff reached"], alternative: [2] }));
