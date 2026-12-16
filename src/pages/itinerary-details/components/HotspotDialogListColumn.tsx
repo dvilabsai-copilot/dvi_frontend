@@ -1,8 +1,10 @@
 import { ManualAiFitDialog, type ManualFitResult } from "./ManualAiFitDialog";
 import { api } from "@/lib/api";
-import { useState, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useState, useRef, useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
+import { fitHerePriorityView } from "../utils/fitHereHotspotPriority";
 import { HotspotCityTabs } from "./HotspotCityTabs";
 import { HotspotListState } from "./HotspotListState";
 import { HotspotSelectionCard } from "./HotspotSelectionCard";
@@ -46,6 +48,16 @@ export function HotspotDialogListColumn({
   const [submitting, setSubmitting] = useState(false);
   const [fit, setFit] = useState<{ id: number; name: string; result?: ManualFitResult; failure?: string } | null>(null);
   const requestNumber = useRef(0);
+  // Only the existing Fit Here list, never batch scheduling or other role panels.
+  const priorityEnabled = isFitHereSelectionMode && !onScheduleSelected &&
+    (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN);
+  const priorityScope = JSON.stringify([returnContext?.planId, returnContext?.routeId,
+    returnContext?.locationId, returnContext?.anchor?.anchorType, returnContext?.anchor?.anchorIndex,
+    activeHotspotCityTab]);
+  const [expandedPriorityScope, setExpandedPriorityScope] = useState<string | null>(null);
+  useEffect(() => { setExpandedPriorityScope(null); }, [priorityScope, priorityEnabled]);
+  const showMoreHotspots = expandedPriorityScope === priorityScope;
+  const priorityView = fitHerePriorityView(visibleHotspotsForActiveTab, priorityEnabled, showMoreHotspots, hotspotSearchQuery);
   const findFit = async (hotspot: AvailableHotspot) => {
     const plan = returnContext?.planId, route = returnContext?.routeId;
     if (!plan || !route) { toast.error("Reopen the quotation to select a route day."); return; }
@@ -100,7 +112,7 @@ export function HotspotDialogListColumn({
       )}
       <HotspotCityTabs visible={routeIsDifferentCity} tabs={hotspotCityTabs} activeTab={activeHotspotCityTab} setActiveTab={setActiveHotspotCityTab} />
       <HotspotListState loading={loadingHotspots} searchQuery={hotspotSearchQuery} hasVisibleHotspots={visibleHotspotsForActiveTab.length > 0} onAddHotspotFromEmptyFitHere={canCreateFromFitHere ? onAddHotspotFromEmptyFitHere : undefined} />
-      {!loadingHotspots && visibleHotspotsForActiveTab.length > 0 && <div className="grid grid-cols-1 gap-4">{visibleHotspotsForActiveTab.map((hotspot) => {
+      {!loadingHotspots && priorityView.cards.length > 0 && <div className="grid grid-cols-1 gap-4">{priorityView.cards.map((hotspot) => {
         const id = Number(hotspot.id);
         const checked = selection.some(item => item.id === id);
         return <div key={id}>
@@ -117,6 +129,16 @@ export function HotspotDialogListColumn({
           <HotspotSelectionCard hotspot={hotspot} selected={Number(selectedFitHotspot?.id || 0) === id} excludedHotspotIds={excludedHotspotIds} currentRouteAttractionHotspotIds={currentRouteAttractionHotspotIds} currentRouteManualHotspotIds={currentRouteManualHotspotIds} addedInModalHotspotIds={addedInModalHotspotIds} manualMetaById={currentRouteManualHotspotMetaById} getPreviewTimeline={(hotspotId) => previewTimelinesByHotspot[hotspotId] || []} isFitHereSelectionMode={isFitHereSelectionMode} isPreviewingHotspotId={isPreviewingHotspotId} isBuildingMatrix={isBuildingMatrix} isApplyingPreviewHotspot={isApplyingPreviewHotspot} autoPreviewLoading={autoPreviewLoading} toImgSrc={toImgSrc} openGalleryModal={openGalleryModal} openVideoModal={openVideoModal} onDeleteManual={onDeleteManual} onSelectFitHotspot={onSelectFitHotspot} onPreviewHotspot={onPreviewHotspot} onAutoPreviewFitHere={findFit} toast={toast} />
         </div>;
       })}</div>}
+      {!loadingHotspots && priorityView.canToggle && (
+        <div className="flex justify-center py-3">
+          <Button type="button" variant="outline" size="sm"
+            className="min-h-9 w-full border-[#e5d7e3] text-[#a12b88] hover:bg-[#fdf3fa] sm:w-auto"
+            aria-expanded={showMoreHotspots}
+            onClick={() => setExpandedPriorityScope(showMoreHotspots ? null : priorityScope)}>
+            {showMoreHotspots ? "Show Less" : "Add More Hotspots"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -2,9 +2,9 @@ import { USER_ROLES } from "@/constants/systemRoles";
 
 // FILE: src/pages/CreateItinerary/ViaRouteDialog.tsx
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { ArrowDown, ArrowUp, ChevronDown, X } from "lucide-react";
+import { ArrowDown, ArrowUp, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -15,8 +15,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
-import { hotspotService, type HotspotListItem } from "@/services/hotspotService";
-import { buildViaHotspotIndex, normalizeViaHotspotKey, splitViaHotspotsByPriority, MAX_VIA_HOTSPOTS_PER_DAY, countActiveViaHotspots, canUpdateViaHotspots } from "./helpers/viaRouteHotspotMatching";
 import { TravelExpertViaRouteCreator } from "./TravelExpertViaRouteCreator";
 import { Label } from "@/components/ui/label";
 import {
@@ -70,106 +68,17 @@ type ViaRow = {
   selectedId: string;
 };
 
-type MatchingHotspotsProps = {
-  route?: SimpleOption;
-  hotspotsByRoute: Map<string, HotspotListItem[]>;
-  loading: boolean;
-  error: string;
-  selectedIds: number[];
-  onSelectedIdsChange: (ids: number[]) => void;
-  onRetry: () => void;
-  expanded: boolean;
-  onToggle: () => void;
-};
-
-function MatchingViaRouteHotspots({
-  route, hotspotsByRoute, loading, error, selectedIds, onSelectedIdsChange, onRetry, expanded, onToggle,
-}: MatchingHotspotsProps) {
-  const hotspots = route ? (hotspotsByRoute.get(normalizeViaHotspotKey(route.label)) ?? []) : [];
-  const { priority, additional } = splitViaHotspotsByPriority(hotspots);
-  const [showAdditional, setShowAdditional] = useState(false);
-  const visibleHotspots = showAdditional ? hotspots : priority;
-  const validIds = new Set(hotspots.map(spot => Number(spot.id)).filter(id => Number.isSafeInteger(id) && id > 0));
-  const visibleIds = [...new Set(visibleHotspots.map(h => Number(h.id)).filter(id => validIds.has(id)))];
-  const chosen = new Set(selectedIds);
-  const selectedCount = [...validIds].filter(id => chosen.has(id)).length;
-  const selectedVisibleCount = visibleIds.filter(id => chosen.has(id)).length;
-  const additionalSelected = additional.filter(h => chosen.has(Number(h.id))).length;
-
-  return (
-    <section data-via-hotspot-area aria-label={`Matching Hotspots for ${route?.label || "selected Via Route"}`}
-      className="min-w-0 rounded-lg border border-[#eadff6] bg-[#faf8ff] px-3 py-2">
-      <button type="button" aria-expanded={expanded}
-        aria-label={`Expand or collapse matching hotspots for ${route?.label || "selected Via Route"}`}
-        onClick={onToggle}
-        className="flex w-full items-center justify-between gap-2 text-left text-xs text-[#4a4260]">
-        <span className="font-semibold">Matching Hotspots</span>
-        {!loading && !error && <span aria-live="polite" className="ml-auto text-muted-foreground">{hotspots.length} found · {selectedCount} selected</span>}
-        <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
-      </button>
-      {!loading && !error && selectedIds.some(id => !validIds.has(id)) && (
-        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-700">
-          <span>Some saved hotspots are no longer linked to this Via Route. Clear the unavailable selections before saving.</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => onSelectedIdsChange(selectedIds.filter(id => validIds.has(id)))}>Clear unavailable</Button>
-        </div>
-      )}
-      {expanded && <>
-      {loading ? (
-        <p role="status" className="mt-2 text-xs text-muted-foreground">Loading matching hotspots...</p>
-      ) : error ? (
-        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-700">
-          <span>{error}</span>
-          <Button type="button" variant="outline" size="sm" className="h-7" onClick={onRetry}>Retry</Button>
-        </div>
-      ) : !hotspots.length ? (
-        <p className="mt-2 text-xs text-muted-foreground">No hotspots are linked to this Via Route in the Hotspot master.</p>
-      ) : (
-        <>
-          <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" className="h-7 text-xs"
-              disabled={visibleIds.length === 0 || selectedVisibleCount === visibleIds.length}
-              onClick={() => onSelectedIdsChange([...new Set([...selectedIds, ...visibleIds])])}>Select Visible</Button>
-            <Button type="button" variant="outline" size="sm" className="h-7 text-xs"
-              disabled={selectedVisibleCount === 0}
-              onClick={() => onSelectedIdsChange(selectedIds.filter(id => !visibleIds.includes(id)))}>Clear Visible</Button>
-          </div>
-          <p className="mt-2 text-xs text-[#695778]">Priority 1–3 first · {priority.length} priority · {hotspots.length} total</p>
-          {!showAdditional && priority.length === 0 && <p className="mt-2 text-xs text-muted-foreground">No Priority 1–3 hotspots here. Use Add More Hotspots for other matches.</p>}
-          {!showAdditional && additionalSelected > 0 && <p className="mt-2 text-xs text-[#68478a]" aria-live="polite">{additionalSelected} additional selected hotspot{additionalSelected === 1 ? "" : "s"} preserved. Use Add More Hotspots to review.</p>}
-          <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-1" role="group" aria-label="Choose matching hotspots">
-            {visibleHotspots.map((hotspot) => {
-              const hotspotId = Number(hotspot.id);
-              const valid = validIds.has(hotspotId);
-              return (
-                <label key={hotspot.id} className="flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-md bg-white px-2 py-2 text-xs hover:bg-[#f6eeff]">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <input type="checkbox" disabled={!valid} aria-label={`Select ${hotspot.name}`}
-                      className="h-4 w-4 shrink-0 accent-violet-600"
-                      checked={valid && chosen.has(hotspotId)}
-                      onChange={(event) => {
-                        const next = new Set(selectedIds);
-                        if (event.target.checked) next.add(hotspotId);
-                        else next.delete(hotspotId);
-                        onSelectedIdsChange([...next]);
-                      }} />
-                    <span className="min-w-0 break-words text-[#4a4260]">{hotspot.name}</span>
-                  </span>
-
-                </label>
-              );
-            })}
-          </div>
-          {additional.length > 0 && <div className="mt-2 flex justify-center">
-            <Button type="button" variant="outline" size="sm" className="min-h-9 w-full border-[#d8c2eb] bg-white text-xs text-[#724393] sm:w-auto"
-              aria-expanded={showAdditional} onClick={() => setShowAdditional(v => !v)}>
-              {showAdditional ? "Show Only Top Priorities" : "Add More Hotspots (" + additional.length + ")"}
-            </Button>
-          </div>}
-        </>
-      )}
-      </>}
-    </section>
-  );
+// DVI_VIA_PICKER_REMOVED_PRESERVE_SAVED: removing the picker must not erase saved choices.
+function preserveSavedViaHotspots(
+  viaIds: readonly string[], saved: Record<string, number[]> | undefined, enabled: boolean,
+): Record<string, number[]> {
+  const groups: Record<string, number[]> = {};
+  if (!enabled) return groups;
+  for (const viaId of viaIds) {
+    const ids = saved?.[viaId];
+    if (Array.isArray(ids) && ids.length) groups[viaId] = [...ids];
+  }
+  return groups;
 }
 
 export const ViaRouteDialog = ({
@@ -200,7 +109,6 @@ export const ViaRouteDialog = ({
 
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [routeAvailabilityError, setRouteAvailabilityError] = useState("");
-  const [expandedHotspotRowId, setExpandedHotspotRowId] = useState<number | null>(null);
   const [createdOptions, setCreatedOptions] = useState<SimpleOption[]>([]);
   const availableRoutes = [...routes, ...createdOptions.filter((option) =>
     !routes.some((existing) => String(existing.id) === String(option.id))
@@ -254,82 +162,8 @@ export const ViaRouteDialog = ({
   };
 
   const [rows, setRows] = useState<ViaRow[]>(buildInitialRows);
-  // Explicit per-day selections for Super Admin and Travel Expert.
-  const showMatchingHotspots = isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN;
-  const hasSelectedViaRoute = rows.some((row) => Boolean(row.selectedId));
-  const [hotspotRows, setHotspotRows] = useState<HotspotListItem[]>([]);
-  const [hotspotsLoading, setHotspotsLoading] = useState(false);
-  const [hotspotsError, setHotspotsError] = useState("");
-  const [hotspotsRetry, setHotspotsRetry] = useState(0);
-  const hotspotsByRoute = useMemo(() => buildViaHotspotIndex(hotspotRows), [hotspotRows]);
-  const [selectedHotspotIdsByVia, setSelectedHotspotIdsByVia] = useState<Record<string, number[]>>({});
-  const [hotspotLimitWarning, setHotspotLimitWarning] = useState(false);
-  const selectionsLoadedForLegRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!open) { selectionsLoadedForLegRef.current = null; setHotspotLimitWarning(false); return; }
-    const leg = [activeRoute?.day, activeRoute?.date, activeRoute?.source, activeRoute?.next].join("|");
-    if (selectionsLoadedForLegRef.current === leg) return; // Keep ongoing checkbox edits.
-    selectionsLoadedForLegRef.current = leg;
-    setHotspotLimitWarning(false);
-    setSelectedHotspotIdsByVia(Object.fromEntries(
-      Object.entries(initialHotspotSelections ?? {}).map(([viaId, ids]) => [
-        String(viaId), Array.isArray(ids) ? [...new Set(ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))] : [],
-      ]),
-    ));
-  }, [open, activeRoute?.day, activeRoute?.date, activeRoute?.source, activeRoute?.next, initialHotspotSelections]);
-
-  useEffect(() => {
-    if (!open || !showMatchingHotspots || !hasSelectedViaRoute) {
-      setHotspotRows([]);
-      setHotspotsError("");
-      setHotspotsLoading(false);
-      return;
-    }
-    let active = true;
-    setHotspotsLoading(true);
-    setHotspotsError("");
-    void (async () => {
-      try {
-        const all: HotspotListItem[] = [];
-        const seen = new Set<string>();
-        // Existing paged Hotspot API; no new backend endpoint or DB mutation.
-        for (let page = 1; ; page++) {
-          const batch = await hotspotService.listHotspots(page);
-          for (const hotspot of batch) {
-            if (seen.has(hotspot.id)) throw new Error("Duplicate hotspot pages returned");
-            seen.add(hotspot.id);
-            all.push(hotspot);
-          }
-          if (batch.length < 5000) break;
-        }
-        if (active) setHotspotRows(all);
-      } catch (error) {
-        if (active) {
-          console.warn("Could not load Via Route hotspots", error);
-          setHotspotRows([]);
-          setHotspotsError("Hotspots could not be loaded. Check the connection and retry.");
-        }
-      } finally {
-        if (active) setHotspotsLoading(false);
-      }
-    })();
-    return () => { active = false; };
-  }, [open, showMatchingHotspots, hasSelectedViaRoute, hotspotsRetry]);
-
-
   const [orderPreview, setOrderPreview] = useState<ViaOrderPreview | null>(null);
   const selectedIds = rows.filter(row => row.selectedId).map(row => row.selectedId);
-  const dailyHotspotCount = showMatchingHotspots ? countActiveViaHotspots(selectedIds, selectedHotspotIdsByVia) : 0;
-  const dailyHotspotLimitExceeded = dailyHotspotCount > MAX_VIA_HOTSPOTS_PER_DAY;
-  const updateViaHotspotSelection = (viaId: string, ids: number[]) => {
-    if (!canUpdateViaHotspots(selectedIds, selectedHotspotIdsByVia, viaId, ids)) {
-      setHotspotLimitWarning(true);
-      return;
-    }
-    setHotspotLimitWarning(false);
-    setSelectedHotspotIdsByVia(prev => canUpdateViaHotspots(selectedIds, prev, viaId, ids)
-      ? { ...prev, [viaId]: ids } : prev);
-  };
   const selectedOptions = selectedIds.map(id => availableRoutes.find(option => String(option.id) === id));
   const invalidSelection = isTravelExpert && (selectedOptions.some(option => !option || !viaNameKey(option.label)) ||
     new Set(selectedIds).size !== selectedIds.length ||
@@ -339,18 +173,6 @@ export const ViaRouteDialog = ({
   const previewKey = JSON.stringify([activeRoute?.day, activeRoute?.date, activeRoute?.source, activeRoute?.next, membership]);
   const orderReady = !needsOrder || (orderPreview?.key === previewKey && !orderPreview.error);
   const orderError = needsOrder && orderPreview?.key === previewKey ? orderPreview.error : undefined;
-  const selectionLoadBlocked = showMatchingHotspots && selectedIds.some(id => (selectedHotspotIdsByVia[id]?.length ?? 0) > 0) && (hotspotsLoading || Boolean(hotspotsError));
-  // Resolve the affected saved row even when its accordion is collapsed.
-  const savedSelectionProblemRow = showMatchingHotspots ? rows.find(row => {
-    const ids = selectedHotspotIdsByVia[row.selectedId] ?? [];
-    if (!row.selectedId || !ids.length) return false;
-    if (hotspotsLoading || hotspotsError) return true;
-    const route = availableRoutes.find(option => String(option.id) === row.selectedId);
-    if (!route) return true;
-    const allowed = new Set((hotspotsByRoute.get(normalizeViaHotspotKey(route.label)) ?? [])
-      .map(hotspot => Number(hotspot.id)));
-    return ids.some(id => !allowed.has(id));
-  }) : undefined;
   const unavailableRouteMessage = (availableRoutes.length === 0 ? "No Via Routes available for this journey." : "No more Via Routes available.")
     + (isTravelExpert ? ' Click "+ Add Via Route" to create one.' : " Add a Via Route in Locations or ask an administrator.");
   const optionTaken = (option: SimpleOption, rowId?: number) => rows.some(row => {
@@ -400,7 +222,6 @@ export const ViaRouteDialog = ({
   useEffect(() => {
     if (!open) {
       setRouteAvailabilityError("");
-      setExpandedHotspotRowId(null);
       setCreatedOptions([]);
       setCreatorOpen(false);
     }
@@ -427,7 +248,6 @@ export const ViaRouteDialog = ({
     if (activeLegRef.current !== legKey) {
       activeLegRef.current = legKey;
       setRouteAvailabilityError("");
-      setExpandedHotspotRowId(null);
       rowsEditedRef.current = false;
     }
 
@@ -456,7 +276,6 @@ export const ViaRouteDialog = ({
     if (!choice || optionTaken(choice, rowId) || routesLoadError || loading) return;
     onRouteSelectionChange?.();
     setRouteAvailabilityError("");
-    setExpandedHotspotRowId(rowId);
     rowsEditedRef.current = true;
 
     setRows((previous) =>
@@ -470,7 +289,6 @@ export const ViaRouteDialog = ({
 
   // Never open a second blank selector unless there is a different available route.
   const handleAddRow = () => {
-    setExpandedHotspotRowId(null);
     if (loading || routesLoadError || rows.length >= effectiveMaxRoutes) return;
     if (!availableRoutes.some((option) => !optionTaken(option))) {
       setRouteAvailabilityError(unavailableRouteMessage);
@@ -491,7 +309,6 @@ export const ViaRouteDialog = ({
 
   const handleMoveRow = (rowId: number, direction: -1 | 1) => {
     if (needsOrder) return;
-    setExpandedHotspotRowId(null);
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
     setRows((previous) => {
@@ -507,7 +324,6 @@ export const ViaRouteDialog = ({
   // Delete only the clicked Via Route row.
   // Always keep one empty input when all rows are removed.
   const handleDeleteRow = (rowId: number) => {
-    setExpandedHotspotRowId(null);
     setRouteAvailabilityError("");
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
@@ -530,7 +346,6 @@ export const ViaRouteDialog = ({
   const handleCreatedRoute = (option: SimpleOption) => {
     if (isTravelExpert && optionTaken(option)) return;
     setRouteAvailabilityError("");
-    setExpandedHotspotRowId(null);
     onRouteSelectionChange?.();
     rowsEditedRef.current = true;
     setCreatedOptions((prev) => [...prev.filter((existing) => String(existing.id) !== String(option.id)), option]);
@@ -546,12 +361,6 @@ export const ViaRouteDialog = ({
 
 const handleSubmit = () => {
     if (submitting || loading || routesLoadError || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))) return;
-    if (savedSelectionProblemRow) {
-      setExpandedHotspotRowId(savedSelectionProblemRow.id);
-      return;
-    }
-    if (selectionLoadBlocked || dailyHotspotLimitExceeded) return;
-    setExpandedHotspotRowId(null);
     const seen = new Set<string>();
     const selectedOptions: SimpleOption[] = [];
 
@@ -575,15 +384,13 @@ const handleSubmit = () => {
 
     const result = needsOrder ? orderPreview!.ids.map(id => selectedOptions.find(option => String(option.id) === id)!) : selectedOptions;
     if (result.some(option => !option)) return;
-    const selectedViaHotspots: Record<string, number[]> = {};
-    if (showMatchingHotspots) for (const option of result.slice(0, effectiveMaxRoutes)) {
-      const viaId = String(option.id);
-      const allowed = new Set((hotspotsByRoute.get(normalizeViaHotspotKey(option.label)) ?? [])
-        .map(h => Number(h.id)).filter(id => Number.isSafeInteger(id) && id > 0));
-      const selected = [...new Set((selectedHotspotIdsByVia[viaId] ?? []).filter(id => allowed.has(id)))];
-      if (selected.length !== (selectedHotspotIdsByVia[viaId] ?? []).length) return;
-      if (selected.length) selectedViaHotspots[viaId] = selected;
-    }
+    // Existing groups remain attached only to Via Routes kept on this day.
+    // New Via Routes have no explicit hotspot selection (existing automatic mode).
+    const selectedViaHotspots = preserveSavedViaHotspots(
+      result.slice(0, effectiveMaxRoutes).map(option => String(option.id)),
+      initialHotspotSelections,
+      isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN,
+    );
 
     void onSubmit(result.slice(0, effectiveMaxRoutes), selectedViaHotspots);
   };
@@ -600,13 +407,6 @@ const handleSubmit = () => {
       onOpenChange(nextOpen);
     }}>
       <DialogContent
-        onClick={(event) => {
-          // A completed click (including keyboard activation) cannot shift a button
-          // before its action. Ignore portal clicks and all hotspot controls.
-          if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
-          if (event.target.closest("[data-via-hotspot-area], [data-via-submit]")) return;
-          setExpandedHotspotRowId(null);
-        }}
         className="z-[10001] w-[calc(100vw-2rem)] min-w-0 sm:max-w-2xl max-h-[90vh] overflow-y-auto"
       >
         <DialogHeader>
@@ -650,7 +450,7 @@ const handleSubmit = () => {
               <Button type="button" variant="outline" size="sm"
                 className="border-[#fce7f3] bg-[#fce7f3] text-[#c12987] hover:bg-[#fbd5e9]"
                 disabled={loading || Boolean(routesLoadError) || !activeRoute || (rows.length >= effectiveMaxRoutes && rows.every((row) => row.selectedId))}
-                onClick={() => { setExpandedHotspotRowId(null); setCreatorOpen(true); }} aria-label="Add Via Route">
+                onClick={() => setCreatorOpen(true)} aria-label="Add Via Route">
                 + Add Via Route
               </Button>
             )}
@@ -688,9 +488,6 @@ const handleSubmit = () => {
                     }
                   >
                     <SelectTrigger
-                      onKeyDown={(event) => {
-                        if (["Enter", " ", "ArrowUp", "ArrowDown"].includes(event.key)) setExpandedHotspotRowId(null);
-                      }}
                       className="h-10 w-full min-w-0 border-[#e5d7f6] bg-white text-sm text-[#4a4260] shadow-sm focus:ring-1 focus:ring-[#c09bff]"
                     >
                       <SelectValue
@@ -764,41 +561,11 @@ const handleSubmit = () => {
                     <X className="h-4 w-4" />
                   </Button>
                 )}
-                {showMatchingHotspots && row.selectedId && (
-                  <div className="basis-full min-w-0">
-                    <MatchingViaRouteHotspots
-                      key={String(row.id) + ":" + row.selectedId}
-                      route={availableRoutes.find((option) => String(option.id) === row.selectedId)}
-                      hotspotsByRoute={hotspotsByRoute}
-                      loading={hotspotsLoading}
-                      error={hotspotsError}
-                      selectedIds={selectedHotspotIdsByVia[String(row.selectedId)] ?? []}
-                      onSelectedIdsChange={(ids) => updateViaHotspotSelection(String(row.selectedId), ids)}
-                      onRetry={() => setHotspotsRetry((attempt) => attempt + 1)}
-                      expanded={expandedHotspotRowId === row.id}
-                      onToggle={() => setExpandedHotspotRowId((current) => current === row.id ? null : row.id)}
-                    />
-                  </div>
-                )}
               </div>
             ))}
 
         </div>
 
-        {!loading && !routesLoadError && selectionLoadBlocked && savedSelectionProblemRow && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-red-700" data-via-hotspot-area>
-            <span>{hotspotsLoading ? "Wait for saved hotspots to load before submitting." : "Saved hotspots could not be verified. Retry before submitting."}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setExpandedHotspotRowId(savedSelectionProblemRow.id)}>Show affected hotspots</Button>
-          </div>
-        )}
-        {showMatchingHotspots && hasSelectedViaRoute && (
-          <div data-via-hotspot-area className="rounded-md border border-[#eadff6] bg-[#faf8ff] px-3 py-2 text-xs">
-            <p aria-live="polite" className="text-[#4a4260]">{dailyHotspotCount} / {MAX_VIA_HOTSPOTS_PER_DAY} unique hotspots selected for this day</p>
-            {(hotspotLimitWarning || dailyHotspotLimitExceeded) && (
-              <p role="alert" className="mt-1 text-red-700">Select at most 25 hotspots for one day. Remove selections or choose fewer hotspots.</p>
-            )}
-          </div>
-        )}
         {isTravelExpert && invalidSelection && <p role="alert" className="text-sm text-red-700">Remove duplicate or unavailable Via Routes before saving.</p>}
         {needsOrder && !invalidSelection && (
           <div aria-live="polite" className="text-sm">
@@ -834,7 +601,7 @@ const handleSubmit = () => {
             Cancel
           </Button>
 
-          <Button data-via-submit disabled={loading || Boolean(routesLoadError) || submitting || invalidSelection || !orderReady || selectionLoadBlocked || dailyHotspotLimitExceeded || (isTravelExpert && Boolean(validationError))}
+          <Button data-via-submit disabled={loading || Boolean(routesLoadError) || submitting || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))}
             type="button"
             size="sm"
             onClick={handleSubmit}

@@ -7,6 +7,10 @@ on:
       - 'src/pages/CreateItinerary/helpers/viaRouteHotspotMatching.ts'
       - 'src/pages/CreateItinerary/helpers/viaRouteHotspotMatching.test.ts'
       - 'src/pages/CreateItinerary/ViaRouteDialog.integration.test.tsx'
+      - 'src/pages/itinerary-details/components/HotspotDialogListColumn.tsx'
+      - 'src/pages/itinerary-details/utils/fitHereHotspotPriority.ts'
+      - 'src/pages/itinerary-details/utils/fitHereHotspotPriority.test.ts'
+      - 'src/pages/itinerary-details/components/HotspotDialogListColumn.integration.test.tsx'
       - '.github/workflows/via-hotspot-priority123-te-sa-ci.yml'
 permissions:
   contents: read
@@ -22,7 +26,7 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
-      - name: Verify hotspot ranking, both role dialogs and saved selections
-        run: node node_modules/vitest/vitest.mjs run src/pages/CreateItinerary/helpers/viaRouteHotspotMatching.test.ts src/pages/CreateItinerary/ViaRouteDialog.integration.test.tsx src/pages/CreateItinerary/helpers/viaRouteSelectedOnlyPayload.test.ts --maxWorkers=1 --no-file-parallelism
+      - name: Verify Via Route removal, saved selections and Fit Here priority UI
+        run: node node_modules/vitest/vitest.mjs run src/pages/CreateItinerary/helpers/viaRouteHotspotMatching.test.ts src/pages/CreateItinerary/ViaRouteDialog.integration.test.tsx src/pages/CreateItinerary/helpers/viaRouteSelectedOnlyPayload.test.ts src/pages/itinerary-details/utils/fitHereHotspotPriority.test.ts src/pages/itinerary-details/components/HotspotDialogListColumn.integration.test.tsx src/pages/CreateItinerary/helpers/viaRouteFormLoading.integration.test.tsx --maxWorkers=1 --no-file-parallelism
       - name: Build entire frontend
         run: npm run build
