@@ -52,32 +52,36 @@ function SmartAddDialog({ workflow, route, day, close }: Props) {
       </div>
       {error && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{error} <Button type="button" variant="link" onClick={reload}>Refresh suggestions</Button></div>}
       {!data && pending && <p role="status" className="py-8 text-center text-sm">Checking opening hours, roads and available time…</p>}
-      {data && <fieldset disabled={workflow.busy} className="grid min-h-0 min-w-0 gap-4 overflow-y-auto lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:overflow-hidden">
-        <div className="space-y-3 pr-1 lg:overflow-y-auto">
-          <div className="sticky top-0 z-10 space-y-2 bg-background pb-2">
-            <h3 className="text-sm font-semibold">{data.source === "ai" ? "AI ranked · DVI checked" : "DVI rules · no AI ranking"} · {data.candidates.length} suggestions</h3>
-            {!!data.candidates.length && <div className="flex flex-wrap gap-1">
-              <Button type="button" size="sm" variant="outline" onClick={() => choose(data.four)}>Pick 4 for me</Button>
-              {data.five.length >= 5 && <Button type="button" size="sm" variant="outline" onClick={() => choose(data.five)}>Pick 5</Button>}
-              <Button type="button" size="sm" variant="outline" onClick={() => choose(data.candidates.map(c => c.id))}>Select all eligible</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => choose([])}>Clear</Button>
+      {data && <div className="grid min-h-0 min-w-0 gap-4 overflow-y-auto lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:overflow-hidden">
+        <div className="min-w-0 pr-1 lg:min-h-0 lg:overflow-y-auto">
+          <fieldset disabled={workflow.busy} aria-label="Suggested visits" className="min-w-0 space-y-3">
+            <div className="sticky top-0 z-10 space-y-2 bg-background pb-2">
+              <h3 className="text-sm font-semibold">{data.source === "ai" ? "AI ranked · DVI checked" : "DVI rules · no AI ranking"} · {data.candidates.length} suggestions</h3>
+              {!!data.candidates.length && <div className="flex flex-wrap gap-1">
+                <Button type="button" size="sm" variant="outline" onClick={() => choose(data.four)}>Pick 4 for me</Button>
+                {data.five.length >= 5 && <Button type="button" size="sm" variant="outline" onClick={() => choose(data.five)}>Pick 5</Button>}
+                <Button type="button" size="sm" variant="outline" onClick={() => choose(data.candidates.map(c => c.id))}>Select all eligible</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => choose([])}>Clear</Button>
+              </div>}
+              {data.candidates.length > 0 && data.four.length < 4 && <p className="text-xs text-slate-600">Best combined fit found for Pick 4 · {data.four.length} of 4</p>}
+            </div>
+            {data.candidates.map(c => <SmartAddSuggestionCard key={c.id} item={c} checked={selected.includes(c.id)}
+              toggle={() => choose(selected.includes(c.id) ? selected.filter(id => id !== c.id) : [...selected,c.id])} />)}
+          </fieldset>
+        </div>
+        <div className="min-w-0 pr-1 lg:min-h-0 lg:overflow-y-auto" aria-live="polite">
+          <fieldset disabled={workflow.busy} aria-label="Route review" className="min-w-0 space-y-3">
+            {pending && <p role="status" className="text-sm text-violet-800">Verifying {selected.length} additions together…</p>}
+            {!!conflicts?.length && <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+              {conflicts.map((c,i) => <p key={i}>{c}</p>)}
+              {!!review?.alternative.length && <Button type="button" variant="outline" size="sm" onClick={() => choose(review.alternative)}>
+                Review {review.alternative.length} that fit</Button>}
             </div>}
-            {data.candidates.length > 0 && data.four.length < 4 && <p className="text-xs text-slate-600">Best combined fit found for Pick 4 · {data.four.length} of 4</p>}
-          </div>
-          {data.candidates.map(c => <SmartAddSuggestionCard key={c.id} item={c} checked={selected.includes(c.id)}
-            toggle={() => choose(selected.includes(c.id) ? selected.filter(id => id !== c.id) : [...selected,c.id])} />)}
+            <SmartAddTimeline before={data.before} review={review} reload={reload} />
+          </fieldset>
         </div>
-        <div className="min-w-0 space-y-3 pr-1 lg:overflow-y-auto" aria-live="polite">
-          {pending && <p role="status" className="text-sm text-violet-800">Verifying {selected.length} additions together…</p>}
-          {!!conflicts?.length && <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-            {conflicts.map((c,i) => <p key={i}>{c}</p>)}
-            {!!review?.alternative.length && <Button type="button" variant="outline" size="sm" onClick={() => choose(review.alternative)}>
-              Review {review.alternative.length} that fit</Button>}
-          </div>}
-          <SmartAddTimeline before={data.before} review={review} reload={reload} />
-        </div>
-      </fieldset>}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+      </div>}
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-3">
         <span className="mr-auto text-sm font-medium" role="status">{selected.length} selected</span>
         <Button type="button" variant="outline" disabled={workflow.busy} onClick={close}>Cancel</Button>
         <Button type="button" disabled={!reviewId || workflow.busy} onClick={confirm}>
