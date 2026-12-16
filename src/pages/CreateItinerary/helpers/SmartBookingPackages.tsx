@@ -1,4 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
+import * as CompactBookingDialog from "@/components/ui/dialog";
+import { createPortal } from "react-dom";
+import { TravelExpertToursRoomsGuests } from "../TravelExpertToursRoomsGuests";
+import { INITIAL_ROOM_TEMPLATE, type RoomRow } from "./useRoomsAndTravellers";
+import { matchingSmartBookingRooms, proposeSmartBookingRooms, totalsFromSmartRooms } from "./smartBookingRoomAllocation";
+import { isCompactSmartBookingRole } from "../SmartBookingCompactControls";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -5848,6 +5854,7 @@ type SmartBookingRouteSuggestion = {
    Values remain editable and totals auto-update.
    ========================================================= */
 type BookingSummaryState = {
+  roomDetails?: RoomRow[];
   rooms: number;
   adults: number;
 
@@ -5891,7 +5898,46 @@ type SmartBookingEditableSummaryProps = {
     | "both";
 };
 
-function SmartBookingEditableSummary({
+function SmartBookingEditableSummary(props: SmartBookingEditableSummaryProps) {
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+  const [editingLegacy, setEditingLegacy] = useState(false);
+  const compact = isCompactSmartBookingRole();
+  const {summary, setSummary, itineraryPreference} = props;
+  const vehicleOnly = itineraryPreference === "vehicle";
+  useEffect(() => {
+    if (!compact) return;
+    const sync = () => setTarget(document.querySelector<HTMLElement>("[data-dvi-smart-compact-plan] [data-dvi-smart-rooms-slot]"));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, {childList:true,subtree:true});
+    return () => observer.disconnect();
+  }, [compact]);
+  const rows = useMemo(() => vehicleOnly ? undefined : proposeSmartBookingRooms(summary), [summary, vehicleOnly]);
+  if (!compact) return <SmartBookingEditableSummaryOriginal {...props} />;
+  const applyRooms = (next: RoomRow[]) => {
+    const totals = totalsFromSmartRooms(next);
+    setSummary(previous => ({...previous, ...totals, roomDetails:next}));
+  };
+  const label = summary.adults + " Adults, " + summary.children + " Children";
+  const passengerEditor = <div data-dvi-smart-compact-summary><div className="mb-1 text-sm font-semibold">Passengers *</div>
+    <CompactBookingDialog.Dialog open={open} onOpenChange={setOpen}>
+      <CompactBookingDialog.DialogTrigger asChild><button type="button" className="flex h-9 w-full items-center gap-2 rounded-lg border bg-white px-3 text-left text-sm"><Users className="h-4 w-4"/><span className="flex-1">{label}</span><span aria-hidden="true">⌄</span></button></CompactBookingDialog.DialogTrigger>
+      <CompactBookingDialog.DialogContent className="max-w-[440px]">
+        <CompactBookingDialog.DialogHeader><CompactBookingDialog.DialogTitle>Passengers</CompactBookingDialog.DialogTitle><CompactBookingDialog.DialogDescription>Update adults and children.</CompactBookingDialog.DialogDescription></CompactBookingDialog.DialogHeader>
+        {([['adults','Adults',1],['children','Children',0]] as const).map(([field,title,min])=><div key={field} className="flex items-center justify-between border-b py-2"><span className="text-sm font-semibold">{title}</span><div className="flex items-center gap-2"><Button type="button" variant="outline" aria-label={'Decrease '+title} disabled={summary[field]<=min} onClick={()=>setSummary(p=>({...p,[field]:Math.max(min,p[field]-1)}))}>−</Button><span>{summary[field]}</span><Button type="button" variant="outline" aria-label={'Increase '+title} onClick={()=>setSummary(p=>({...p,[field]:p[field]+1}))}>+</Button></div></div>)}
+        <CompactBookingDialog.DialogFooter><Button type="button" onClick={()=>setOpen(false)}>Done</Button></CompactBookingDialog.DialogFooter>
+      </CompactBookingDialog.DialogContent>
+    </CompactBookingDialog.Dialog></div>;
+  const editor = vehicleOnly ? passengerEditor : <div data-dvi-smart-compact-summary>
+    {rows ? <><TravelExpertToursRoomsGuests rooms={rows} defaultRoomTemplate={INITIAL_ROOM_TEMPLATE} onApplyRooms={applyRooms} setRooms={(next)=>applyRooms(typeof next==='function'?next(rows):next)} />
+      {(rows.length!==summary.rooms || totalsFromSmartRooms(rows).extraBeds!==summary.extraBeds) && <p className="mt-1 text-xs text-amber-700">Saved booking: {summary.rooms} room(s), {summary.adults} adults. Proposed {rows.length} rooms with {totalsFromSmartRooms(rows).extraBeds} extra bed(s). Open Rooms &amp; Guests and Apply to confirm; totals are unchanged until Apply.</p>}
+    </> : <><div className="mb-1 text-sm font-semibold">Rooms &amp; Guests *</div><Button type="button" variant="outline" className="h-9 w-full justify-between" onClick={()=>setEditingLegacy(v=>!v)}>{summary.rooms} Room(s), {summary.adults} Adults</Button><p className="mt-1 text-xs text-amber-700">Saved counts cannot be allocated under Create Itinerary room rules. Adjust them before continuing.</p>{editingLegacy && <SmartBookingEditableSummaryOriginal {...props}/>}</>}
+  </div>;
+  return target ? createPortal(editor,target) : <div className="mb-3 rounded-xl border p-3">{editor}</div>;
+}
+
+function SmartBookingEditableSummaryOriginal({
   summary,
   setSummary,
   itineraryPreference,
@@ -7346,6 +7392,7 @@ export const SmartBookingPackages = ({
         );
 
       return {
+        roomDetails: isCompactSmartBookingRole() ? matchingSmartBookingRooms(parsed) : undefined,
         rooms:
           Math.max(
             1,
@@ -8928,6 +8975,11 @@ const [
         setSmartBookingSubmitError(
           "Passenger and extra-bed values cannot be negative.",
         );
+        return;
+      }
+
+      if (isCompactSmartBookingRole() && preference !== "vehicle" && !matchingSmartBookingRooms(bookingSummary)) {
+        setSmartBookingSubmitError("Open Rooms & Guests and Apply a valid room allocation before continuing.");
         return;
       }
 
@@ -10890,6 +10942,7 @@ const [
                     Keep the downstream traveller model
                     compatible without changing backend APIs.
                   */
+                  roomDetails: undefined,
                   rooms: 1,
                   childWithBed: 0,
                   childWithoutBed:

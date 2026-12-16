@@ -85,6 +85,7 @@ import { useItineraryPlanDefaults } from "./helpers/useItineraryPlanDefaults";
 import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
 import { DepartureLocationLoadStatus } from "./helpers/DepartureLocationLoadStatus";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
+import { isCompactSmartBookingRole, CompactSmartBookingModes, CompactSmartBookingCategories } from "./SmartBookingCompactControls";
 import { TransportTripTypeControl } from "./TransportTripTypeControl";
 import { useTransportTripRouting, type TransportTripType } from "./helpers/useTransportTripRouting";
 import { AgentCreateModeTabs } from "./AgentCreateModeTabs";
@@ -1370,8 +1371,9 @@ const transportRouting = useTransportTripRouting({
     !hideTravelExpertCabsDetails && !showTravelExpertToursCounters && (budget === "" || Number(budget) <= 0) ? "budget" : "",
     itineraryPreference !== "vehicle" && (!rooms.length || rooms.some((room) => Number(room.adults) < 1)) ? "rooms" : "",
   ].filter(Boolean).join(" ");
+  const compactSmartBooking = pageMode === "smart-booking" && isCompactSmartBookingRole();
   return (
-    <Card data-dvi-live-missing-fields={dviLiveMissingFields} data-agent-create-plan={isAgentModeTabs ? "true" : undefined} data-dvi-te-tours-strip-only={showTravelExpertToursCounters ? "true" : undefined} data-dvi-cabs-minimal={
+    <Card data-dvi-smart-compact-plan={compactSmartBooking ? "true" : undefined} data-dvi-live-missing-fields={dviLiveMissingFields} data-agent-create-plan={isAgentModeTabs ? "true" : undefined} data-dvi-te-tours-strip-only={showTravelExpertToursCounters ? "true" : undefined} data-dvi-cabs-minimal={
    (authenticatedRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedRole === USER_ROLES.AGENT || authenticatedRole === USER_ROLES.ADMIN)) &&
    itineraryPreference === "vehicle" &&
    pageMode === "create-itinerary"
@@ -1390,7 +1392,7 @@ const transportRouting = useTransportTripRouting({
             display: none !important;
           }
         `}</style>
-<CardContent data-dvi-te-tours-compact={showTravelExpertToursCounters ? "true" : undefined} className="pt-4 pb-5 space-y-4">
+<CardContent data-dvi-smart-compact-content={compactSmartBooking ? "true" : undefined} data-dvi-te-tours-compact={showTravelExpertToursCounters ? "true" : undefined} className="pt-4 pb-5 space-y-4">
   {/* DVI_AGENT_NATIONALITY_TOURS_ONLY_COMPACT_V1: Agent-only, no changes to Travel Expert source. */}
   <style>{`
     [data-agent-create-plan="true"] [data-field="nationality"] {
@@ -1587,7 +1589,7 @@ const transportRouting = useTransportTripRouting({
   )}
 
   {/* ROW 1: Partner above counters for Travel Expert Cabs/Tours */}
-<div
+<div data-dvi-smart-compact-mode-row={compactSmartBooking ? "true" : undefined}
   data-dvi-transport-trip-row={hideTravelExpertCabsDetails ? "true" : undefined}
   className={
     showTravelExpertToursCounters
@@ -1597,19 +1599,20 @@ const transportRouting = useTransportTripRouting({
         : "flex flex-col md:flex-row md:items-start gap-4"
   }
 >
+  {compactSmartBooking && <div data-dvi-smart-rooms-slot /> }
   {!isVehicleAgent && !(pageMode === "create-itinerary" && ((authenticatedTravelExpertRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedTravelExpertRole === USER_ROLES.AGENT || authenticatedTravelExpertRole === USER_ROLES.ADMIN)) || (authenticatedTravelExpertRole === USER_ROLES.STAFF && Number(authenticatedTravelExpertUser?.permissionRoleId ?? 0) === 3 && Number(authenticatedTravelExpertUser?.staffId ?? authenticatedTravelExpertUser?.staff_id ?? 0) > 0))) && (
-    <div
+    <div data-dvi-smart-compact-mode-wrap={compactSmartBooking ? "true" : undefined}
       className={
         isAgentLocked
           ? "w-full md:w-[calc(50%-0.5rem)] md:flex-none bg-[#fef8ff] border border-[#e9d4ff] rounded-md p-3"
           : "flex-1 bg-[#fef8ff] border border-[#e9d4ff] rounded-md p-3"
       }
     >
-      <ItineraryPreferenceControl
+      {compactSmartBooking ? <CompactSmartBookingModes value={itineraryPreference} onChange={setItineraryPreference} /> : (<ItineraryPreferenceControl
         value={itineraryPreference}
         onChange={setItineraryPreference}
         isVehicleAgent={isVehicleAgent}
-      />
+      />)}
     </div>
   )}
 
@@ -1623,11 +1626,11 @@ const transportRouting = useTransportTripRouting({
     data-field="agentId"
   >
     <Label className="mb-1 block text-sm">
-      {isTravelExpertPartnerField ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
+      {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
     </Label>
 
     {!selectedAgent ? (
-      <div data-dvi-te-tours-agent-row={showTravelExpertToursCounters ? "true" : undefined} className="space-y-2">
+      <div data-dvi-smart-compact-agent-row={compactSmartBooking ? "true" : undefined} data-dvi-te-tours-agent-row={showTravelExpertToursCounters ? "true" : undefined} className="space-y-2">
 
         {/* Existing Agent selector directly on Create Itinerary */}
         <AutoSuggestSelect
@@ -1653,7 +1656,7 @@ const transportRouting = useTransportTripRouting({
           }}
          options={travelExpertPartnerOptions}
          prioritizeAgentName={isTravelExpertPartnerField}
-          placeholder={isTravelExpertPartnerField ? "Select Existing Partner" : "Select Existing Agent"}
+          placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Select Existing Partner" : "Select Existing Agent"}
           openOnFocus={false}
         />
 
@@ -1676,7 +1679,7 @@ const transportRouting = useTransportTripRouting({
     sm:w-auto
   "
  data-dvi-te-tours-add-partner={showTravelExpertToursCounters ? "true" : undefined}>
-  + Add New {isTravelExpertPartnerField ? "Partner" : "Agent"}
+  + Add New {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"}
 </Button>
       </div>
     ) : isTravelExpertPartnerField ? (
@@ -1745,7 +1748,7 @@ const transportRouting = useTransportTripRouting({
             onClick={openNewAgentDialog}
             className="h-9 shrink-0 bg-pink-500 px-3 text-white hover:bg-pink-600"
            data-dvi-te-tours-add-partner={showTravelExpertToursCounters ? "true" : undefined}>
-            + Add New {isTravelExpertPartnerField ? "Partner" : "Agent"}
+            + Add New {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"}
           </Button>
 
           {/* Preserve pending-agent deletion */}
@@ -1834,7 +1837,7 @@ const transportRouting = useTransportTripRouting({
               variant="outline"
               onClick={openNewAgentDialog}
              data-dvi-te-tours-add-partner={showTravelExpertToursCounters ? "true" : undefined}>
-              + Add New {isTravelExpertPartnerField ? "Partner" : "Agent"}
+              + Add New {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"}
             </Button>
           )}
         </div>
@@ -1871,7 +1874,7 @@ const transportRouting = useTransportTripRouting({
 <DialogHeader>
   <DialogTitle>
     {agentDialogMode === "new"
-      ? (isTravelExpertPartnerField ? "Add New Partner" : "Add New Agent")
+      ? ((compactSmartBooking || isTravelExpertPartnerField) ? "Add New Partner" : "Add New Agent")
       : (isTravelExpertPartnerField ? "Edit Partner" : "Edit Agent")}
   </DialogTitle>
 
@@ -1886,7 +1889,7 @@ const transportRouting = useTransportTripRouting({
   <div className="space-y-4 py-2">
     <div>
       <Label className="mb-2 block text-sm">
-        {isTravelExpertPartnerField ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
+        {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
       </Label>
 
       <AutoSuggestSelect
@@ -1915,7 +1918,7 @@ const transportRouting = useTransportTripRouting({
         }}
         options={travelExpertPartnerOptions}
         prioritizeAgentName={isTravelExpertPartnerField}
-        placeholder={isTravelExpertPartnerField ? "Select Existing Partner" : "Select Existing Agent"}
+        placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Select Existing Partner" : "Select Existing Agent"}
         openOnFocus={false}
       />
     </div>
@@ -2081,7 +2084,7 @@ const transportRouting = useTransportTripRouting({
     data-field="agentId"
   >
     <Label className="mb-1 block text-sm">
-      {isTravelExpertPartnerField ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
+      {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
     </Label>
 
     <AutoSuggestSelect
@@ -2586,7 +2589,7 @@ className="h-9"
     maxSelected={4}
   />
 ) : (
-<AutoSuggestSelect
+compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} options={hotelCategoryAutoOptions} onChange={handleHotelCategoryChange} /> : <AutoSuggestSelect
         mode="multi"
         value={hotelCategory}
         onChange={(vals) =>
