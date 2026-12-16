@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ImageOff, Sparkles, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -10,15 +10,18 @@ import { clock } from "../utils/smartAddTime";
 import { SmartAddTimeline } from "./SmartAddTimeline";
 
 function SmartAddSuggestionCard({ item, checked, toggle }: { item: Suggestion; checked: boolean; toggle: () => void }) {
+  const choiceId = useId();
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState(false);
   const url = item.gallery[index] && hotspotService.fileBase() + "/uploads/hotspot_gallery/" + encodeURIComponent(item.gallery[index]);
   return <div className={"flex items-start gap-3 rounded-xl border p-2 " + (checked ? "border-violet-500 bg-violet-50" : "bg-white")}>
     <figure className="w-24 shrink-0 sm:w-28">
-      {url && !failed ? <>
+      <label htmlFor={choiceId} className="block cursor-pointer">
+      {url && !failed ?
         <img className="h-20 w-full rounded-lg object-cover" src={url} alt={item.name} loading="lazy" onError={() => setFailed(true)} />
-        <HotspotGalleryCaption imageUrl={url} />
-      </> : <span className="grid h-20 place-items-center rounded-lg bg-slate-100 text-slate-400"><ImageOff aria-label="No photo" /></span>}
+        : <span className="grid h-20 place-items-center rounded-lg bg-slate-100 text-slate-400"><ImageOff aria-label="No photo" /></span>}
+      </label>
+      {url && !failed && <HotspotGalleryCaption imageUrl={url} />}
       {item.gallery.length > 1 && <button type="button" className="w-full py-1 text-xs text-violet-800"
         aria-label={"Next photo of " + item.name} onClick={() => { setFailed(false); setIndex((index+1) % item.gallery.length); }}>
         {index+1} / {item.gallery.length} ›</button>}
@@ -31,7 +34,7 @@ function SmartAddSuggestionCard({ item, checked, toggle }: { item: Suggestion; c
           (w.lastEntry != null && w.lastEntry < w.end ? " (last entry " + clock(w.lastEntry) + ")" : "")).join(", ")}</span>
         <span className="block text-emerald-800">{item.reason}</span>
       </span>
-      <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-violet-700" checked={checked} aria-label={item.name} onChange={toggle} />
+      <input id={choiceId} type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-violet-700" checked={checked} aria-label={item.name} onChange={toggle} />
     </label>
   </div>;
 }
@@ -97,6 +100,7 @@ export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"c
   const undo = workflow.undo?.routeId === route ? workflow.undo.applicationId : null;
   async function restore() {
     if (!undo || workflow.busy) return;
+    setFailure("");
     try { if (await workflow.commit(route,undo,true)) setMode(null); }
     catch (e) { setFailure(e instanceof Error ? e.message : "Unable to restore this day. Reload the quotation."); }
   }
@@ -113,7 +117,7 @@ export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"c
         {failure && <p role="alert" className="text-sm text-red-800">{failure}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={workflow.busy} onClick={() => setMode(null)}>Cancel</Button>
-          <Button type="button" disabled={workflow.busy || !!failure} onClick={restore}>Restore day</Button>
+          <Button type="button" disabled={workflow.busy} onClick={restore}>{failure ? "Retry restore" : "Restore day"}</Button>
         </div>
       </DialogContent>
     </Dialog>}

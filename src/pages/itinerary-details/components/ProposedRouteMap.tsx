@@ -1,5 +1,5 @@
 type Point = { lat: number; lon: number };
-export type RoadShape = { coordinates: [number, number][]; km: number };
+export type RoadShape = { coordinates: [number, number][]; km: number; estimated?: boolean };
 const legColors = ['#7c3aed', '#2563eb', '#0e7490', '#059669', '#d35400', '#475569'];
 export type MapStop = {
   kind: 'start' | 'via' | 'visit' | 'fixed' | 'end';
@@ -87,7 +87,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
             const color = legColors[i % legColors.length];
             return <polyline key={i} aria-label={`Road from ${stops[i].name} to ${stops[i + 1].name}`}
               points={path.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}
-              fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />;
+              fill="none" stroke={color} strokeDasharray={roads?.[i]?.estimated ? "5 4" : undefined} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />;
           })}
           {legs.map((path, i) => {
             if (!path?.length) return null;
@@ -129,7 +129,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-600">
           {roads === undefined ? <span role="status">Loading driving route…</span> : !roads?.some(Boolean) ?
             <><span>Road geometry unavailable for this route.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
-            <><span>Driving route · OSRM</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
+            <><span>{roads.some(road => road?.estimated) ? "Dashed roads show current estimates · OSRM" : "Driving route · OSRM"}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
         </div>
       </div>
       <ol aria-label="Map stops in route order" className="space-y-1">
@@ -145,7 +145,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
               {stop.incoming && <p className="text-xs text-slate-600">Drive {time(stop.incoming.start)}–{time(stop.incoming.end)}{stop.incoming.km != null && ` · ${stop.incoming.km} km`}</p>}
               {saved && i > 0 && !road && <p className="text-xs text-slate-600">Road geometry unavailable for this saved leg</p>}
               {road && stop.incoming && road.km !== stop.incoming.km &&
-                <p className="text-xs text-slate-600">Mapped road · {road.km} km</p>}
+                <p className="text-xs text-slate-600">{road.estimated ? "Current road estimate" : "Mapped road"} · {road.km} km</p>}
               {!usable(stop.point) && <p className="text-xs text-slate-600">Coordinates unavailable</p>}
             </div>
           </li>;

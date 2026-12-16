@@ -37,7 +37,7 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
       const result = await smartAdd.commit(plan, route, id, undo);
       setCapability(current => current?.plan === plan ? { ...current, undo: undo ? null : { routeId: route, applicationId: result.id } } : current);
       try {
-        const updated = await ItineraryService.getDetails(quote);
+        const updated = await ItineraryService.getDetails(quote).catch(() => ItineraryService.getDetails(quote));
         setItinerary(current => current?.planId === itinerary?.planId ? updated as ItineraryDetailsResponse : current);
         requestAnimationFrame(() => window.scrollTo(0, scroll));
         toast.success(undo ? "Original day restored." : "Additions saved. You can undo them from this day.");
