@@ -1,3 +1,4 @@
+import TripDurationBalloons from '../../components/itinerary/trip-duration/TripDurationBalloons';
 import "./helpers/dviLiveRequiredWarnings.css";
 import { useEffect, useMemo, useRef, useState, Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
@@ -918,6 +919,9 @@ const {
   ].filter(Boolean).join(" ");
   return (
     <Card data-dvi-live-missing-fields={dviLiveMissingFields} className="border border-[#efdef8] rounded-lg bg-white shadow-none">
+      {/* DVI_FLOATING_TRIP_DURATION_V3 */}
+      {pageMode === "create-itinerary" && (<TripDurationBalloons arrivalDate={tripStartDate} departureDate={tripEndDate} />)}
+
       <CardHeader className="pb-0" />
 <CardContent className="pt-4 pb-5 space-y-4">
   {defaultRouteOptions.length > 0 && (
