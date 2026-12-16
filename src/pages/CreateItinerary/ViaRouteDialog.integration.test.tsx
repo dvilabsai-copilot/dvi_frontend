@@ -87,4 +87,51 @@ describe("Via Route dialog regression", () => {
       expect(p.onSubmit).not.toHaveBeenCalled();
     } finally { HTMLElement.prototype.scrollIntoView = originalScroll; }
   });
+  it.each([1, 8])("role %s can recover invalid legacy choices only after explicit consent", role => {
+    mocks.role = role; const p = props(); const saved = { "1": [11, 999] };
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      render(<ViaRouteDialog {...p} initialHotspotSelections={saved} />);
+      fireEvent.click(screen.getByRole("button", { name: "Use automatic sightseeing" }));
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      expect(p.onSubmit).toHaveBeenLastCalledWith([route], saved);
+      confirm.mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Use automatic sightseeing" }));
+      expect(screen.getByRole("status")).toHaveTextContent(/replace saved hotspot choices/);
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      expect(p.onSubmit).toHaveBeenLastCalledWith([route], saved);
+      fireEvent.click(screen.getByRole("button", { name: "Use automatic sightseeing" }));
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      expect(p.onSubmit).toHaveBeenLastCalledWith([route], {});
+      expect(saved).toEqual({ "1": [11, 999] });
+    } finally { confirm.mockRestore(); }
+  });
+  it("requires explicit day-level AUTO consent for a newly added Via Route", async () => {
+    const p = props(); const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      render(<ViaRouteDialog {...p} initialHotspotSelections={{ "1": [11] }} />);
+      fireEvent.click(add());
+      // Radix Select keyboard navigation avoids pointer-capture dependencies in jsdom.
+      const second = screen.getAllByRole("combobox")[1];
+      second.focus(); await user.keyboard("{Enter}");
+      const option = await screen.findByRole("option", { name: "Vellore" });
+      option.focus(); await user.keyboard("{Enter}");
+      expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+      expect(screen.getByText(/Use automatic sightseeing before adding/)).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Use automatic sightseeing" }));
+      expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+      expect(p.onSubmit).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Use automatic sightseeing" }));
+      expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      expect(p.onSubmit).toHaveBeenCalledWith([route, other], {});
+    } finally { confirm.mockRestore(); }
+  });
+  it.each([4, 6])("role %s never gets legacy mode recovery controls", role => {
+    mocks.role = role; render(<ViaRouteDialog {...props()} initialHotspotSelections={{ "1": [11] }} />);
+    expect(screen.queryByRole("button", { name: "Use automatic sightseeing" })).toBeNull();
+  });
 });

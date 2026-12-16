@@ -14,6 +14,6 @@ export function fitHerePriorityView<T extends RankedHotspot>(
   for (const hotspot of hotspots) {
     (fitHereHotspotRank(hotspot) <= 3 ? top : more).push(hotspot);
   }
-  top.sort((a, b) => fitHereHotspotRank(a) - fitHereHotspotRank(b));
+  // Keep the upstream availability order (previewable before added/closed) within each group.
   return { cards: expanded ? [...top, ...more] : top, canToggle: more.length > 0 };
 }

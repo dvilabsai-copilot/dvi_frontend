@@ -81,6 +81,18 @@ function preserveSavedViaHotspots(
   return groups;
 }
 
+// Explicit choices apply to the whole day, not one Via Route at a time.
+function legacyViaMode(
+  selectedIds: readonly string[], originalIds: readonly string[],
+  saved: Record<string, number[]> | undefined, enabled: boolean,
+) {
+  const retained = preserveSavedViaHotspots(selectedIds, saved, enabled);
+  const hasSaved = Object.keys(retained).length > 0;
+  const original = new Set(originalIds);
+  const requiresAutomatic = hasSaved && selectedIds.some(id => !original.has(id));
+  return { retained, hasSaved, requiresAutomatic };
+}
+
 export const ViaRouteDialog = ({
   validationError = "", onRouteSelectionChange,
   submitting = false,
@@ -164,6 +176,23 @@ export const ViaRouteDialog = ({
   const [rows, setRows] = useState<ViaRow[]>(buildInitialRows);
   const [orderPreview, setOrderPreview] = useState<ViaOrderPreview | null>(null);
   const selectedIds = rows.filter(row => row.selectedId).map(row => row.selectedId);
+  const legacyMode = legacyViaMode(
+    selectedIds, buildInitialRows().filter(row => row.selectedId).map(row => row.selectedId),
+    initialHotspotSelections, isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN,
+  );
+  // Consent belongs only to this open dialog/day, retained groups and route membership.
+  const automaticScope = JSON.stringify([activeRoute?.day, activeRoute?.date, activeRoute?.source,
+    activeRoute?.next, viaSelectionKey(selectedIds), legacyMode.retained]);
+  const [confirmedAutomaticScope, setConfirmedAutomaticScope] = useState<string | null>(null);
+  useEffect(() => { setConfirmedAutomaticScope(null); }, [open, automaticScope]);
+  const automaticConfirmed = legacyMode.hasSaved && confirmedAutomaticScope === automaticScope;
+  const mixedModeBlocked = legacyMode.requiresAutomatic && !automaticConfirmed;
+  const requestAutomaticMode = () => {
+    if (!legacyMode.hasSaved || submitting || loading || routesLoadError) return;
+    if (window.confirm("Switch this entire day to automatic sightseeing? Previously saved explicit hotspot choices for this day will be cleared when you submit. Cancel keeps all saved choices.")) {
+      setConfirmedAutomaticScope(automaticScope);
+    }
+  };
   const selectedOptions = selectedIds.map(id => availableRoutes.find(option => String(option.id) === id));
   const invalidSelection = isTravelExpert && (selectedOptions.some(option => !option || !viaNameKey(option.label)) ||
     new Set(selectedIds).size !== selectedIds.length ||
@@ -360,7 +389,7 @@ export const ViaRouteDialog = ({
   };
 
 const handleSubmit = () => {
-    if (submitting || loading || routesLoadError || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))) return;
+    if (submitting || loading || routesLoadError || invalidSelection || !orderReady || mixedModeBlocked || (isTravelExpert && Boolean(validationError))) return;
     const seen = new Set<string>();
     const selectedOptions: SimpleOption[] = [];
 
@@ -384,9 +413,8 @@ const handleSubmit = () => {
 
     const result = needsOrder ? orderPreview!.ids.map(id => selectedOptions.find(option => String(option.id) === id)!) : selectedOptions;
     if (result.some(option => !option)) return;
-    // Existing groups remain attached only to Via Routes kept on this day.
-    // New Via Routes have no explicit hotspot selection (existing automatic mode).
-    const selectedViaHotspots = preserveSavedViaHotspots(
+    // Keep valid legacy choices untouched unless the user explicitly opts into day-level AUTO.
+    const selectedViaHotspots = automaticConfirmed ? {} : preserveSavedViaHotspots(
       result.slice(0, effectiveMaxRoutes).map(option => String(option.id)),
       initialHotspotSelections,
       isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN,
@@ -566,6 +594,18 @@ const handleSubmit = () => {
 
         </div>
 
+        {!loading && !routesLoadError && legacyMode.hasSaved && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            {automaticConfirmed ? (
+              <><p role="status">Automatic sightseeing will replace saved hotspot choices for this day on Submit.</p>
+                <Button type="button" variant="outline" size="sm" disabled={submitting} onClick={() => setConfirmedAutomaticScope(null)}>Undo</Button></>
+            ) : (
+              <>{mixedModeBlocked ? <p role="alert" className="text-amber-700">This day has saved hotspot choices. Use automatic sightseeing before adding a new Via Route, or remove the new route.</p>
+                : <p>Existing saved hotspot choices will be kept. Use automatic sightseeing if those choices are no longer valid.</p>}
+                <Button type="button" variant="outline" size="sm" disabled={submitting} onClick={requestAutomaticMode}>Use automatic sightseeing</Button></>
+            )}
+          </div>
+        )}
         {isTravelExpert && invalidSelection && <p role="alert" className="text-sm text-red-700">Remove duplicate or unavailable Via Routes before saving.</p>}
         {needsOrder && !invalidSelection && (
           <div aria-live="polite" className="text-sm">
@@ -601,7 +641,7 @@ const handleSubmit = () => {
             Cancel
           </Button>
 
-          <Button data-via-submit disabled={loading || Boolean(routesLoadError) || submitting || invalidSelection || !orderReady || (isTravelExpert && Boolean(validationError))}
+          <Button data-via-submit disabled={loading || Boolean(routesLoadError) || submitting || invalidSelection || !orderReady || mixedModeBlocked || (isTravelExpert && Boolean(validationError))}
             type="button"
             size="sm"
             onClick={handleSubmit}
