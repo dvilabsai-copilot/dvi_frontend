@@ -164,7 +164,7 @@ const canShowGuideActionButton =
           <section key={String(day.id ?? "")} className="mb-4 rounded-lg bg-white pb-6 pt-1 shadow-sm">
         <ItineraryDayHeader context={{
   day, itinerary, summaryStickyHeight, routeNeedsRebuild, dayHasManualOverride, isRebuilding, handleRebuildRoute,
-  dayDisplayOffset, anchorPrefix: context.anchorPrefix,
+  dayDisplayOffset, anchorPrefix: context.anchorPrefix, smartAdd: context.smartAdd,
   handleUpdateRouteTimesDirect: handleUpdateRouteTimesDirectFromHook,
               canShowGuideActionButton, openSourcePreview, canShowAddHotspotButton, openAddHotspotModal, addHotspotCta, addHotspotLocationName,
               readOnly, isWholeItineraryGuideMode, handleWholeItineraryGuideClick, handleAddGuideClick, currentGuideAssignment, guestFoodPreferenceText,

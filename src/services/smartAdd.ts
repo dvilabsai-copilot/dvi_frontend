@@ -1,0 +1,33 @@
+import { api } from "@/lib/api";
+import type { MapStop, RoadShape } from "@/pages/itinerary-details/components/ProposedRouteMap";
+
+export type Suggestion = {
+  id: number; name: string; type: string; priority: number; duration: number; gallery: string[];
+  windows: { start: number; end: number; lastEntry?: number }[]; hours: string; reason: string;
+};
+export type SmartDay = {
+  day: number; date: string; pickup: string; destination: string; arrival: number | null; plannedArrival?: number;
+  margin: number; target: number; deadline: number; warnings: string[];
+  parking?: number; entry?: number; mapStops?: MapStop[];
+  timeline: { name: string; kind: string; start: number; end: number; hotspotId?: number; km: number | null; road: number | null }[];
+};
+export type Review = {
+  selectedHotspotIds: number[]; feasible: boolean; requestVersion: number; conflicts: string[]; alternative: number[];
+  reviewId?: number; fingerprint?: string; expiresAt?: string; after?: SmartDay; roads?: RoadShape[];
+};
+export type Suggestions = {
+  sessionId: number; recommendedIds: number[]; candidates: Suggestion[]; four: number[]; five: number[];
+  before: SmartDay; source: "ai" | "rules"; conflicts: string[]; initial: Review | null;
+};
+export type Capability = { enabled: boolean; undo?: { applicationId: number; routeId: number } | null };
+const path = (plan: number, route: number) => "itineraries/" + plan + "/routes/" + route + "/smart-add/";
+export const smartAdd = {
+  capability: (plan: number, signal: AbortSignal): Promise<Capability> => api("itineraries/" + plan + "/smart-add", { signal }),
+  suggestions: (plan: number, route: number, signal: AbortSignal): Promise<Suggestions> =>
+    api(path(plan, route) + "suggestions", { method: "POST", body: { targetCount: 4, maxCandidates: 8 }, signal }),
+  preview: (plan: number, route: number, sessionId: number, selectedHotspotIds: number[], requestVersion: number, signal: AbortSignal): Promise<Review> =>
+    api(path(plan, route) + "preview", { method: "POST", body: { sessionId, selectedHotspotIds, requestVersion }, signal }),
+  commit: (plan: number, route: number, id: number, undo: boolean): Promise<{ id: number }> =>
+    api(path(plan, route) + (undo ? "applications/" + id + "/undo" : "reviews/" + id + "/confirm"),
+      { method: "POST", body: { confirmed: true } }),
+};

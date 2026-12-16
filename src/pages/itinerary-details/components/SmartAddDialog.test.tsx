@@ -1,0 +1,104 @@
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { beforeEach, it, expect, vi } from "vitest";
+import { smartAdd, type Review, type Suggestions } from "@/services/smartAdd";
+import { SmartAddAction } from "./SmartAddDialog";
+import { useSmartAdd, useSmartSelection } from "../hooks/useSmartAdd";
+import { ItineraryService } from "@/services/itinerary";
+
+vi.mock("@/services/smartAdd", () => ({ smartAdd: { capability: vi.fn(), suggestions: vi.fn(), preview: vi.fn(), commit: vi.fn() } }));
+vi.mock("@/services/itinerary", () => ({ ItineraryService: { getDetails: vi.fn() } }));
+vi.mock("@/services/hotspotService", () => ({ hotspotService: { fileBase: () => "" } }));
+
+const before = { day: 2, date: "2027-01-12", pickup: "Hotel", destination: "City", margin: 20, target: 1120, deadline: 1140,
+  warnings: [], arrival: 700, timeline: [{ kind: "Visit", name: "Museum", start: 620, end: 660, hotspotId: 1, km: null, road: null }] };
+const review = (ids: number[], version = 0): Review => ({ selectedHotspotIds: ids, feasible: true, requestVersion: version, reviewId: 37,
+  conflicts: [], alternative: [], fingerprint: "abc", expiresAt: new Date(Date.now()+900000).toISOString(),
+  after: { ...before, timeline: [{ ...before.timeline[0], start: 625 }, ...ids.map(id => ({ ...before.timeline[0], hotspotId: id, name: "Stop "+id }))] } });
+const suggestions: Suggestions = { sessionId: 3, before, source: "rules", conflicts: [], four: [2], five: [2],
+  recommendedIds: [2], initial: review([2]), candidates: [2,3,4].map(id => ({ id, name: "Stop "+id, duration: 40, priority: 1,
+    type: "Museum", gallery: [], reason: "On route", windows: [{start:540,end:1100}], hours: "master" })) };
+const commit = vi.fn().mockResolvedValue(true);
+const open = () => {
+  render(<SmartAddAction workflow={{ plan: 45, busy: false, undo: null, commit }} day={2} route={99} disabled={false} />);
+  fireEvent.click(screen.getByText("AI Smart Add"));
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(smartAdd.suggestions).mockResolvedValue(suggestions);
+});
+
+it("shows moved and new visits, clear restores the saved plan, exact cached review saves once without leaking costs", async () => {
+  open();
+  expect(await screen.findByText("NEW")).toBeVisible();
+  expect(screen.getByText(/Previously/)).toBeVisible();
+  expect(screen.queryByText(/Parking/)).toBeNull();
+  fireEvent.click(screen.getByText("Clear"));
+  expect(screen.queryByText("NEW")).toBeNull();
+  expect(screen.getByText("Confirm 0 additions")).toBeDisabled();
+  fireEvent.click(screen.getByText("Pick 4 for me"));
+  fireEvent.click(screen.getByText("Confirm 1 addition"));
+  await waitFor(() => expect(commit).toHaveBeenCalledWith(99,37,false));
+  expect(smartAdd.preview).not.toHaveBeenCalled();
+});
+
+it("never saves an infeasible set or silently accepts its alternative", async () => {
+  vi.mocked(smartAdd.preview).mockImplementation(async (_p,_r,_s,ids,v) =>
+    ({ selectedHotspotIds: ids, requestVersion: v, feasible: false, conflicts: ["Cutoff reached"], alternative: [2] }));
+  open();
+  fireEvent.click(await screen.findByText("Select all eligible"));
+  expect(screen.getByText("Confirm 3 additions")).toBeDisabled();
+  expect(await screen.findByText("Cutoff reached")).toBeVisible();
+  expect(screen.getByText("3 selected")).toBeVisible();
+  fireEvent.click(screen.getByText("Review 1 that fit"));
+  expect(screen.getByText("Confirm 1 addition")).toBeEnabled();
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it("ignores an out-of-order preview even if the network does not honor abort", async () => {
+  let finish: () => void;
+  vi.mocked(smartAdd.preview).mockImplementationOnce((_p,_r,_s,ids,v) => new Promise(resolve => {
+    finish = () => resolve({ ...review(ids,v), reviewId: 73 });
+  }));
+  const { result } = renderHook(() => useSmartSelection(45,99));
+  await waitFor(() => expect(result.current.reviewId).toBe(37));
+  act(() => result.current.choose([3]));
+  await waitFor(() => expect(smartAdd.preview).toHaveBeenCalledOnce());
+  act(() => result.current.choose([2]));
+  await act(async () => finish());
+  expect(result.current.reviewId).toBe(37);
+  expect(result.current.selected).toEqual([2]);
+});
+
+it("offers a fresh review after stale confirmation and refuses empty suggestions", async () => {
+  commit.mockRejectedValueOnce(new Error("Quote changed"));
+  open();
+  fireEvent.click(await screen.findByText("Confirm 1 addition"));
+  expect(await screen.findByText("Quote changed")).toBeVisible();
+  expect(screen.getByText("Confirm 1 addition")).toBeDisabled();
+  vi.mocked(smartAdd.suggestions).mockResolvedValueOnce({ ...suggestions, initial: null, candidates: [], recommendedIds: [], conflicts: ["Day full"] });
+  fireEvent.click(screen.getByText("Refresh suggestions"));
+  expect(await screen.findByText("Day full")).toBeVisible();
+  expect(screen.getByText("Confirm 0 additions")).toBeDisabled();
+});
+
+it("gates read-only and disabled quotes and recovers the latest scoped undo on reload", async () => {
+  const quote = { planId: 45, quoteId: "QA" } as Parameters<typeof useSmartAdd>[0];
+  const update = vi.fn();
+  vi.mocked(smartAdd.capability).mockResolvedValueOnce({ enabled: false }).mockResolvedValue({ enabled: true, undo: { routeId: 99, applicationId: 77 } });
+  const { result, rerender } = renderHook(readOnly => useSmartAdd(quote,update,readOnly), { initialProps: true });
+  expect(result.current).toBeNull();
+  expect(smartAdd.capability).not.toHaveBeenCalled();
+  await act(async () => rerender(false));
+  expect(result.current).toBeNull();
+  rerender(true);
+  await act(async () => rerender(false));
+  expect(result.current?.undo?.applicationId).toBe(77);
+  vi.mocked(smartAdd.commit).mockResolvedValue({ id: 89 });
+  vi.spyOn(window,"scrollTo").mockImplementation(() => {});
+  await act(async () => { await result.current!.commit(99,77,true); });
+  expect(smartAdd.commit).toHaveBeenCalledWith(45,99,77,true);
+  expect(ItineraryService.getDetails).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledOnce();
+  expect(result.current?.undo).toBeNull();
+});
