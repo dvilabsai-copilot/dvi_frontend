@@ -1,3 +1,5 @@
+import { matchingSmartBookingRooms } from "./helpers/smartBookingRoomAllocation";
+import { isCompactSmartBookingRole } from "./SmartBookingCompactControls";
 import { hasItineraryQuotePrefix } from "../../utils/itineraryQuoteId";
 import "./helpers/dvi-agent-route-heading-fix.css";
 // DVI_AGENT_CABS_HOTELS_TOURS_ISOLATED_20261110: Agent-owned COPY; Travel Expert source remains untouched.
@@ -181,6 +183,8 @@ const continueFromPlanId =
   function buildSmartBookingRooms(
     summary: any,
   ): TravellerRoomRow[] {
+    const confirmedRooms = isCompactSmartBookingRole() ? matchingSmartBookingRooms(summary) : undefined;
+    if (confirmedRooms) return confirmedRooms;
     const count = (
       value: unknown,
       minimum = 0,

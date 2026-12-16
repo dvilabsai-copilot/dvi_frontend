@@ -41,6 +41,7 @@ import { getAuthenticatedUser as getHotelFlowUser, getAuthenticatedRoleId as get
 import { USER_ROLES as HOTEL_FLOW_ROLES } from "@/constants/systemRoles";
 
 export const CreateItineraryView = ({ context }: { context: Record<string, any> }) => {
+  const [smartBookingRoomsTarget, setSmartBookingRoomsTarget] = useState<HTMLDivElement | null>(null);
   const {
     smartBookingImportedRoutes = [],
     pageMode,
@@ -2238,6 +2239,7 @@ return (
 )}
 <fieldset ref={dviFreezePlanRef} disabled={isItinerarySaveFrozen} className="contents" data-dvi-save-freeze={isItinerarySaveFrozen ? "locked" : "editable"}>
 <ItineraryPlanBlock
+  smartBookingRoomsRef={setSmartBookingRoomsTarget}
   transportTripType={transportTripType}
   setTransportTripType={setTransportTripType}
   travelExpertCabs={isTravelExpertCabs}
@@ -2335,6 +2337,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
 
       {pageMode === "smart-booking" && (
         <SmartBookingPackages
+          smartBookingRoomsTarget={smartBookingRoomsTarget}
           arrivalLocation={
             arrivalLocation
           }
