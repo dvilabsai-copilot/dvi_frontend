@@ -45,7 +45,7 @@ function SmartAddDialog({ workflow, route, day, close }: Props) {
     try { if (await workflow.commit(route, reviewId, false)) close(); } catch (e) { fail(e); }
   }
   return <Dialog open onOpenChange={open => { if (!open && !workflow.busy) close(); }}>
-    <DialogContent className="flex max-h-[94dvh] w-[96vw] max-w-6xl flex-col gap-3 overflow-hidden p-4 sm:p-6" hideClose={workflow.busy}>
+    <DialogContent overlayClassName="z-[1100]" className="z-[1101] flex max-h-[94dvh] w-[96vw] max-w-6xl flex-col gap-3 overflow-hidden p-4 sm:p-6" hideClose={workflow.busy}>
       <div>
         <DialogTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-violet-700" /> AI Smart Add · Day {day}</DialogTitle>
         <DialogDescription className="mt-1">Keep all scheduled visits. Review the combined route before saving.</DialogDescription>
@@ -107,7 +107,7 @@ export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"c
       <Undo2 className="mr-1 h-4 w-4" />Undo additions</Button>}
     {mode === "add" && <SmartAddDialog workflow={workflow} route={route} day={day} close={() => setMode(null)} />}
     {mode === "undo" && undo && <Dialog open onOpenChange={open => { if (!open && !workflow.busy) setMode(null); }}>
-      <DialogContent hideClose={workflow.busy}>
+      <DialogContent overlayClassName="z-[1100]" className="z-[1101]" hideClose={workflow.busy}>
         <DialogTitle>Undo additions to Day {day}?</DialogTitle>
         <DialogDescription>Restore the timeline and charges from before the last Smart Add batch.</DialogDescription>
         {failure && <p role="alert" className="text-sm text-red-800">{failure}</p>}
