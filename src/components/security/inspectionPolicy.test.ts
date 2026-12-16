@@ -60,6 +60,24 @@ describe("inspection UX deterrent", () => {
     }
   });
 
+  it("ignores keyless and malformed keydowns without disrupting later events", () => {
+    const cleanup = installInspectionDeterrent(window, () => false);
+    try {
+      for (const event of [
+        new Event("keydown", { cancelable: true }),
+        Object.assign(new Event("keydown", { cancelable: true }), { key: 12 }),
+      ]) {
+        expect(isInspectionShortcut(event as KeyboardEvent)).toBe(false);
+        expect(window.dispatchEvent(event)).toBe(true);
+      }
+      expect(window.dispatchEvent(key("Enter"))).toBe(true);
+      expect(window.dispatchEvent(key(" "))).toBe(true);
+      expect(window.dispatchEvent(key("F12"))).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
   it("responds to login changes and removes both listeners on cleanup", () => {
     const target = window;
     let admin = false;
