@@ -110,7 +110,13 @@ describe("Via Route dialog regression", () => {
   it("requires explicit day-level AUTO consent for a newly added Via Route", async () => {
     const p = props(); const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    // jsdom does not implement scrollIntoView; Radix Select uses it when focusing an option.
+    // Keep the real Select and keyboard interaction, and restore the original descriptor.
+    const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
     try {
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true, writable: true, value: vi.fn(),
+      });
       render(<ViaRouteDialog {...p} initialHotspotSelections={{ "1": [11] }} />);
       fireEvent.click(add());
       // Radix Select keyboard navigation avoids pointer-capture dependencies in jsdom.
@@ -128,7 +134,14 @@ describe("Via Route dialog regression", () => {
       expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
       fireEvent.click(screen.getByRole("button", { name: "Submit" }));
       expect(p.onSubmit).toHaveBeenCalledWith([route, other], {});
-    } finally { confirm.mockRestore(); }
+    } finally {
+      confirm.mockRestore();
+      if (originalScroll) {
+        Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScroll);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+      }
+    }
   });
   it.each([4, 6])("role %s never gets legacy mode recovery controls", role => {
     mocks.role = role; render(<ViaRouteDialog {...props()} initialHotspotSelections={{ "1": [11] }} />);
