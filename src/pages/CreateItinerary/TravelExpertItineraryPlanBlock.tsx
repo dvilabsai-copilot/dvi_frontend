@@ -108,6 +108,7 @@ import { TravelExpertToursStepInstructions } from "./TravelExpertToursStepInstru
 // };
 
 type ItineraryPlanBlockProps = {
+  smartBookingRoomsRef?: (node: HTMLDivElement | null) => void;
   transportTripType: TransportTripType;
   setTransportTripType: (value: TransportTripType) => void;
   travelExpertCabs?: boolean;
@@ -239,6 +240,7 @@ const EMPTY_NEW_AGENT: PendingNewAgentInput = {
   mobile: "",
 };
 export const ItineraryPlanBlock = ({
+  smartBookingRoomsRef,
   transportTripType,
   setTransportTripType,
   travelExpertCabs = false,
@@ -1562,7 +1564,7 @@ const transportRouting = useTransportTripRouting({
         : "flex flex-col md:flex-row md:items-start gap-4"
   }
 >
-  {compactSmartBooking && <div data-dvi-smart-rooms-slot /> }
+  {compactSmartBooking && <div data-dvi-smart-rooms-slot ref={smartBookingRoomsRef} /> }
   {!isVehicleAgent && !(pageMode === "create-itinerary" && (authenticatedTravelExpertRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedTravelExpertRole === USER_ROLES.STAFF && Number(authenticatedTravelExpertUser?.permissionRoleId ?? 0) === 3 && Number(authenticatedTravelExpertUser?.staffId ?? authenticatedTravelExpertUser?.staff_id ?? 0) > 0))) && (
     <div data-dvi-smart-compact-mode-wrap={compactSmartBooking ? "true" : undefined}
       className={
@@ -1667,9 +1669,7 @@ const transportRouting = useTransportTripRouting({
             <span className="grid min-w-0 flex-1 grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-3">
 
               <span className="block min-w-0">
-                <span className="block text-[11px] font-semibold text-slate-700">
-                  Agent Name
-                </span>
+                <span className="block text-[11px] font-semibold text-slate-700">{(compactSmartBooking || isTravelExpertPartnerField) ? "Partner Name" : "Agent Name"}</span>
                 <span className="block break-words text-sm font-semibold text-slate-950">
                   {selectedAgent.name || "-"}
                 </span>
@@ -1733,9 +1733,7 @@ const transportRouting = useTransportTripRouting({
       <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <p className="text-xs font-medium text-slate-500">
-              Agent Name
-            </p>
+            <p className="text-xs font-medium text-slate-500">{(compactSmartBooking || isTravelExpertPartnerField) ? "Partner Name" : "Agent Name"}</p>
 
             <p className="mt-1 text-sm font-semibold text-slate-800">
               {selectedAgent.name || "-"}
@@ -1773,9 +1771,7 @@ const transportRouting = useTransportTripRouting({
                 : openExistingAgentDialog
             }
             className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
-          >
-            Edit Agent
-          </Button>
+          >{(compactSmartBooking || isTravelExpertPartnerField) ? "Edit Partner" : "Edit Agent"}</Button>
 
           {selectedAgent.isPending ? (
             <Button
@@ -1809,7 +1805,7 @@ const transportRouting = useTransportTripRouting({
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {isTravelExpertPartnerField && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
+        {(compactSmartBooking || isTravelExpertPartnerField) && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
 
@@ -1838,13 +1834,13 @@ const transportRouting = useTransportTripRouting({
   <DialogTitle>
     {agentDialogMode === "new"
       ? ((compactSmartBooking || isTravelExpertPartnerField) ? "Add New Partner" : "Add New Agent")
-      : (isTravelExpertPartnerField ? "Edit Partner" : "Edit Agent")}
+      : ((compactSmartBooking || isTravelExpertPartnerField) ? "Edit Partner" : "Edit Agent")}
   </DialogTitle>
 
   <DialogDescription>
     {agentDialogMode === "new"
-      ? (isTravelExpertPartnerField ? "Enter the Partner details. The account will only be created when the itinerary is finally saved." : "Enter the Agent details. The account will only be created when the itinerary is finally saved.")
-      : (isTravelExpertPartnerField ? "Select a different existing Partner for this itinerary." : "Select a different existing Agent for this itinerary.")}
+      ? ((compactSmartBooking || isTravelExpertPartnerField) ? "Enter the Partner details. The account will only be created when the itinerary is finally saved." : "Enter the Agent details. The account will only be created when the itinerary is finally saved.")
+      : ((compactSmartBooking || isTravelExpertPartnerField) ? "Select a different existing Partner for this itinerary." : "Select a different existing Agent for this itinerary.")}
   </DialogDescription>
 </DialogHeader>
 
@@ -1907,7 +1903,7 @@ const transportRouting = useTransportTripRouting({
                 event.target.value,
               )
             }
-            placeholder={isTravelExpertPartnerField ? "Enter Partner Name" : "Enter Agent Name"}
+            placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Enter Partner Name" : "Enter Agent Name"}
           />
 
           {newAgentErrors.name && (
@@ -2060,12 +2056,12 @@ const transportRouting = useTransportTripRouting({
       }
       options={travelExpertPartnerOptions}
       prioritizeAgentName={isTravelExpertPartnerField}
-      placeholder={isTravelExpertPartnerField ? "Select Existing Partner" : "Select Agent"}
+      placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Select Existing Partner" : "Select Agent"}
     />
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {isTravelExpertPartnerField && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
+        {(compactSmartBooking || isTravelExpertPartnerField) && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
   </div>

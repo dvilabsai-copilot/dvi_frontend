@@ -84,6 +84,7 @@ import {
 // };
 
 type ItineraryPlanBlockProps = {
+  smartBookingRoomsRef?: (node: HTMLDivElement | null) => void;
   pageMode?: "create-itinerary" | "smart-booking";
   itineraryPreference: "vehicle" | "hotel" | "both";
   setItineraryPreference: (value: "vehicle" | "hotel" | "both") => void;
@@ -210,6 +211,7 @@ const EMPTY_NEW_AGENT: PendingNewAgentInput = {
   mobile: "",
 };
 export const ItineraryPlanBlock = ({
+  smartBookingRoomsRef,
   pageMode = "create-itinerary",  itineraryPreference,
   setItineraryPreference,
  agents,
@@ -949,7 +951,7 @@ const {
 
   {/* ROW 1: Itinerary Preference | Agent */}
 <div data-dvi-smart-compact-mode-row={compactSmartBooking ? "true" : undefined} className="flex flex-col md:flex-row md:items-start gap-4">
-  {compactSmartBooking && <div data-dvi-smart-rooms-slot /> }
+  {compactSmartBooking && <div data-dvi-smart-rooms-slot ref={smartBookingRoomsRef} /> }
   {!isVehicleAgent && (
     <div data-dvi-smart-compact-mode-wrap={compactSmartBooking ? "true" : undefined}
       className={
@@ -1063,9 +1065,7 @@ const {
                 : openExistingAgentDialog
             }
             className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
-          >
-            Edit Agent
-          </Button>
+          >{compactSmartBooking ? "Edit Partner" : (compactSmartBooking ? "Edit Partner" : "Edit Agent")}</Button>
 
           {selectedAgent.isPending ? (
             <Button
@@ -1091,7 +1091,7 @@ const {
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {validationErrors.agentId}
+        {compactSmartBooking && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
 
@@ -1328,12 +1328,12 @@ const {
         )
       }
       options={agentOptions}
-      placeholder="Select Agent"
+      placeholder={compactSmartBooking ? "Select Existing Partner" : "Select Agent"}
     />
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {validationErrors.agentId}
+        {compactSmartBooking && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
   </div>
