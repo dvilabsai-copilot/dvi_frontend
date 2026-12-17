@@ -67,13 +67,7 @@ export function SourcePreviewDialog({
               {error}
             </div>
           ) : map?.selection ? (
-            <>
-              <LearnSelectedRoute key={map.quoteId + '/' + map.day} context={map} selection={map.selection} />
-              <details className="mt-5 border-t pt-4">
-                <summary className="cursor-pointer text-sm font-semibold">Decision history</summary>
-                <div className="mt-3"><MarkdownPreview markdown={visitingPlaceMarkdown} showTables fitWidth /></div>
-              </details>
-            </>
+            <LearnSelectedRoute key={map.quoteId + '/' + map.day} context={map} selection={map.selection} />
           ) : comparison ? (
             <>
               <LearnTimelineComparison comparison={comparison} />
