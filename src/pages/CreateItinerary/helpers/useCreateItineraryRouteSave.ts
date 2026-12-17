@@ -22,6 +22,66 @@ import { applyResolvedTravelExpertKm, validateTravelExpertDailyKm } from "./trav
 import { withSelectedViaHotspots, explicitSelectedViaHotspotIds } from "./viaRouteSelectedOnlyPayload";
 import type { ItinerarySaveNotice } from "./ItinerarySaveNoticeDialog";
 
+function validateExplicitTransportPayload(payload: any): boolean {
+  const plan = payload?.plan;
+  const mode = plan?.transport_trip_type;
+
+  if (Number(plan?.itinerary_preference) !== 2 ||
+      (mode !== "local" && mode !== "transfer")) {
+    return false;
+  }
+
+  const routes = payload?.routes;
+
+  if (!Array.isArray(routes) || routes.length === 0) {
+    throw new Error("Please enter a valid transport route.");
+  }
+
+  if (routes.some((route: any) =>
+    !String(route.location_name ?? "").trim() ||
+    !String(route.next_visiting_location ?? "").trim() ||
+    !route.itinerary_route_date ||
+    route.vehicle_usage === "STANDBY"
+  )) {
+    throw new Error("Local and One Way require complete active vehicle routes.");
+  }
+
+  if (mode === "local") {
+    const hours = Number(plan.transport_local_package_hours);
+    const km = Number(plan.transport_local_package_km);
+
+    if (![4, 8, 12].includes(hours) || km !== hours * 10) {
+      throw new Error("Select a valid Local rental package.");
+    }
+  }
+
+  if (mode === "transfer") {
+    if (routes.length !== 1 || Number(plan.no_of_days) !== 1) {
+      throw new Error("One Way requires exactly one direct route.");
+    }
+
+    const route = routes[0];
+
+    if (
+      String(route.location_name).trim().toLowerCase() ===
+      String(route.next_visiting_location).trim().toLowerCase()
+    ) {
+      throw new Error("One Way pickup and drop must be different.");
+    }
+
+    if (
+      String(route.via_route ?? "").trim() ||
+      route.via_routes?.length ||
+      route.via_selected_hotspot_ids?.length ||
+      route.via_hotspot_selections?.length
+    ) {
+      throw new Error("One Way does not support Via Routes.");
+    }
+  }
+
+  return true;
+}
+
 const VEHICLE_PRICING_UNAVAILABLE_MESSAGE =
   "Vehicle is not available at the moment. Please choose a different vehicle.";
 
@@ -492,6 +552,7 @@ const collectSaveWarnings = (response: any) => {
   }
 };
 const saveItinerary = async (payload: any, requestType: typeof type) => {
+  validateExplicitTransportPayload(payload);
   const saved = await itineraryService.create(payload, requestType);
   collectSaveWarnings(saved);
   return saved;
@@ -516,6 +577,25 @@ try {
   // Check every independently entered leg, including a No Vehicle selection
   // that exists only in an embedded child form. Before any create/payment call.
   const draftLegs = [basePayload, ...(getAdditionalLegPayloads?.() || [])];
+
+  // Explicit transport modes preserve the selected booking route.
+  const explicitTransport = draftLegs.map(validateExplicitTransportPayload).some(Boolean);
+
+  if (explicitTransport) {
+    if (draftLegs.length > 1 || inlineRouteStarts.length > 1 ||
+        savedEditPlanIds.length > 1) {
+      throw new Error("Local and One Way require an independent transport booking.");
+    }
+
+    if (isDefaultItineraryTypeSelected() &&
+        (suggestedDefaultRoutes?.length ?? 0) > 0) {
+      throw new Error("Use a manual route for Local or One Way booking.");
+    }
+
+    type = "itineary_basic_info";
+    setActiveSaveType(type);
+  }
+
   if (canChooseViaHotspots && draftLegs.some(leg => Array.isArray(leg?.routes) && leg.routes.some((row: any) =>
       Array.isArray(row.via_selected_hotspot_ids) && row.via_selected_hotspot_ids.length > 0)) &&
       type === "itineary_basic_info_with_optimized_route") {
