@@ -54,7 +54,8 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[]) {
   return { pins: markers, legs };
 }
 
-export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedIds, clock, saved = false, overLimit = false, expanded = false }: {
+export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedIds, clock, saved = false, overLimit = false, expanded = false, mapId }: {
+  mapId?: string;
   overLimit?: boolean;
   expanded?: boolean;
   stops: MapStop[]; roads?: (RoadShape | null)[] | null; onRetry: () => void; selectedId?: number; selectedIds?: number[]; saved?: boolean; clock: (minutes: number) => string;
@@ -73,16 +74,17 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
   // Use the side margins for callouts so close city-centre stops can have distinct labels.
   const callouts = points.map((pin, i) => ({ pin, i })).filter(item => item.pin);
   const sides = [callouts.filter(item => item.pin!.pin.x < 260), callouts.filter(item => item.pin!.pin.x >= 260)];
-  return <figure id={saved ? 'learn-route-map' : 'fit-route-map'} aria-label={saved ? 'Saved route map' : 'Proposed route map'} className="rounded-xl border bg-white">
+  const figureId = mapId ?? (saved ? 'learn-route-map' : 'fit-route-map');
+  return <figure id={figureId} aria-label={saved ? 'Saved route map' : 'Proposed route map'} className="rounded-xl border bg-white">
     <figcaption className="px-4 pt-3 text-sm font-semibold">{stops[0].name} → {stops[stops.length - 1].name}</figcaption>
     <div className={"grid items-start gap-3 p-3 " + (expanded ? "lg:grid-cols-[minmax(0,1fr)_minmax(14rem,29%)]" : "lg:grid-cols-[3fr_2fr]")}>
       <div className="min-w-0 rounded-lg bg-slate-50">
         {points.length > 0 && <svg viewBox="0 0 520 300" className={"block w-full rounded-t-lg bg-white" +
           (expanded ? " h-auto lg:max-h-[clamp(12rem,calc(96dvh_-_31rem),30rem)]" : "")} role="img" aria-label="Numbered stops at their route coordinates">
-          <defs><pattern id="fit-map-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+          <defs><pattern id={figureId + '-grid'} width="20" height="20" patternUnits="userSpaceOnUse">
             <path d="M20 0H0V20" fill="none" stroke="#e2e8f0" strokeWidth="0.8" />
           </pattern></defs>
-          <rect width="520" height="300" fill="url(#fit-map-grid)" />
+          <rect width="520" height="300" fill={`url(#${figureId}-grid)`} />
           <text x="12" y="20" fontSize="12" fontWeight="bold" fill="#475569">↑ N</text>
           {legs.map((path, i) => {
             if (!path?.length) return null;

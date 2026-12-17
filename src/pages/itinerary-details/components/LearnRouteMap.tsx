@@ -7,7 +7,7 @@ import { ProposedRouteMap, type MapStop, type RoadShape } from "./ProposedRouteM
 type Result = { stops: MapStop[]; legs: (RoadShape | null)[] | null };
 const clock = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
 
-function MapVersion({ url }: { url: string }) {
+export function MapVersion({ url }: { url: string }) {
   const [data, setData] = useState<Result>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -24,7 +24,8 @@ function MapVersion({ url }: { url: string }) {
   if (failed) return <p role="status">Route map unavailable. <button className="underline" onClick={retry}>Retry map</button></p>;
   if (!data) return <p role="status">Loading route map…</p>;
   if (!data.stops.length) return <p>No saved stops for this route.</p>;
-  return <ProposedRouteMap saved stops={data.stops} roads={data.legs} clock={clock} onRetry={retry} />;
+  return <ProposedRouteMap saved mapId={url.endsWith("-before") ? "learn-route-map-before" : undefined}
+    stops={data.stops} roads={data.legs} clock={clock} onRetry={retry} />;
 }
 
 export function LearnRouteMap({ context }: { context: LearnMapContext }) {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from "react";
 import { useToast } from "@/components/ui/use-toast";
+import { WholeTripSettings } from "./WholeTripSettings";
 import { DateMarginRules, TransportMarginCard, emptyServiceMarginConfig } from "./ServiceMarginSettings";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { isImpersonationBrowserSession } from "@/lib/api";
@@ -1271,6 +1272,7 @@ const handleEditExtraMarginRule = (
           </CardContent>
         </Card>
 
+        {canSetHotspotAi && <WholeTripSettings />}
         {canSetHotspotAi && <Card>
           <CardHeader>
             <CardTitle className="text-pink-600">Automatic Hotspot Selection</CardTitle>

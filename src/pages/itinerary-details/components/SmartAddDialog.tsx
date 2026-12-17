@@ -67,6 +67,13 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus }: Props) {
                 <Button type="button" size="sm" variant="ghost" onClick={() => choose([])}>Clear</Button>
               </div>}
               {data.candidates.length > 0 && data.four.length < 4 && <p className="text-xs text-slate-600">Best combined fit found for Pick 4 · {data.four.length} of 4</p>}
+              {workflow.openWholeTrip && <Button type="button" size="sm" variant="outline" disabled={pending}
+                onClick={() => {
+                  close();
+                  workflow.openWholeTrip?.(selected.length === 1 ? selected[0] : undefined);
+                }}>
+                {selected.length === 1 ? "Check this stop across days" : "Check all days instead"}
+              </Button>}
             </div>
             {data.candidates.map(c => <SmartAddSuggestionCard key={c.id} item={c} checked={selected.includes(c.id)}
               toggle={() => choose(selected.includes(c.id) ? selected.filter(id => id !== c.id) : [...selected,c.id])} />)}

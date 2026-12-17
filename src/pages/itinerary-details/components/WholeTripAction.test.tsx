@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import { WholeTripAction, type TripLauncher } from "./WholeTripAction";
+import { LearnSelectedRoute } from "./LearnSelectedRoute";
+
+vi.mock("@/lib/api", () => ({ api: vi.fn() }));
+
+const stop = { kind: "Visit", name: "Memorial", start: 718, end: 763, hotspotId: 18, km: null, road: null };
+const first = { day: 1, date: "2026-12-29", pickup: "Madurai", destination: "Rameswaram",
+  target: 1180, deadline: 1200, arrival: 1125, warnings: [], timeline: [] };
+const second = { ...first, day: 2, date: "2026-12-30", pickup: "Rameswaram", destination: "Kanyakumari" };
+const preview = { quote: "QA1", warnings: [], days: [
+  { day: 1, before: first, after: { ...first, timeline: [stop] }, added: [], movedIn: [18], movedOut: [], status: "verified" },
+  { day: 2, before: { ...second, timeline: [stop] }, after: { ...second, timeline: [{ ...stop, hotspotId: 19, name: "Church" }] },
+    added: [19], movedOut: [18], movedIn: [], status: "verified" },
+] };
+const open = () => fireEvent.click(screen.getByRole("button", { name: "Optimize Entire Trip" }));
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(api).mockResolvedValue(preview);
+});
+
+it("compares both sides of a move and makes no approval or save request", async () => {
+  render(<WholeTripAction quote="QA1" plan={47} />);
+  expect(api).not.toHaveBeenCalled();
+  open();
+  expect(await screen.findByText("Memorial moved from Day 2 to Day 1.")).toBeVisible();
+  expect(screen.getByText("MOVED IN")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^Day 2/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+  expect(screen.getByText("MOVED OUT")).toBeVisible();
+  expect(screen.getByText("NEW")).toBeVisible();
+  expect(api).toHaveBeenCalledWith("itineraries/47/whole-trip/preview", expect.objectContaining({ body: {} }));
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
+it("checks one requested hotspot across days and keeps flexible lunch opt-in", async () => {
+  const ref = createRef<TripLauncher>();
+  render(<WholeTripAction ref={ref} quote="QA1" plan={47} />);
+  act(() => ref.current!.open(19));
+  expect(await screen.findByText("Your selected stop is proposed on Day 2.")).toBeVisible();
+  expect(api).toHaveBeenLastCalledWith("itineraries/47/whole-trip/preview", expect.objectContaining({ body: { requestedId: 19 } }));
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(await screen.findByText("NEW")).toBeVisible();
+  expect(api).toHaveBeenLastCalledWith("itineraries/47/whole-trip/preview", expect.objectContaining({ body: { requestedId: 19, flexible: true } }));
+});
+
+it("displays one selected route for an unchanged preview", async () => {
+  vi.mocked(api).mockResolvedValueOnce({ ...preview, days: [{ ...preview.days[0], movedIn: [], after: null, status: "unchanged" }] });
+  render(<WholeTripAction quote="QA1" plan={47} />);
+  open();
+  expect(await screen.findByText("Selected Route")).toBeVisible();
+  expect(screen.queryByText("Compare")).toBeNull();
+});
+
+it.each([false,true])("Learn uses a real prior version only when changed is %s", async changed => {
+  vi.mocked(api).mockResolvedValue({ stops: [], legs: null });
+  render(<LearnSelectedRoute context={{ quoteId: "QA", day: 1, versions: [] }} selection={{
+    runId: 31, version: "1", source: "rules", history: [{ id: 31, createdAt: "2026-12-19", changed }],
+    selected: [{ id: 1, name: "Museum", locked: false, reason: "Morning window", score: 22, source: "rules" }],
+    rejected: [{ id: 2, name: "Temple", reason: "Closed today" }],
+    metrics: { km: 21.2, driveMinutes: 60, waitingMinutes: 10, arrival: 1125, marginMinutes: 75 },
+  }} />);
+  expect(await screen.findByText("No saved stops for this route.")).toBeVisible();
+  expect(screen.getByText("Morning window")).toBeVisible();
+  expect(screen.getByText("18:45")).toBeVisible();
+  expect(screen.getByText(/Closed today/)).toBeInTheDocument();
+  if (!changed) {
+    expect(screen.queryByText("Previous Route")).toBeNull();
+    expect(screen.queryByText("Compare")).toBeNull();
+    expect(api).toHaveBeenCalledTimes(1);
+    return;
+  }
+  fireEvent.click(screen.getByText("Previous Route"));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("itineraries/hotspot-scenario-md/QA/map/1?version=31-before", expect.anything()));
+});
