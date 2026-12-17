@@ -78,7 +78,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
     <div className={"grid items-start gap-3 p-3 " + (expanded ? "lg:grid-cols-[minmax(0,1fr)_minmax(14rem,29%)]" : "lg:grid-cols-[3fr_2fr]")}>
       <div className="min-w-0 rounded-lg bg-slate-50">
         {points.length > 0 && <svg viewBox="0 0 520 300" className={"block w-full rounded-t-lg bg-white" +
-          (expanded ? " h-auto max-h-[min(42dvh,30rem)]" : "")} role="img" aria-label="Numbered stops at their route coordinates">
+          (expanded ? " h-auto lg:max-h-[clamp(12rem,calc(96dvh_-_31rem),30rem)]" : "")} role="img" aria-label="Numbered stops at their route coordinates">
           <defs><pattern id="fit-map-grid" width="20" height="20" patternUnits="userSpaceOnUse">
             <path d="M20 0H0V20" fill="none" stroke="#e2e8f0" strokeWidth="0.8" />
           </pattern></defs>
