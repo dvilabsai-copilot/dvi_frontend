@@ -34,7 +34,7 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   }, [plan, blocked, quote]);
 
   if (blocked || capability?.plan !== plan) return null;
-  return { plan, undo: capability.undo, busy, async commit(route: number, id: number, undo: boolean) {
+  return { plan, wholeTrip: capability.wholeTrip, undo: capability.undo, busy, async commit(route: number, id: number, undo: boolean) {
     if (submitting.current) return false;
     submitting.current = true;
     setBusy(true);
@@ -73,7 +73,8 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
     }
   } };
 }
-export type SmartWorkflow = NonNullable<ReturnType<typeof useSmartAdd>>;
+type Workflow = NonNullable<ReturnType<typeof useSmartAdd>>;
+export type SmartWorkflow = Omit<Workflow, "wholeTrip"> & { openWholeTrip?: (id?: number) => void };
 
 export function useSmartSelection(plan: number, route: number) {
   const [data, setData] = useState<Suggestions>();

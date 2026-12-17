@@ -78,8 +78,20 @@ export type LearnComparison = {
     changes: { name: string; type: string; reason: string }[] }[];
 };
 
-export type LearnMapContext = { quoteId: string; day: number; versions: { id: number; label: string }[] };
+export type RouteMetrics = {
+  km: number | null; driveMinutes: number | null; waitingMinutes: number | null;
+  arrival: number | null; marginMinutes: number | null;
+};
+export type LearnSelection = {
+  runId: number | null; version: string | null; source: string;
+  metrics: RouteMetrics; previousMetrics?: RouteMetrics;
+  selected: { id: number; name: string; reason: string; source: string; score: number | null; locked: boolean }[];
+  rejected: { id: number; name: string; reason: string }[];
+  history: { id: number; createdAt: string; changed: boolean }[];
+};
+export type LearnMapContext = { quoteId: string; day: number; versions: { id: number; label: string }[]; selection?: LearnSelection };
 export type HotspotScenarioMarkdownResponse = {
+  selection?: LearnSelection;
   mapVersions?: LearnMapContext['versions'];
   quoteId: string;
   dayNo: number | null;

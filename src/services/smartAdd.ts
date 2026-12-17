@@ -22,6 +22,7 @@ export type Suggestions = {
 };
 export type Capability = {
   enabled: boolean;
+  wholeTrip?: boolean;
   undo?: { applicationId: number; routeId: number; reviewId?: number } | null;
   restoredApplicationId?: number;
 };

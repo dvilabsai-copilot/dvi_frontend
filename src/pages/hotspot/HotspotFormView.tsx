@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // DVI HOTSPOT ADD HEADER V10: portal only on the Add Hotspot route
 import { useEffect, useState } from "react";
+import { WholeTripSettings } from "../Settings/WholeTripSettings";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "react-router-dom";
@@ -1317,6 +1318,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
 
 
       </form>
+      {isEdit && context.editReady && Number(form.id) > 0 && <WholeTripSettings hotspotId={Number(form.id)} />}
       <Dialog open={!!galleryPreview} onOpenChange={open => { if (!open) setGalleryPreview(undefined); }}>
         {galleryPreview && (
           <DialogContent className="sm:max-w-3xl" aria-describedby={undefined}>

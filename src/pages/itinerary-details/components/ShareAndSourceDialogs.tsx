@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { MarkdownPreview } from "@/components/itinerary/MarkdownPreview";
 import { LearnRouteMap } from "./LearnRouteMap";
+import { LearnSelectedRoute } from "./LearnSelectedRoute";
 import type { LearnComparison, LearnMapContext } from "@/services/itinerary";
 import { LearnTimelineComparison } from "./LearnTimelineComparison";
 
@@ -56,7 +57,7 @@ export function SourcePreviewDialog({
         </div>
 
         <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-          {!loading && !error && map && <LearnRouteMap key={map.quoteId + '/' + map.day} context={map} />}
+          {!loading && !error && map && !map.selection && <LearnRouteMap key={map.quoteId + '/' + map.day} context={map} />}
           {loading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-[#d546ab]" />
@@ -65,6 +66,14 @@ export function SourcePreviewDialog({
             <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {error}
             </div>
+          ) : map?.selection ? (
+            <>
+              <LearnSelectedRoute key={map.quoteId + '/' + map.day} context={map} selection={map.selection} />
+              <details className="mt-5 border-t pt-4">
+                <summary className="cursor-pointer text-sm font-semibold">Decision history</summary>
+                <div className="mt-3"><MarkdownPreview markdown={visitingPlaceMarkdown} showTables fitWidth /></div>
+              </details>
+            </>
           ) : comparison ? (
             <>
               <LearnTimelineComparison comparison={comparison} />

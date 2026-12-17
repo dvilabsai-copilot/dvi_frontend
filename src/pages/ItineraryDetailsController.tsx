@@ -72,6 +72,7 @@ import { useFitHereProgressTimer } from "./itinerary-details/hooks/useFitHerePro
 import { useItineraryCostViewModel } from "./itinerary-details/hooks/useItineraryCostViewModel";
 import { useItineraryRouteState } from "./itinerary-details/hooks/useItineraryRouteState";
 import { useSmartAdd } from "./itinerary-details/hooks/useSmartAdd";
+import { WholeTripAction, type TripLauncher } from "./itinerary-details/components/WholeTripAction";
 import { useAutomaticSightseeing } from "./itinerary-details/hooks/useAutomaticSightseeing";
 import { useItineraryQuotationState } from "./itinerary-details/hooks/useItineraryQuotationState";
 import { useHotelSelectionState } from "./itinerary-details/hooks/useHotelSelectionState";
@@ -203,6 +204,7 @@ const {
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
   const smartAdd = useSmartAdd(itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary);
+  const tripLauncher = useRef<TripLauncher>(null);
   const { canScheduleSelected, scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
     itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary,
   );
@@ -1907,6 +1909,18 @@ const effectiveDayDisplayOffset = embeddedLeg
   ? dayDisplayOffset
   : previousDaysOffset;
 
+const canPreviewTrip = window.location.hostname === "staging.dvi.travel" && smartAdd?.wholeTrip &&
+  !embeddedLeg && !effectiveReadOnly && !isConfirmedItinerary && !isImpersonationBrowserSession() &&
+  currentLegVisible && Number(itineraryPreference) !== 1 && !!itinerary.days?.length &&
+  !isSwitchingRouteOption && !isApplyingRouteTimeUpdate && !isRebuilding && !isImproving && !smartAdd.busy;
+const improveAction = !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
+  itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
+    <Button type="button" variant="outline" size="sm" disabled={isImproving}
+      onClick={() => void improveSightseeingWithAi()}>
+      {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
+    </Button>
+  ) : undefined;
+
 return <OfflineBookingPanelContext.Provider value={{ ...offlinePanelScope,
   ready: Boolean(offlinePanel?.ready), error: offlinePanel?.error,
   busy: isOpeningConfirmQuotation || isPrebooking || quotationState.isConfirmingQuotation || quotationState.isWalletTopUpSubmitting || offlinePanelBusy,
@@ -1934,13 +1948,10 @@ travelSections={{
    hideActions: embeddedLeg || isHistoricalRevision,
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
-  improveSightseeingAction: !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
-    itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
-      <Button type="button" variant="outline" size="sm" disabled={isImproving}
-        onClick={() => void improveSightseeingWithAi()}>
-        {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
-      </Button>
-    ) : undefined,
+  improveSightseeingAction: canPreviewTrip && smartAdd ? <>
+    <WholeTripAction key={smartAdd.plan} ref={tripLauncher} plan={smartAdd.plan} quote={itinerary.quoteId} />
+    {improveAction}
+  </> : improveAction,
   embeddedLeg,
   legNumber,
   hideCurrentSummary: !embeddedLeg && !currentLegVisible,
@@ -1985,7 +1996,9 @@ handleDownloadInvoice,
       : overallTripCostWithHotels,
 },
      daysContext: {
-  smartAdd,
+  smartAdd: canPreviewTrip && smartAdd ? {
+    ...smartAdd, openWholeTrip: (id?: number) => tripLauncher.current?.open(id),
+  } : smartAdd,
   displayDays: Number(itineraryPreference || 0) === 1 ? [] : displayDays,
   dayDisplayOffset: effectiveDayDisplayOffset,
   anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "",
