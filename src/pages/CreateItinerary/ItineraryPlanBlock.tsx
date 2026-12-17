@@ -1680,7 +1680,8 @@ day:
         </p>
       )}
       <TripFestivalWarnings events={selectedEventsQuery.data?.events || []} />
-    </div>
+
+      </div>
   </div>
 </div>
 
