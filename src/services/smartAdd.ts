@@ -20,7 +20,11 @@ export type Suggestions = {
   sessionId: number; recommendedIds: number[]; candidates: Suggestion[]; four: number[]; five: number[];
   before: SmartDay; source: "ai" | "rules"; conflicts: string[]; initial: Review | null;
 };
-export type Capability = { enabled: boolean; undo?: { applicationId: number; routeId: number } | null };
+export type Capability = {
+  enabled: boolean;
+  undo?: { applicationId: number; routeId: number; reviewId?: number } | null;
+  restoredApplicationId?: number;
+};
 const path = (plan: number, route: number) => "itineraries/" + plan + "/routes/" + route + "/smart-add/";
 export const smartAdd = {
   capability: (plan: number, signal: AbortSignal): Promise<Capability> => api("itineraries/" + plan + "/smart-add", { signal }),
@@ -30,5 +34,5 @@ export const smartAdd = {
     api(path(plan, route) + "preview", { method: "POST", body: { sessionId, selectedHotspotIds, requestVersion }, signal }),
   commit: (plan: number, route: number, id: number, undo: boolean): Promise<{ id: number }> =>
     api(path(plan, route) + (undo ? "applications/" + id + "/undo" : "reviews/" + id + "/confirm"),
-      { method: "POST", body: { confirmed: true } }),
+      { method: "POST", body: { confirmed: true }, signal: AbortSignal.timeout(25000) }),
 };

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
+import { ApiError } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
 import { smartAdd, type Capability, type Review, type Suggestions } from "@/services/smartAdd";
 import type { ItineraryDetailsResponse } from "../itinerary-details.types";
@@ -7,6 +8,11 @@ import type { ItineraryDetailsResponse } from "../itinerary-details.types";
 const key = (ids: number[]) => [...ids].sort((a,b) => a-b).join(",");
 const message = (e: unknown) => e instanceof Error && e.message && !/internal server|failed to fetch|not found/i.test(e.message)
   ? e.message : "Could not verify the full route. Reopen Smart Add to check the latest quotation.";
+
+function saveResponseUncertain(error: unknown) {
+  if (error instanceof ApiError) return error.status === 408 || error.status >= 500;
+  return error instanceof TypeError || (error instanceof Error && ["TimeoutError", "AbortError", "SyntaxError"].includes(error.name));
+}
 
 export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   setItinerary: Dispatch<SetStateAction<ItineraryDetailsResponse | null>>, readOnly: boolean) {
@@ -34,8 +40,24 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
     setBusy(true);
     const scroll = window.scrollY;
     try {
-      const result = await smartAdd.commit(plan, route, id, undo);
-      setCapability(current => current?.plan === plan ? { ...current, undo: undo ? null : { routeId: route, applicationId: result.id } } : current);
+      const send = () => smartAdd.commit(plan, route, id, undo);
+      try {
+        // Both operations are idempotent by review/application ID.
+        const result = await send().catch(error => {
+          if (!saveResponseUncertain(error)) throw error;
+          return send();
+        });
+        setCapability(current => current?.plan === plan ? { ...current, undo: undo ? null : { routeId: route, applicationId: result.id, reviewId: id } } : current);
+      } catch (error) {
+        // If the original response was lost, only recover the exact saved review
+        // or restored application. Another editor's change is never proof of success.
+        if (!saveResponseUncertain(error)) throw error;
+        const latest = await smartAdd.capability(plan, AbortSignal.timeout(8000)).catch(() => null);
+        const confirmed = undo ? latest?.restoredApplicationId === id
+          : latest?.undo?.reviewId === id && latest.undo.routeId === route;
+        if (!latest || !confirmed) throw new Error("Connection interrupted. Reload the quotation to check the saved state before trying again.");
+        setCapability(current => current?.plan === plan ? { ...latest, plan } : current);
+      }
       try {
         const updated = await ItineraryService.getDetails(quote).catch(() => ItineraryService.getDetails(quote));
         setItinerary(current => current?.planId === itinerary?.planId ? updated as ItineraryDetailsResponse : current);
@@ -61,6 +83,7 @@ export function useSmartSelection(plan: number, route: number) {
   const [pending, setPending] = useState(true);
   const [revision, setRevision] = useState(0);
   const version = useRef(0);
+  const requestedOnRefresh = useRef<number[] | null>(null);
   const cache = useRef(new Map<string, Review>());
   const active = useRef<AbortController>();
   const timer = useRef<number>();
@@ -78,12 +101,27 @@ export function useSmartSelection(plan: number, route: number) {
     setReview(null);
     setSelected([]);
     cache.current.clear();
-    smartAdd.suggestions(plan, route, controller.signal).then(result => {
+    const requested = requestedOnRefresh.current;
+    smartAdd.suggestions(plan, route, controller.signal).then(async result => {
       if (controller.signal.aborted) return;
+      requestedOnRefresh.current = null;
       setData(result);
-      setSelected(result.recommendedIds);
-      setReview(result.initial);
+      const eligible = new Set(result.candidates.map(candidate => candidate.id));
+      const ids = requested === null ? result.recommendedIds : requested.filter(id => eligible.has(id));
+      setSelected(ids);
       if (result.initial?.feasible) cache.current.set(key(result.initial.selectedHotspotIds), result.initial);
+      if (!ids.length) return;
+      if (key(ids) === key(result.recommendedIds)) {
+        setReview(result.initial);
+        return;
+      }
+      const response = await smartAdd.preview(plan, route, result.sessionId, ids, version.current, controller.signal);
+      if (controller.signal.aborted) return;
+      if (response.requestVersion !== version.current || key(response.selectedHotspotIds) !== key(ids)) {
+        throw new Error("Selection changed. Refresh this preview.");
+      }
+      setReview(response);
+      if (response.feasible) cache.current.set(key(ids), response);
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)); })
       .finally(() => { if (!controller.signal.aborted) setPending(false); });
     return cancel;
@@ -132,5 +170,5 @@ export function useSmartSelection(plan: number, route: number) {
   const valid = !error && !pending && !!selected.length && review?.feasible && review.after &&
     review.fingerprint && key(review.selectedHotspotIds) === key(selected);
   return { data, review, selected, pending, error, choose, reviewId: valid ? review.reviewId : undefined,
-    reload: () => setRevision(n => n+1), fail: (e: unknown) => { cache.current.clear(); setReview(null); setError(message(e)); } };
+    reload: () => { if (data) requestedOnRefresh.current = selected; setRevision(n => n+1); }, fail: (e: unknown) => { cache.current.clear(); setReview(null); setError(message(e)); } };
 }
