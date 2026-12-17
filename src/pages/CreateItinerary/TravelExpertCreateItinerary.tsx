@@ -333,6 +333,7 @@ const continueFromPlanId =
     "both"
   );
   const [transportTripType, setTransportTripType] = useState<TransportTripType>("outstation");
+  const [localRentalPackage, setLocalRentalPackage] = useState<import("./helpers/transportTripTypePersistence").SavedLocalPackage | null>(null);
   const effectiveItineraryPreference = getEffectiveItineraryPreference(
     loggedInUser as any,
     itineraryPreference,
@@ -461,6 +462,22 @@ const visibleAgents = useMemo(
   const [tripStartDate, setTripStartDate] = useState<string>("");
 const [tripEndDate, setTripEndDate] = useState<string>("");
 
+  // DVI_ONE_WAY_SAME_DAY
+  useEffect(() => {
+    if (
+      effectiveItineraryPreference === "vehicle" &&
+      transportTripType === "transfer" &&
+      tripEndDate !== tripStartDate
+    ) {
+      setTripEndDate(tripStartDate);
+    }
+  }, [
+    effectiveItineraryPreference,
+    transportTripType,
+    tripStartDate,
+    tripEndDate,
+  ]);
+
 // Previous itinerary used when the user clicks Continue Planning.
 const [continuationSource, setContinuationSource] = useState<any | null>(null);
 
@@ -566,6 +583,56 @@ const [transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes] =
       : itineraryPlanId,
   toast,
 });
+
+  // DVI_ONE_WAY_DIRECT_ROUTE
+  useEffect(() => {
+    if (
+      effectiveItineraryPreference !== "vehicle" ||
+      transportTripType !== "transfer" ||
+      !tripStartDate ||
+      tripEndDate !== tripStartDate ||
+      !arrivalLocation.trim() ||
+      !departureLocation.trim()
+    ) return;
+
+    setRouteDetails((previous) => {
+      const row = previous[0];
+
+      if (
+        previous.length === 1 &&
+        row?.day === 1 &&
+        row.date === tripStartDate &&
+        row.source === arrivalLocation &&
+        row.next === departureLocation &&
+        !row.via &&
+        !row.via_routes?.length &&
+        row.directVisit === "No"
+      ) return previous;
+
+      return [{
+        id: 1,
+        itinerary_route_id: undefined,
+        day: 1,
+        date: tripStartDate,
+        source: arrivalLocation,
+        next: departureLocation,
+        via: "",
+        via_routes: [],
+        no_of_km: 0,
+        directVisit: "No" as const,
+      }];
+    });
+  }, [
+    effectiveItineraryPreference,
+    transportTripType,
+    tripStartDate,
+    tripEndDate,
+    arrivalLocation,
+    departureLocation,
+    routeDetails,
+    setRouteDetails,
+  ]);
+
 
   const firstDayDestination = tripStartDate && tripStartDate === tripEndDate
     ? departureLocation
@@ -1325,6 +1392,7 @@ const [savedLegRetry, setSavedLegRetry] = useState(0);
 const isPersistedEmbeddedLeg = Boolean(embeddedDraft && initialDraft?.savedLeg);
 
 useCreateItineraryEffects({
+  setLocalRentalPackage,
   setTransportTripType,
   pageMode, startTime, endTime, embeddedDraft,
   savedEmbeddedLeg: embeddedDraft ? initialDraft?.savedLeg : undefined,
@@ -1758,6 +1826,7 @@ setInlineDrafts((previous) => [
     handleSaveClick,
     handleConfirmClose,
 } = useCreateItinerarySave({
+  localRentalPackage,
   transportTripType,
   isAddRouteContinuation,
   continuationSource,
@@ -2446,7 +2515,7 @@ arrivalLocation,
     <ItinerarySaveNoticeDialog notice={saveNotice} />
    <CreateItineraryView
   context={{
-    transportTripType, setTransportTripType,
+    transportTripType, setTransportTripType, localRentalPackage, setLocalRentalPackage,
     embeddedDraft,
     editSummaryBookmarkSearch: searchParams.toString(),
     editSummaryBookmarkReady: Boolean(itineraryPlanId && savedEditPlanIds.includes(itineraryPlanId) && !loading),
