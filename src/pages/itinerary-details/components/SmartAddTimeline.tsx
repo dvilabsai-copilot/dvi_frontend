@@ -9,7 +9,9 @@ const duration = (m: number) => (m < 0 ? "−" : "") + Math.floor(Math.abs(m) / 
 const total = (day: SmartDay, field: "km" | "road") => day.timeline.reduce((n,r) => n + (r[field] || 0), 0);
 const money = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR" });
 
-export function SmartAddTimeline({ before, review, reload }: { before: SmartDay; review: Review | null; reload: () => void }) {
+export function SmartAddTimeline({ dayNumber, before, review, reload }: {
+  dayNumber: number; before: SmartDay; review: Review | null; reload: () => void;
+}) {
   const [map, setMap] = useState(false);
   const after = review?.feasible ? review.after : undefined;
   const day = after || before;
@@ -18,9 +20,13 @@ export function SmartAddTimeline({ before, review, reload }: { before: SmartDay;
   const additions = review?.selectedHotspotIds || [];
   const scheduledDrive = day.timeline.reduce((minutes, row) => row.km === null ? minutes : minutes + Math.max(0, row.end - row.start), 0);
   const visitCount = day.timeline.filter(row => row.kind === "Visit").length;
+  const visitLabel = visitCount === 1 ? "visit" : "visits";
   return <section className="min-w-0 space-y-3" aria-label="Day comparison">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold">{after ? "Proposed day" : "Saved day"} · {visitCount} {visitCount === 1 ? "visit" : "visits"}</h3>
+      <h3 className="font-semibold">
+        {after ? `Proposed Day ${dayNumber} · ${visitCount} total ${visitLabel} (${additions.length} new)`
+          : `Saved Day ${dayNumber} · ${visitCount} ${visitLabel}`}
+      </h3>
       {after?.mapStops && <Button type="button" variant="outline" size="sm" aria-expanded={map} onClick={() => setMap(!map)}>
         <Map className="mr-1 h-4 w-4" />{map ? "Hide map" : "Show map"}</Button>}
     </div>
