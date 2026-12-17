@@ -18,8 +18,8 @@ const suggestions: Suggestions = { sessionId: 3, before, source: "rules", confli
   recommendedIds: [2], initial: review([2]), candidates: [2,3,4].map(id => ({ id, name: "Stop "+id, duration: 40, priority: 1,
     type: "Museum", gallery: [], reason: "On route", windows: [{start:540,end:1100}], hours: "master" })) };
 const commit = vi.fn().mockResolvedValue(true);
-const open = () => {
-  render(<SmartAddAction workflow={{ plan: 45, busy: false, undo: null, commit }} day={2} route={99} disabled={false} />);
+const open = (day = 2) => {
+  render(<SmartAddAction workflow={{ plan: 45, busy: false, undo: null, commit }} day={day} route={99} disabled={false} />);
   fireEvent.click(screen.getByText("AI Smart Add"));
 };
 beforeEach(() => {
@@ -30,15 +30,31 @@ beforeEach(() => {
 it("shows moved and new visits, clear restores the saved plan, exact cached review saves once without leaking costs", async () => {
   open();
   expect(await screen.findByText("NEW")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Proposed Day 2 · 2 total visits (1 new)" })).toBeVisible();
   expect(screen.getByText(/Previously/)).toBeVisible();
   expect(screen.queryByText(/Parking/)).toBeNull();
   fireEvent.click(screen.getByText("Clear"));
+  expect(screen.getByRole("heading", { name: "Saved Day 2 · 1 visit" })).toBeVisible();
   expect(screen.queryByText("NEW")).toBeNull();
   expect(screen.getByText("Confirm 0 additions")).toBeDisabled();
   fireEvent.click(screen.getByText("Pick 4 for me"));
   fireEvent.click(screen.getByText("Confirm 1 addition"));
   await waitFor(() => expect(commit).toHaveBeenCalledWith(99,37,false));
   expect(smartAdd.preview).not.toHaveBeenCalled();
+});
+
+it("uses the displayed day number and distinguishes four new visits from five total", async () => {
+  const ids = [2,3,4,5];
+  vi.mocked(smartAdd.suggestions).mockResolvedValueOnce({
+    ...suggestions,
+    candidates: [...suggestions.candidates, { ...suggestions.candidates[0], id: 5, name: "Stop 5" }],
+    recommendedIds: ids,
+    four: ids,
+    initial: review(ids),
+  });
+  open(5);
+  expect(await screen.findByRole("heading", { name: "Proposed Day 5 · 5 total visits (4 new)" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Confirm 4 additions" })).toBeEnabled();
 });
 
 it("locks both independently scrollable groups and the footer during confirmation", async () => {
@@ -65,6 +81,7 @@ it("never saves an infeasible set or silently accepts its alternative", async ()
   fireEvent.click(await screen.findByText("Select all eligible"));
   expect(screen.getByText("Confirm 3 additions")).toBeDisabled();
   expect(await screen.findByText("Cutoff reached")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Saved Day 2 · 1 visit" })).toBeVisible();
   expect(screen.getByText("3 selected")).toBeVisible();
   fireEvent.click(screen.getByText("Review 1 that fit"));
   expect(screen.getByText("Confirm 1 addition")).toBeEnabled();

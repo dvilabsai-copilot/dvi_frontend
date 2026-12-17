@@ -44,6 +44,7 @@ const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     setDeleteGuideModal,
   } = context;
 
+  const displayDayNumber = Number(day.dayNumber) + Number(dayDisplayOffset);
   const itineraryPreference = Number(
     itinerary?.itineraryPreference ??
     itinerary?.itinerary_preference ??
@@ -75,7 +76,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
         <div className="flex items-center gap-3">
           <Calendar className="h-6 w-6 shrink-0 text-[#d546ab]" />
          <h3 className="whitespace-nowrap text-base font-bold">
-  DAY {Number(day.dayNumber) + Number(dayDisplayOffset)}
+  DAY {displayDayNumber}
 </h3>
         </div>
 
@@ -231,7 +232,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
         )}
 
         {!readOnly && canShowAddHotspotButton && context.smartAdd && (
-          <SmartAddAction workflow={context.smartAdd} route={Number(day.id)} day={day.dayNumber} disabled={!!isRebuilding} />
+          <SmartAddAction workflow={context.smartAdd} route={Number(day.id)} day={displayDayNumber} disabled={!!isRebuilding} />
         )}
 
         {!readOnly && canShowGuideActionButton && (

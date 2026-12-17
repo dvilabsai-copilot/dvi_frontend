@@ -80,7 +80,7 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus }: Props) {
               {!!review?.alternative.length && <Button type="button" variant="outline" size="sm" onClick={() => choose(review.alternative)}>
                 Review {review.alternative.length} that fit</Button>}
             </div>}
-            <SmartAddTimeline before={data.before} review={review} reload={reload} />
+            <SmartAddTimeline dayNumber={day} before={data.before} review={review} reload={reload} />
           </fieldset>
         </div>
       </div>}
