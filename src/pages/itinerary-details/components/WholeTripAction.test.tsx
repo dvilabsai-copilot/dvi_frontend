@@ -77,3 +77,24 @@ it.each([false,true])("Learn uses a real prior version only when changed is %s",
   fireEvent.click(screen.getByText("Previous Route"));
   await waitFor(() => expect(api).toHaveBeenCalledWith("itineraries/hotspot-scenario-md/QA/map/1?version=31-before", expect.anything()));
 });
+
+it("shows saved evidence once instead of repeating the generated markdown as decision history", async () => {
+  const { SourcePreviewDialog } = await import("./ShareAndSourceDialogs");
+  vi.mocked(api).mockResolvedValue({ stops: [], legs: null });
+  const selection = {
+    source: "inherited", version: null, runId: null, history: [], rejected: [],
+    selected: ["Gandhi Museum", "Palace"].map((name, i) => ({
+      name, id: i+1, locked: false, reason: "", source: "retained", score: null, originalReasonMissing: true,
+      details: ["Priority " + (i+2)], fit: i === 0 ? "Fits the afternoon window." : undefined,
+    })),
+    metrics: { km: 21.2, driveMinutes: 60, waitingMinutes: 10, arrival: 1125, marginMinutes: 75 },
+  };
+  render(<SourcePreviewDialog open setOpen={vi.fn()} heading="Learn" loading={false} error={null}
+    markdown="Gandhi Museum" map={{ quoteId: "QA", day: 1, versions: [], selection }} />);
+  expect(await screen.findByText("Gandhi Museum")).toBeVisible();
+  expect(screen.getByText(/original selection reasons/)).toBeVisible();
+  expect(screen.getByText("Priority 2")).toBeVisible();
+  expect(screen.getByText("Fits the afternoon window.")).toBeVisible();
+  expect(screen.queryByText("Decision history")).toBeNull();
+  expect(screen.queryByText("Compare")).toBeNull();
+});
