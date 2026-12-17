@@ -120,3 +120,41 @@ it("gates read-only and disabled quotes and recovers the latest scoped undo on r
   expect(update).toHaveBeenCalledOnce();
   expect(result.current?.undo).toBeNull();
 });
+
+it("recovers the exact saved application and exposes Undo even if both save responses are lost", async () => {
+  const quote = { planId: 45, quoteId: "QA" } as Parameters<typeof useSmartAdd>[0];
+  const update = vi.fn();
+  vi.mocked(smartAdd.capability).mockResolvedValueOnce({ enabled: true, undo: null })
+    .mockResolvedValueOnce({ enabled: true, undo: { routeId: 99, applicationId: 77, reviewId: 37 } });
+  vi.mocked(smartAdd.commit).mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  vi.mocked(ItineraryService.getDetails).mockResolvedValueOnce(quote as never);
+  const { result } = renderHook(() => useSmartAdd(quote, update, false));
+  await waitFor(() => expect(result.current).not.toBeNull());
+  await act(async () => { expect(await result.current!.commit(99, 37, false)).toBe(true); });
+  expect(smartAdd.commit).toHaveBeenCalledTimes(2);
+  expect(smartAdd.commit).toHaveBeenNthCalledWith(2, 45, 99, 37, false);
+  expect(result.current!.undo?.applicationId).toBe(77);
+  expect(update).toHaveBeenCalledOnce();
+});
+
+it("retains a manual selection on refresh and reviews it against the new session", async () => {
+  vi.mocked(smartAdd.preview).mockImplementation(async (_p, _r, _s, ids, v) => review(ids,v));
+  const { result } = renderHook(() => useSmartSelection(45,99));
+  await waitFor(() => expect(result.current.reviewId).toBe(37));
+  act(() => result.current.choose([3]));
+  await waitFor(() => expect(result.current.review?.selectedHotspotIds).toEqual([3]));
+  vi.mocked(smartAdd.suggestions).mockResolvedValueOnce({ ...suggestions, sessionId: 4 });
+  act(() => result.current.reload());
+  await waitFor(() => expect(result.current.data?.sessionId).toBe(4));
+  await waitFor(() => expect(result.current.review?.selectedHotspotIds).toEqual([3]));
+  expect(result.current.selected).toEqual([3]);
+  expect(smartAdd.preview).toHaveBeenLastCalledWith(45,99,4,[3],expect.any(Number),expect.any(AbortSignal));
+});
+
+it("returns focus to the Smart Add launcher after Cancel", async () => {
+  open();
+  await screen.findByText("NEW");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "AI Smart Add" })).toHaveFocus());
+});
