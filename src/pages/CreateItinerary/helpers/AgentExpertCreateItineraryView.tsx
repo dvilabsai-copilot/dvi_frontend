@@ -37,6 +37,7 @@ import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessC
 import { USER_ROLES } from "@/constants/systemRoles";
 import { SmartBookingPackages } from "./SmartBookingPackages";
 import "./travelExpertCabs.css";
+import "./adminToursReference.css";
 import { getAuthenticatedUser as getHotelFlowUser, getAuthenticatedRoleId as getHotelFlowRoleId } from "@/services/accessControl";
 import { USER_ROLES as HOTEL_FLOW_ROLES } from "@/constants/systemRoles";
 
@@ -1787,7 +1788,7 @@ useEffect(() => {
   return () => { for (const el of controls) if (el) el.inert = false; };
 }, [isItinerarySaveFrozen]);
 return (
-  <div className={`w-full min-w-0 max-w-full py-4 space-y-4 ${pageMode === "smart-booking" ? "px-4" : "px-0"} ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
+  <div data-dvi-admin-tours-ui={actualRouteDisplayRole === USER_ROLES.ADMIN && isTravelExpertTours ? "true" : undefined} className={`w-full min-w-0 max-w-full py-4 space-y-4 ${pageMode === "smart-booking" ? "px-4" : "px-0"} ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
 {continueFromPlanId && continuationPlan && (
   <section className="rounded-2xl border border-[#f1e1ed] bg-white shadow-sm">
 

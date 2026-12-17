@@ -2282,6 +2282,7 @@ className="h-9"
         {(validationErrors?.tripEndDate || validationErrors?.endTime) && (
           <p className="mt-1 text-xs text-red-600">{validationErrors?.tripEndDate || validationErrors?.endTime}</p>
         )}
+
       </div>
     </div>
 
@@ -2440,7 +2441,8 @@ className="h-9"
 
         {/* Travel Expert / Hotel search; DVI trip dates, Arrival and rooms remain authoritative. */}
         {isTravelExpertHotelMode && (
-          <TravelExpertHotelSearchBoundary>
+          <>
+<TravelExpertHotelSearchBoundary>
             <TravelExpertHotelSearchRepeater
               locationOptions={locationOptions}
               arrivalLocation={arrivalLocation}
@@ -2464,6 +2466,8 @@ className="h-9"
               defaultRoomTemplate={defaultRoomTemplate}
             />
           </TravelExpertHotelSearchBoundary>
+
+</>
         )}
         {/* ROW 2: Arrival | Departure */}
         <div data-dvi-te-legacy-location-row className={isTravelExpertHotelMode ? "hidden" : "flex flex-col md:flex-row gap-4"}>
@@ -2881,7 +2885,8 @@ day:
         </p>
       )}
       <TripFestivalWarnings events={selectedEventsQuery.data?.events || []} />
-    </div>
+
+      </div>
   </div>
 
   {/* Cabs-only times next to Trip Dates */}

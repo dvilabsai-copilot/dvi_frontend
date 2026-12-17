@@ -189,8 +189,7 @@ export function ManualAiFitDialog({ name, selectedId, planId, result, failure, o
     setSaving(true);
     try {
       await api(`itineraries/${planId}/manual-ai-fit/reviews/${review.id}/confirm`, {
-        method: "POST", body: { confirmed: true, acknowledgeReplacement: confirmedRemoval,
-          ...(proposal?.detour && { acknowledgeDetour: true }) } });
+        method: "POST", body: { confirmed: true, acknowledgeReplacement: confirmedRemoval, ...(proposal?.detour && { acknowledgeDetour: acceptedDetour === review.id }) } });
       window.location.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save this route.");
