@@ -41,7 +41,7 @@ export function SmartAddTimeline({ dayNumber, before, review, reload }: {
     <p className="text-xs text-slate-600">Target {clock(day.target)} · {day.margin} min protected margin · Cutoff {clock(day.deadline)}</p>
     {after && before.entry != null && after.entry != null && before.parking != null && after.parking != null &&
       <p className="rounded-lg border p-2 text-xs">Entry {money(before.entry)} → {money(after.entry)} · Parking {money(before.parking)} → {money(after.parking)}</p>}
-    {map && after?.mapStops && <ProposedRouteMap stops={after.mapStops} selectedIds={additions} roads={review?.roads} onRetry={reload} clock={clock} />}
+    {map && after?.mapStops && <ProposedRouteMap expanded stops={after.mapStops} selectedIds={additions} roads={review?.roads} onRetry={reload} clock={clock} />}
     {day.warnings.map(w => <p className="text-xs text-amber-900" key={w}>{w}</p>)}
     {after && <details><summary className="cursor-pointer text-sm font-medium text-violet-800">Saved timeline · {total(before,"km").toFixed(2)} km</summary>
       <Rows day={before} /></details>}

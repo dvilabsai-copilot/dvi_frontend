@@ -48,14 +48,14 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus }: Props) {
     try { if (await workflow.commit(route, reviewId, false)) close(); } catch (e) { fail(e); }
   }
   return <Dialog open onOpenChange={open => { if (!open && !workflow.busy) close(); }}>
-    <DialogContent onCloseAutoFocus={restoreFocus} overlayClassName="z-[1100]" className="z-[1101] flex max-h-[94dvh] w-[96vw] max-w-6xl flex-col gap-3 overflow-hidden p-4 sm:p-6" hideClose={workflow.busy}>
+    <DialogContent onCloseAutoFocus={restoreFocus} overlayClassName="z-[1100]" className="z-[1101] flex max-h-[96dvh] w-[96vw] max-w-[100rem] flex-col gap-3 overflow-hidden p-4 sm:p-6" hideClose={workflow.busy}>
       <div>
         <DialogTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-violet-700" /> AI Smart Add · Day {day}</DialogTitle>
         <DialogDescription className="mt-1">Keep all scheduled visits. Review the combined route before saving.</DialogDescription>
       </div>
       {error && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{error} <Button type="button" variant="link" onClick={reload}>Refresh suggestions</Button></div>}
       {!data && pending && <p role="status" className="py-8 text-center text-sm">Checking opening hours, roads and available time…</p>}
-      {data && <div className="grid min-h-0 min-w-0 gap-4 overflow-y-auto lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:overflow-hidden">
+      {data && <div className="grid min-h-0 min-w-0 gap-4 overflow-y-auto lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(18rem,2fr)_minmax(0,5fr)] lg:overflow-hidden">
         <div className="min-w-0 pr-1 lg:min-h-0 lg:overflow-y-auto">
           <fieldset disabled={workflow.busy} aria-label="Suggested visits" className="min-w-0 space-y-3">
             <div className="sticky top-0 z-10 space-y-2 bg-background pb-2">
