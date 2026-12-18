@@ -1,10 +1,10 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ImageOff, Sparkles, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { HotspotGalleryCaption } from "@/components/HotspotGalleryCaption";
 import { hotspotService } from "@/services/hotspotService";
-import type { Suggestion } from "@/services/smartAdd";
+import { smartAdd, type Suggestion, type OtherDays, type Suggestions } from "@/services/smartAdd";
 import { useSmartSelection, type SmartWorkflow } from "../hooks/useSmartAdd";
 import { clock } from "../utils/smartAddTime";
 import { SmartAddTimeline } from "./SmartAddTimeline";
@@ -39,9 +39,70 @@ function SmartAddSuggestionCard({ item, checked, toggle }: { item: Suggestion; c
   </div>;
 }
 
+type Alternative = { day: number; route: number; id: number };
+type Remaining = NonNullable<Suggestions["remaining"]>[number];
+
+function RemainingCard({ item, result, preview }: {
+  item: Remaining; result: OtherDays | "failed" | null; preview: (target: Alternative) => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const image = item.gallery[0];
+  const matches = result && result !== "failed" ? result.days.flatMap(({ day, route, matches }) =>
+    matches.filter(m => m.venueId === item.venueId).map(m => ({ day, route, id: m.id }))) : [];
+  return <div className="flex gap-3 rounded-xl border bg-white p-2 text-xs leading-5 text-slate-700">
+    {image && !failed ? <img alt="" loading="lazy" onError={() => setFailed(true)}
+      className="h-16 w-20 shrink-0 rounded-lg object-cover"
+      src={hotspotService.fileBase() + "/uploads/hotspot_gallery/" + encodeURIComponent(image)} />
+      : <ImageOff aria-hidden className="h-16 w-20 shrink-0 rounded-lg bg-slate-50 p-5 text-slate-400" />}
+    <div className="min-w-0">
+      <h4 className="text-sm font-bold text-slate-950">{item.name}</h4>
+      <p>{item.reason}</p>
+      {!item.scheduledDays.length && result && result !== "failed" && (matches.length
+        ? <div className="mt-1 flex flex-wrap gap-1">{matches.map(m =>
+          <Button type="button" key={m.route} size="sm" variant="outline" className="h-7 text-violet-800"
+            onClick={() => preview(m)}>Preview on Day {m.day}</Button>)}</div>
+        : <p className="text-slate-500">No other verified day</p>)}
+    </div>
+  </div>;
+}
+
+function RemainingStops({ data, plan, route, preview }: {
+  data: Suggestions; plan: number; route: number; preview: (target: Alternative) => void;
+}) {
+  const [result,setResult] = useState<OtherDays | "failed" | null>(null);
+  const items = data.remaining ?? [];
+  const pending = items.filter(i => !i.scheduledDays.length);
+  const scheduled = items.filter(i => i.scheduledDays.length);
+  const check = !!pending.length && (data.dayCount ?? 1) > 1;
+  useEffect(() => {
+    if (!check) return;
+    const controller = new AbortController();
+    smartAdd.alternatives(plan,route,data.sessionId,controller.signal)
+      .then(value => { if (!controller.signal.aborted) setResult(value); })
+      .catch(() => { if (!controller.signal.aborted) setResult("failed"); });
+    return () => controller.abort();
+  },[plan,route,data.sessionId,check]);
+  const card = (item: Remaining) => <RemainingCard key={item.id} item={item} result={result} preview={preview} />;
+  return <>
+    {!!pending.length && <div>
+      <h3 className="text-sm font-semibold">Other hotspots · {pending.length}</h3>
+      {check && <p className="text-xs leading-5 text-slate-600" role="status">
+        {!result ? "Checking other days…" : result === "failed" ? "Could not check other days. Reopen to retry."
+          : result.unchecked.length ? "Unable to verify days " + result.unchecked.join(", ")
+          : "Checked all other days for a fit."}
+      </p>}
+    </div>}
+    {pending.map(card)}
+    {!!scheduled.length && <h3 className="text-sm font-semibold">Already on your trip · {scheduled.length}</h3>}
+    {scheduled.map(card)}
+  </>;
+}
+
 type Props = { workflow: SmartWorkflow; route: number; day: number; close: () => void; restoreFocus: (event: Event) => void };
-function SmartAddDialog({ workflow, route, day, close, restoreFocus }: Props) {
-  const { data, review, pending, error, reviewId, selected, choose, reload, fail } = useSmartSelection(workflow.plan, route);
+function SmartAddDialog({ workflow, route, day, close, restoreFocus, initialId, origin, preview }: Props & {
+  initialId?: number; origin: number; preview: (target: Alternative | null) => void;
+}) {
+  const { data, review, pending, error, reviewId, selected, choose, reload, fail } = useSmartSelection(workflow.plan, route, initialId);
   const conflicts = review?.conflicts.length ? review.conflicts : data?.conflicts;
   async function confirm() {
     if (!reviewId || pending || workflow.busy) return;
@@ -59,7 +120,10 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus }: Props) {
         <div className="min-w-0 pr-1 lg:min-h-0 lg:overflow-y-auto">
           <fieldset disabled={workflow.busy} aria-label="Suggested visits" className="min-w-0 space-y-3">
             <div className="sticky top-0 z-10 space-y-2 bg-background pb-2">
-              <h3 className="text-sm font-semibold">{data.source === "ai" ? "AI ranked · DVI checked" : "DVI rules · no AI ranking"} · {data.candidates.length} suggestions</h3>
+              <h3 className="text-sm font-semibold">{data.candidates.length ? data.candidates.length + " fit individually" + (data.source === "ai" ? " · AI ranked" : "") : "No verified additions for Day " + day}
+                {!!data.remaining?.length && " · " + data.remaining.length + " remaining"}</h3>
+              {initialId && <Button type="button" size="sm" variant="outline" onClick={() => preview(null)}>Back to Day {origin}</Button>}
+              {initialId && !data.candidates.some(c => c.id === initialId) && <p role="alert">This stop is no longer available.</p>}
               {!!data.candidates.length && <div className="flex flex-wrap gap-1">
                 <Button type="button" size="sm" variant="outline" onClick={() => choose(data.four)}>Pick 4 for me</Button>
                 {data.five.length >= 5 && <Button type="button" size="sm" variant="outline" onClick={() => choose(data.five)}>Pick 5</Button>}
@@ -77,6 +141,7 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus }: Props) {
             </div>
             {data.candidates.map(c => <SmartAddSuggestionCard key={c.id} item={c} checked={selected.includes(c.id)}
               toggle={() => choose(selected.includes(c.id) ? selected.filter(id => id !== c.id) : [...selected,c.id])} />)}
+            <RemainingStops key={data.sessionId} plan={workflow.plan} route={route} data={data} preview={preview} />
           </fieldset>
         </div>
         <div className="min-w-0 pr-1 lg:min-h-0 lg:overflow-y-auto" aria-live="polite">
@@ -103,6 +168,7 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus }: Props) {
 
 export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"close" | "restoreFocus"> & { disabled: boolean }) {
   const [mode, setMode] = useState<"add" | "undo" | null>(null);
+  const [target,setTarget] = useState<Alternative | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const launcher = useRef<HTMLButtonElement | null>(null);
   function restoreFocus(event: Event) {
@@ -123,7 +189,9 @@ export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"c
       ref={addButton} disabled={disabled || workflow.busy} onClick={event => { launcher.current = event.currentTarget; setMode("add"); }}><Sparkles className="mr-2 h-4 w-4" />AI Smart Add</Button>
     {undo && <Button type="button" size="sm" variant="outline" disabled={disabled || workflow.busy} onClick={event => { launcher.current = event.currentTarget; setFailure(""); setMode("undo"); }}>
       <Undo2 className="mr-1 h-4 w-4" />Undo additions</Button>}
-    {mode === "add" && <SmartAddDialog workflow={workflow} route={route} day={day} close={() => setMode(null)} restoreFocus={restoreFocus} />}
+    {mode === "add" && <SmartAddDialog key={target?.route ?? route} workflow={workflow} route={target?.route ?? route}
+      day={target?.day ?? day} origin={day} preview={setTarget} initialId={target?.id}
+      close={() => { setTarget(null); setMode(null); }} restoreFocus={restoreFocus} />}
     {mode === "undo" && undo && <Dialog open onOpenChange={open => { if (!open && !workflow.busy) setMode(null); }}>
       <DialogContent onCloseAutoFocus={restoreFocus} overlayClassName="z-[1100]" className="z-[1101]" hideClose={workflow.busy}>
         <DialogTitle>Undo additions to Day {day}?</DialogTitle>

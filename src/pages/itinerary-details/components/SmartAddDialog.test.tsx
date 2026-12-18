@@ -5,7 +5,7 @@ import { SmartAddAction } from "./SmartAddDialog";
 import { useSmartAdd, useSmartSelection } from "../hooks/useSmartAdd";
 import { ItineraryService } from "@/services/itinerary";
 
-vi.mock("@/services/smartAdd", () => ({ smartAdd: { capability: vi.fn(), suggestions: vi.fn(), preview: vi.fn(), commit: vi.fn() } }));
+vi.mock("@/services/smartAdd", () => ({ smartAdd: { capability: vi.fn(), alternatives: vi.fn(), suggestions: vi.fn(), preview: vi.fn(), commit: vi.fn() } }));
 vi.mock("@/services/itinerary", () => ({ ItineraryService: { getDetails: vi.fn() } }));
 vi.mock("@/services/hotspotService", () => ({ hotspotService: { fileBase: () => "" } }));
 
@@ -25,6 +25,25 @@ const open = (day = 2) => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(smartAdd.suggestions).mockResolvedValue(suggestions);
+});
+
+it("shows remaining stops and previews only the matched stop on a verified alternative day", async () => {
+  vi.mocked(smartAdd.suggestions).mockResolvedValueOnce({ ...suggestions, dayCount: 3, initial: null,
+    candidates: [], recommendedIds: [], remaining: [
+      {id:3,venueId:3,name:"Beach",gallery:[],scheduledDays:[],reason:"Exceeds arrival margin"},
+      {id:8,venueId:8,name:"Temple",gallery:[],scheduledDays:[3],reason:"Already scheduled on Day 3."}
+    ] });
+  vi.mocked(smartAdd.alternatives).mockResolvedValueOnce({days:[{day:1,route:98,matches:[{id:3,venueId:3}]}],unchecked:[]});
+  open();
+  const button = await screen.findByText("Preview on Day 1");
+  expect(screen.getByText("Already scheduled on Day 3.")).toBeVisible();
+  expect(screen.getByText("Exceeds arrival margin")).toBeVisible();
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  fireEvent.click(button);
+  expect(await screen.findByText("Back to Day 2")).toBeVisible();
+  expect(screen.getByRole("checkbox",{name:"Stop 3"})).toBeChecked();
+  expect(screen.getByRole("checkbox",{name:"Stop 2"})).not.toBeChecked();
+  expect(commit).not.toHaveBeenCalled();
 });
 
 it("shows moved and new visits, clear restores the saved plan, exact cached review saves once without leaking costs", async () => {

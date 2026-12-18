@@ -16,7 +16,13 @@ export type Review = {
   selectedHotspotIds: number[]; feasible: boolean; requestVersion: number; conflicts: string[]; alternative: number[];
   reviewId?: number; fingerprint?: string; expiresAt?: string; after?: SmartDay; roads?: RoadShape[];
 };
+export type OtherDays = {
+  days: { day: number; route: number; matches: { id: number; venueId: number }[] }[];
+  unchecked: number[];
+};
 export type Suggestions = {
+  dayCount?: number;
+  remaining?: { id: number; venueId: number; name: string; reason: string; scheduledDays: number[]; gallery: string[] }[];
   sessionId: number; recommendedIds: number[]; candidates: Suggestion[]; four: number[]; five: number[];
   before: SmartDay; source: "ai" | "rules"; conflicts: string[]; initial: Review | null;
 };
@@ -31,6 +37,8 @@ export const smartAdd = {
   capability: (plan: number, signal: AbortSignal): Promise<Capability> => api("itineraries/" + plan + "/smart-add", { signal }),
   suggestions: (plan: number, route: number, signal: AbortSignal): Promise<Suggestions> =>
     api(path(plan, route) + "suggestions", { method: "POST", body: { targetCount: 4, maxCandidates: 8 }, signal }),
+  alternatives: (plan: number, route: number, sessionId: number, signal: AbortSignal): Promise<OtherDays> =>
+    api(path(plan, route) + "alternatives", { method: "POST", body: { sessionId }, signal }),
   preview: (plan: number, route: number, sessionId: number, selectedHotspotIds: number[], requestVersion: number, signal: AbortSignal): Promise<Review> =>
     api(path(plan, route) + "preview", { method: "POST", body: { sessionId, selectedHotspotIds, requestVersion }, signal }),
   commit: (plan: number, route: number, id: number, undo: boolean): Promise<{ id: number }> =>

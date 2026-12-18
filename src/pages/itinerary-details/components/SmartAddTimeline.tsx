@@ -33,7 +33,10 @@ export function SmartAddTimeline({ dayNumber, before, review, reload }: {
     <p className="text-sm">{day.pickup} → {day.destination} · {day.date}</p>
     <div className="grid grid-cols-2 gap-2 rounded-xl bg-violet-50 p-3 text-xs text-violet-950 sm:grid-cols-4">
       <div>Arrival<strong className="mt-1 block text-sm">{after && before.arrival != null && clock(before.arrival) + " → "}{arrival == null ? "—" : clock(arrival)}</strong></div>
-      <div>Spare to target<strong className="mt-1 block text-sm">{arrival == null ? "—" : duration(day.target - arrival)}</strong></div>
+      <div className={arrival != null && arrival > day.target ? "text-amber-900" : ""}>
+        {arrival != null && arrival > day.target ? "Past target" : "Spare to target"}
+        <strong className="mt-1 block text-sm">{arrival == null ? "—" : duration(Math.abs(day.target - arrival))}</strong>
+      </div>
       <div>Road distance<strong className="mt-1 block text-sm">{total(day,"km").toFixed(2)} km</strong>{after && <span>{delta >= 0 ? "+" : ""}{delta.toFixed(2)} km vs saved</span>}</div>
       <div>Road time<strong className="mt-1 block text-sm">{day.timeline.some(row => row.road != null) ? duration(total(day,"road")) : "—"}</strong>
         <span>{duration(scheduledDrive)} scheduled with buffers</span></div>
