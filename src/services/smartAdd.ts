@@ -12,7 +12,14 @@ export type SmartDay = {
   timeline: { name: string; kind: string; start: number; end: number; hotspotId?: number; km: number | null; road: number | null;
     openingWindows?: { start: number; end: number; lastEntry?: number }[]; hoursStatus?: string }[];
 };
+export type Change = {
+  day: number; before: SmartDay; after: SmartDay; roads: RoadShape[]; beforeRoads: RoadShape[];
+  added: { id: number; name: string; from?: number }[];
+  removed: { id: number; name: string; to?: number }[];
+  reordered: boolean;
+};
 export type Review = {
+  vehicleCosts?: {before:number;after:number}[]; changes?: Change[]; removalIds?: number[];
   selectedHotspotIds: number[]; feasible: boolean; requestVersion: number; conflicts: string[]; alternative: number[];
   reviewId?: number; fingerprint?: string; expiresAt?: string; after?: SmartDay; roads?: RoadShape[];
 };
@@ -22,7 +29,9 @@ export type OtherDays = {
 };
 export type Suggestions = {
   dayCount?: number;
-  remaining?: { id: number; venueId: number; name: string; reason: string; scheduledDays: number[]; gallery: string[] }[];
+  current?: {id: number; name: string; rowId: number; locked: boolean; auto: boolean; source: string}[];
+  remaining?: { id: number; venueId: number; name: string; reason: string; scheduledDays: number[];
+    duration?: number; windows?: Suggestion["windows"]; requestable?: boolean; move?: boolean; blockedToday?: boolean; gallery: string[] }[];
   sessionId: number; recommendedIds: number[]; candidates: Suggestion[]; four: number[]; five: number[];
   before: SmartDay; source: "ai" | "rules"; conflicts: string[]; initial: Review | null;
 };
@@ -39,9 +48,12 @@ export const smartAdd = {
     api(path(plan, route) + "suggestions", { method: "POST", body: { targetCount: 4, maxCandidates: 8 }, signal }),
   alternatives: (plan: number, route: number, sessionId: number, signal: AbortSignal): Promise<OtherDays> =>
     api(path(plan, route) + "alternatives", { method: "POST", body: { sessionId }, signal }),
+  arrange: (plan: number, route: number, sessionId: number, selectedHotspotIds: number[], requestVersion: number,
+    release: number[], across: boolean, signal: AbortSignal): Promise<Review> =>
+    api(path(plan,route) + "arrange", {method:"POST",body:{sessionId,selectedHotspotIds,requestVersion,release,across},signal}),
   preview: (plan: number, route: number, sessionId: number, selectedHotspotIds: number[], requestVersion: number, signal: AbortSignal): Promise<Review> =>
     api(path(plan, route) + "preview", { method: "POST", body: { sessionId, selectedHotspotIds, requestVersion }, signal }),
-  commit: (plan: number, route: number, id: number, undo: boolean): Promise<{ id: number }> =>
+  commit: (plan: number, route: number, id: number, undo: boolean, approvedRemovals?: number[]): Promise<{ id: number }> =>
     api(path(plan, route) + (undo ? "applications/" + id + "/undo" : "reviews/" + id + "/confirm"),
-      { method: "POST", body: { confirmed: true }, signal: AbortSignal.timeout(25000) }),
+      { method: "POST", body: { confirmed: true, ...(approvedRemovals?.length && {approvedRemovals}) }, signal: AbortSignal.timeout(25000) }),
 };

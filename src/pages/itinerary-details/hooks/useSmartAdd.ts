@@ -34,13 +34,13 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   }, [plan, blocked, quote]);
 
   if (blocked || capability?.plan !== plan) return null;
-  return { plan, wholeTrip: capability.wholeTrip, undo: capability.undo, busy, async commit(route: number, id: number, undo: boolean) {
+  return { plan, wholeTrip: capability.wholeTrip, undo: capability.undo, busy, async commit(route: number, id: number, undo: boolean, approvedRemovals?: number[]) {
     if (submitting.current) return false;
     submitting.current = true;
     setBusy(true);
     const scroll = window.scrollY;
     try {
-      const send = () => smartAdd.commit(plan, route, id, undo);
+      const send = () => approvedRemovals?.length ? smartAdd.commit(plan,route,id,undo,approvedRemovals) : smartAdd.commit(plan, route, id, undo);
       try {
         // Both operations are idempotent by review/application ID.
         const result = await send().catch(error => {
@@ -62,7 +62,7 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
         const updated = await ItineraryService.getDetails(quote).catch(() => ItineraryService.getDetails(quote));
         setItinerary(current => current?.planId === itinerary?.planId ? updated as ItineraryDetailsResponse : current);
         requestAnimationFrame(() => window.scrollTo(0, scroll));
-        toast.success(undo ? "Original day restored." : "Additions saved. You can undo them from this day.");
+        toast.success(undo ? "Original itinerary restored." : "Route changes saved. You can undo them from this day.");
       } catch {
         toast.warning("The change was saved. Reload this quotation to see the updated timeline and totals.");
       }
@@ -79,6 +79,8 @@ export type SmartWorkflow = Omit<Workflow, "wholeTrip"> & { openWholeTrip?: (id?
 export function useSmartSelection(plan: number, route: number, initialId?: number) {
   const [data, setData] = useState<Suggestions>();
   const [review, setReview] = useState<Review | null>(null);
+  const [release,setRelease] = useState<number[]>([]);
+  const [across,setAcross] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(true);
@@ -101,13 +103,15 @@ export function useSmartSelection(plan: number, route: number, initialId?: numbe
     setData(undefined);
     setReview(null);
     setSelected([]);
+    setRelease([]);
+    setAcross(false);
     cache.current.clear();
     const requested = requestedOnRefresh.current;
     smartAdd.suggestions(plan, route, controller.signal).then(async result => {
       if (controller.signal.aborted) return;
       requestedOnRefresh.current = null;
       setData(result);
-      const eligible = new Set(result.candidates.map(candidate => candidate.id));
+      const eligible = new Set([...result.candidates.map(c=>c.id),...(result.remaining??[]).filter(c=>c.requestable).map(c=>c.id)]);
       const ids = requested === null ? result.recommendedIds : requested.filter(id => eligible.has(id));
       setSelected(ids);
       if (result.initial?.feasible) cache.current.set(key(result.initial.selectedHotspotIds), result.initial);
@@ -116,7 +120,9 @@ export function useSmartSelection(plan: number, route: number, initialId?: numbe
         setReview(result.initial);
         return;
       }
-      const response = await smartAdd.preview(plan, route, result.sessionId, ids, version.current, controller.signal);
+      const response = result.current
+        ? await smartAdd.arrange(plan,route,result.sessionId,ids,version.current,[],false,controller.signal)
+        : await smartAdd.preview(plan, route, result.sessionId, ids, version.current, controller.signal);
       if (controller.signal.aborted) return;
       if (response.requestVersion !== version.current || key(response.selectedHotspotIds) !== key(ids)) {
         throw new Error("Selection changed. Refresh this preview.");
@@ -128,14 +134,17 @@ export function useSmartSelection(plan: number, route: number, initialId?: numbe
     return cancel;
   }, [plan, route, revision]);
 
-  function choose(ids: number[]) {
+  function choose(ids: number[], allowed = release, allDays = across) {
     if (!data) return;
     cancel();
     const sequence = version.current;
+    setRelease(allowed);
+    setAcross(allDays);
     setSelected(ids);
     setReview(null);
     setError("");
-    const cached = cache.current.get(key(ids));
+    if (ids.length>8) { setError("Choose up to eight stops to check together."); setPending(false); return; }
+    const cached = !allowed.length && !allDays ? cache.current.get(key(ids)) : undefined;
     if (cached?.expiresAt && Date.parse(cached.expiresAt) > Date.now() + 30000) {
       setReview(cached);
       setPending(false);
@@ -146,11 +155,13 @@ export function useSmartSelection(plan: number, route: number, initialId?: numbe
     timer.current = window.setTimeout(async () => {
       const controller = active.current = new AbortController();
       try {
-        const response = await smartAdd.preview(plan, route, data.sessionId, ids, sequence, controller.signal);
+        const response = data.current
+          ? await smartAdd.arrange(plan,route,data.sessionId,ids,sequence,allowed,allDays,controller.signal)
+          : await smartAdd.preview(plan, route, data.sessionId, ids, sequence, controller.signal);
         if (version.current !== sequence) return;
         if (response.requestVersion !== sequence || key(response.selectedHotspotIds) !== key(ids)) throw new Error("Selection changed. Refresh this preview.");
         setReview(response);
-        if (response.feasible) cache.current.set(key(ids), response);
+        if (response.feasible && !allDays && !allowed.length) cache.current.set(key(ids), response);
       } catch (e) {
         if (version.current === sequence) setError(message(e));
       } finally {
@@ -170,6 +181,6 @@ export function useSmartSelection(plan: number, route: number, initialId?: numbe
 
   const valid = !error && !pending && !!selected.length && review?.feasible && review.after &&
     review.fingerprint && key(review.selectedHotspotIds) === key(selected);
-  return { data, review, selected, pending, error, choose, reviewId: valid ? review.reviewId : undefined,
+  return { data, review, selected, release, across, pending, error, choose, reviewId: valid ? review.reviewId : undefined,
     reload: () => { if (data) requestedOnRefresh.current = selected; setRevision(n => n+1); }, fail: (e: unknown) => { cache.current.clear(); setReview(null); setError(message(e)); } };
 }
