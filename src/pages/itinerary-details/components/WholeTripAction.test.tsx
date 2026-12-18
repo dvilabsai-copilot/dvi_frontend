@@ -102,3 +102,20 @@ it("shows saved evidence once instead of repeating the generated markdown as dec
   expect(screen.getByText(/no recorded reasons for skipped hotspots/)).toBeVisible();
   expect(screen.queryByText("Compare")).toBeNull();
 });
+
+it("distinguishes verified replay decisions from original skip records", async () => {
+  vi.mocked(api).mockResolvedValue({ stops: [], legs: null });
+  const selection = {
+    source: "inherited", version: null, runId: null, history: [],
+    rejected: [{ id: 8, name: "Garden", reason: "Scheduled on Day 2." }],
+    selected: [{ name: "Temple", id: 1, locked: false, reason: "Reserved a priority slot.", source: "retained",
+      score: null, originalReasonMissing: true, replayed: true }],
+    metrics: { km: 21, driveMinutes: 60, waitingMinutes: 0, arrival: 1200, marginMinutes: 0 },
+  };
+  render(<LearnSelectedRoute context={{ quoteId: "QA", day: 1, versions: [] }} selection={selection} />);
+  expect(await screen.findByText("Planner replay")).toBeVisible();
+  expect(screen.getByText("Why these stops were selected")).toBeVisible();
+  expect(screen.getByText("Reserved a priority slot.")).toBeVisible();
+  expect(screen.getByText("Scheduled on Day 2.")).toBeVisible();
+  expect(screen.queryByText("Compare")).toBeNull();
+});

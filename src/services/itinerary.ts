@@ -86,7 +86,7 @@ export type LearnSelection = {
   runId: number | null; version: string | null; source: string;
   metrics: RouteMetrics; previousMetrics?: RouteMetrics;
   selected: { id: number; name: string; reason: string; source: string; score: number | null; locked: boolean;
-    details?: string[]; fit?: string; originalReasonMissing?: boolean }[];
+    details?: string[]; fit?: string; originalReasonMissing?: boolean; replayed?: boolean }[];
   rejected: { id: number; name: string; reason: string }[];
   history: { id: number; createdAt: string; changed: boolean }[];
 };
