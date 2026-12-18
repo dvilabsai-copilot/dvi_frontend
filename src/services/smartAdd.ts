@@ -49,12 +49,14 @@ export type StayVenue = Pick<Suggestion, "id" | "name" | "gallery" | "type" | "p
     day: number; routeId: number; date: string; entranceId: number; duration: number | null;
     windows: Suggestion["windows"]; hours: string; pin: string; code: string; reason: string;
     requestable: boolean; membership: string[];
+    roadCode?: "ROAD_CORRIDOR" | "ROAD_UNAVAILABLE" | "SHORTLIST_NOT_EVALUATED";
     fit?: "provisional" | "conditional" | "limited" | "unavailable" | "no-fit";
     detourMinutes?: number; detourKm?: number;
   }[];
 };
 export type StayDay = SmartDay & {
   routeId: number; start: number; spareMinutes: number | null; protectedBy: string[]; corridorWarning?: string;
+  roadDiscovery?: { code: "ROAD_CORRIDOR" | "ROAD_UNAVAILABLE"; matched: number; outside: number; outsideCode: "OUTSIDE_CORRIDOR" };
   controls: NonNullable<Suggestions["current"]>;
 };
 export type StaySuggestions = {
@@ -67,12 +69,13 @@ export type StayRequest = {
   allowMoves: boolean; earlier: boolean; release: number[];
 };
 export type StayOption = {
-  optionId: string; status: "trial" | "conditional" | "limited" | "unavailable";
+  optionId: string; status: "trial" | "conditional" | "limited" | "unavailable" | "no-fit";
+  reasonCode?: string; limited?: boolean; variant?: "shorter-drive" | "earlier-arrival";
   included: number[]; missing: number[]; reasons: string[];
   moves: { id: number; name: string; from: number; to: number; rowId: number }[];
   removed: { id: number; name: string; day: number; rowId: number }[];
   retained: number; km: number | null; minutes: number | null; deltaKm: number | null; deltaMinutes: number | null;
-  omitted?: { id: number; name: string; reason: string }[];
+  omitted?: { id: number; name: string; reason: string; reasonCode?: string }[];
   days: {day: number; arrival: number; spare: number; start: number; originalStart: number;
     earlierMinutes?: number; waitingMinutes?: number; savedWaitingMinutes?: number | null}[];
 };

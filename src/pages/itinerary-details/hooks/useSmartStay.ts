@@ -18,7 +18,24 @@ function matches(review: StayReview, option: StayOption, version: number) {
     option.moves.every(m => consent.moves.some(v => v.rowId === m.rowId && v.to === m.to));
 }
 
-export function useSmartStay(plan: number, route: number) {
+// Restore only requests from the exact review just undone. Never persist consent or prices.
+export function stayRequests(plan: number, route: number, reviewId?: number, save?: number[]): number[] {
+  if (!reviewId) return [];
+  const storageKey = "smart-add/requests/" + plan + "/" + route;
+  try {
+    if (save) sessionStorage.setItem(storageKey, JSON.stringify({ reviewId, ids: save }));
+    else {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+      sessionStorage.removeItem(storageKey);
+      if (saved?.reviewId === reviewId && Array.isArray(saved.ids)) {
+        return saved.ids.filter((id: number) => Number.isSafeInteger(id) && id > 0);
+      }
+    }
+  } catch { /* Browser storage is optional. */ }
+  return [];
+}
+
+export function useSmartStay(plan: number, route: number, initial: number[] = []) {
   const [mode, setMode] = useState<StayMode>("stay");
   const [epoch, setEpoch] = useState(0);
   const [data, setData] = useState<StaySuggestions>();
@@ -34,16 +51,13 @@ export function useSmartStay(plan: number, route: number) {
   const version = useRef(0);
   const active = useRef<AbortController>();
   const timer = useRef<number>();
-  const requests = useRef<number[]>([]);
-  // Each search has one session, scope, request version, selected set and policy.
-  const reviews = useRef(new Map<string, StayReview>());
+  const requests = useRef(initial);
   const cancel = useCallback(() => {
     active.current?.abort();
     window.clearTimeout(timer.current);
   }, []);
   const reset = useCallback(() => {
     cancel();
-    reviews.current.clear();
     setResult(undefined);
     setReview(undefined);
     setOption(undefined);
@@ -101,7 +115,7 @@ export function useSmartStay(plan: number, route: number) {
       const stay = { ...first, candidates };
       setData(stay);
       const previous = requests.current;
-      const ids = previous.filter(id => candidates.some(c => c.id === id && c.requestable));
+      const ids = previous.filter(id => candidates.some(c => c.id === id && c.requestable)).slice(0, stay.selectionLimit);
       choose(stay, ids, keep);
       if (ids.length !== previous.length) setNotice("Some requested stops are unavailable in this view. Check your selection.");
     }
@@ -118,22 +132,20 @@ export function useSmartStay(plan: number, route: number) {
     setPending("Refreshing the stay…");
   }
 
-  async function inspect(item: StayOption) {
+  async function inspect(item: StayOption, retry = false) {
     if (!data || !result || item.status !== "trial") return;
     cancel();
     setAccepted(false);
     setOption(item);
-    setReview(undefined);
+    if (!retry) setReview(undefined);
     setError("");
     const controller = active.current = new AbortController();
     setPending("Verifying roads, timings and charges…");
     try {
-      const cached = reviews.current.get(item.optionId);
-      const response = cached && matches(cached, item, result.requestVersion) ? cached :
-        await smartAdd.review(plan, route, data.sessionId, result.requestVersion, item.optionId, controller.signal);
+      // A newer review supersedes every previous approval in the session, even for the same option.
+      const response = await smartAdd.review(plan, route, data.sessionId, result.requestVersion, item.optionId, controller.signal);
       if (controller.signal.aborted) return;
       if (!matches(response, item, result.requestVersion)) throw new Error(response.conflicts?.join(" ") || stale);
-      reviews.current.set(item.optionId, response);
       setReview(response);
       return response;
     } catch (e) {

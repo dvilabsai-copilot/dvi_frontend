@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, it, expect, vi } from "vitest";
 import { smartAdd, type StayOption, type StaySuggestions, type StayDay } from "@/services/smartAdd";
 import { SmartAddAction } from "./SmartAddDialog";
@@ -27,6 +28,7 @@ const open = async () => {
 const check = (id: number) => screen.getByRole("checkbox",{name:"Stop "+id});
 beforeEach(() => {
   vi.resetAllMocks();
+  sessionStorage.clear();
   commit.mockResolvedValue(true);
   vi.mocked(smartAdd.stay).mockResolvedValue(stay);
   vi.mocked(smartAdd.options).mockImplementation(async (_p,_r,{requestVersion,requestedIds}) => ({
@@ -149,4 +151,121 @@ it("shows measured detours, omitted reasons and the reviewed margin on the chang
   expect(screen.getByText("Waiting · 25 → 0 min")).toBeVisible();
   expect(check(2)).toBeChecked();
   expect(screen.getByText("Confirm 1 of 2")).toBeDisabled();
+});
+
+it("restores only eligible requests after refresh and Undo, with no inherited approval", async () => {
+  const workflow = { plan:45, quote:"QA1", busy:false, undo:null, staySmartAddV2:true, commit };
+  const view = render(<SmartAddAction workflow={workflow} day={1} route={11} disabled={false}/>);
+  fireEvent.click(screen.getByText("AI Smart Add"));
+  await screen.findByText(/3 remaining/);
+  [1,2,3].forEach(id => fireEvent.click(check(id)));
+  fireEvent.click(await screen.findByLabelText("Review Stop 1 + Stop 3", {}, {timeout:3000}));
+  fireEvent.click(await screen.findByLabelText("I approve this route"));
+  fireEvent.click(screen.getByText("Confirm 2 of 3"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  view.unmount();
+  const undo = {routeId:11, applicationId:29, reviewId:38};
+  render(<SmartAddAction workflow={{...workflow, undo}} day={1} route={11} disabled={false}/>);
+  fireEvent.click(screen.getByText("Undo Smart Add"));
+  fireEvent.click(screen.getByText("Restore day"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  vi.mocked(smartAdd.stay).mockResolvedValueOnce({...stay, candidates:stay.candidates.slice(0,2),total:2});
+  fireEvent.click(screen.getByText("AI Smart Add"));
+  expect(await screen.findByText(/Some requested stops/)).toBeVisible();
+  expect(check(1)).toBeChecked();
+  expect(check(2)).toBeChecked();
+  expect(screen.queryByLabelText("I approve this route")).toBeNull();
+  expect(commit).toHaveBeenLastCalledWith(11,29,true);
+});
+
+it("keeps Compare and policy through map retry, uses verified waits and redacts nested charges", async () => {
+  const point = {name:"Hotel",point:{lon:80,lat:13},start:480,end:480,incoming:null,hotspotId:null};
+  const mapped = {...day(2), entry:900, parking:80,
+    timeline:[{kind:"Visit",name:"Waiting Room Museum",start:510,end:570,road:null,km:null}],
+    mapStops:[{...point,kind:"start" as const},{...point,kind:"end" as const,point:{lon:80.01,lat:13}}]};
+  vi.mocked(smartAdd.options).mockImplementation(async (_p,_r,request) => ({...request,limited:false,
+    options:[{...item([1]),days:[{day:2,start:480,originalStart:480,arrival:990,spare:190,waitingMinutes:12,savedWaitingMinutes:5}]}]}));
+  let reviewId = 71;
+  vi.mocked(smartAdd.review).mockImplementation(async (_p,_r,_s,requestVersion,optionId) => ({
+    requestVersion, consent:{optionId,included:[1],moves:[]}, vehicleCosts:[{before:900,after:990}],
+    changes:[{day:2,before:mapped,after:mapped,roads:[],beforeRoads:[],added:[],removed:[],reordered:false}],
+    feasible:true,reviewId:reviewId++,fingerprint:"ok",expiresAt:expiry(),conflicts:[],alternative:[],selectedHotspotIds:[1],
+  }));
+  await open();
+  fireEvent.click(screen.getByLabelText("Consider moving automatic visits"));
+  fireEvent.click(check(1));
+  fireEvent.click(await screen.findByLabelText("Review Stop 1", {}, {timeout:3000}));
+  fireEvent.click(await screen.findByText("Compare"));
+  expect(screen.getAllByRole("figure",{name:/route map$/})).toHaveLength(2);
+  expect(screen.getByRole("figure",{name:"Saved route map"})).toBeVisible();
+  expect(screen.getByRole("figure",{name:"Proposed route map"})).toBeVisible();
+  expect(screen.queryByText("Show map")).toBeNull();
+  expect(within(screen.getByRole("table")).getByText("12 min")).toBeVisible();
+  expect(screen.getByText("Driving").parentElement?.textContent).toBe("Driving——");
+  expect(screen.queryByText(/₹/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("I approve this route"));
+  fireEvent.click(screen.getAllByText("Retry map")[0]);
+  await waitFor(() => expect(screen.getByLabelText("I approve this route")).toBeEnabled());
+  expect(screen.getByLabelText("I approve this route")).not.toBeChecked();
+  expect(screen.getByLabelText("Consider moving automatic visits")).toBeChecked();
+  expect(screen.getByText("Compare")).toHaveAttribute("aria-pressed","true");
+  expect(smartAdd.review).toHaveBeenCalledTimes(2);
+  expect(smartAdd.stay).toHaveBeenCalledTimes(1);
+});
+
+it("supports keyboard panel switches, missing photos, and conditional day hints", async () => {
+  const user = userEvent.setup();
+  const stop = stay.candidates[0];
+  vi.mocked(smartAdd.stay).mockResolvedValueOnce({...stay,candidates:[{...stop,
+    availability:[{...stop.availability[0],fit:"conditional"}]}, ...stay.candidates.slice(1)]});
+  await open();
+  fireEvent.error(screen.getByAltText("Stop 1"));
+  expect(screen.getAllByLabelText("No photo")).toHaveLength(3);
+  expect(screen.getByText("Check Day 2 (earlier start)")).toBeVisible();
+  check(1).focus();
+  await user.keyboard(" ");
+  expect(check(1)).toBeChecked();
+  const days = screen.getByText("Review days (1)");
+  days.focus();
+  await user.keyboard("{Enter}");
+  expect(days).toHaveAttribute("aria-pressed","true");
+  expect(screen.getByLabelText("Stay review").parentElement).not.toHaveClass("hidden");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.getByText("AI Smart Add")).toHaveFocus());
+});
+
+it("refuses an expired review and requests a fresh review after returning to the same option", async () => {
+  await open();
+  [1,2,3].forEach(id => fireEvent.click(check(id)));
+  const first = await screen.findByLabelText("Review Stop 1 + Stop 3", {}, {timeout:3000});
+  fireEvent.click(first);
+  fireEvent.click(await screen.findByLabelText("I approve this route"));
+  fireEvent.click(screen.getByLabelText("Review Stop 1 + Stop 2"));
+  await screen.findByLabelText("I approve this route");
+  vi.mocked(smartAdd.review).mockImplementationOnce(async (_p,_r,_s,requestVersion,optionId)=>({
+    requestVersion, consent:{optionId,included:[1,3],moves:[]}, changes:[{day:2,before:day(2),after:day(2),roads:[],beforeRoads:[],added:[],removed:[],reordered:false}],
+    feasible:true,reviewId:41,fingerprint:"ok",expiresAt:new Date(0).toISOString(),conflicts:[],alternative:[],selectedHotspotIds:[1,3],
+  }));
+  fireEvent.click(first);
+  expect(await screen.findByText(/selection changed or expired/)).toBeVisible();
+  expect(smartAdd.review).toHaveBeenCalledTimes(3);
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it("expands all 31 subsets without hiding distinct route variants or road failures", async () => {
+  const ids = [1,2,3,4,5];
+  const candidates = ids.map(id => ({...stay.candidates[0],id,name:"Stop "+id}));
+  vi.mocked(smartAdd.stay).mockResolvedValueOnce({...stay,candidates,total:5,requestable:5,recommendedIds:ids});
+  const options: StayOption[] = Array.from({length:31}, (_,index) => item(ids.filter(id => (31-index) & (1 << (id-1)))));
+  options[30] = {...options[30],status:"unavailable",reasonCode:"ROAD_UNAVAILABLE"};
+  options.push({...options[0],variant:"shorter-drive",optionId:"alternative"});
+  vi.mocked(smartAdd.options).mockImplementationOnce(async (_p,_r,req) => ({...req,limited:false,options}));
+  render(<SmartAddAction workflow={{plan:45,quote:"QA1",busy:false,undo:null,staySmartAddV2:true,commit}} day={1} route={11} disabled={false}/>);
+  fireEvent.click(screen.getByText("AI Smart Add"));
+  fireEvent.click(await screen.findByText("Pick 5"));
+  fireEvent.click(await screen.findByText("Show all 32 combinations", {}, {timeout:3000}));
+  expect(screen.getByText("Road data unavailable")).toBeVisible();
+  expect(screen.getByLabelText(/Review Stop 1 .*Shorter drive/)).toBeVisible();
+  expect(screen.getAllByLabelText(/^Review Stop /)).toHaveLength(31);
+  expect(screen.getByText("5 requested")).toBeVisible();
 });

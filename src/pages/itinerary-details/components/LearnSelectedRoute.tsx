@@ -7,6 +7,7 @@ import { RouteSummary, RouteSwitch, type RouteView } from "./RouteSummary";
 
 export function LearnSelectedRoute({ context, selection: saved }: { context: LearnMapContext; selection: LearnSelection }) {
   const [view, setView] = useState<RouteView>("after");
+  const [maps, setMaps] = useState(false);
   const [check, setCheck] = useState<{ original: LearnSelection; result: LearnSelection }>();
   const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
   const selection = check?.original === saved ? check.result : saved;
@@ -29,17 +30,21 @@ export function LearnSelectedRoute({ context, selection: saved }: { context: Lea
   const prior = selection.history[0]?.changed ? selection.history[0] : null;
   const url = `itineraries/hotspot-scenario-md/${encodeURIComponent(context.quoteId)}/map/${context.day}`;
   return <div className="space-y-4">
-    <RouteSwitch changed={!!prior} view={view} onChange={setView} />
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <RouteSwitch changed={!!prior} view={view} onChange={setView} />
+      <button type="button" aria-expanded={maps} className="rounded-md border px-3 py-2 text-sm font-medium"
+        onClick={() => setMaps(!maps)}>{maps ? "Hide Map" : "Show Map"}</button>
+    </div>
     <div className={view === "compare" ? "grid items-start gap-4 xl:grid-cols-2" : ""}>
       {prior && view !== "after" && <section className="min-w-0 space-y-3">
         {view === "compare" && <h3 className="text-sm font-semibold">Previous Route</h3>}
         {selection.previousMetrics && <RouteSummary metrics={selection.previousMetrics} />}
-        <MapVersion key={prior.id} url={url + "?version=" + prior.id + "-before"} />
+        {maps && <MapVersion key={prior.id} url={url + "?version=" + prior.id + "-before"} />}
       </section>}
       {view !== "before" && <section className="min-w-0 space-y-3">
         {view === "compare" && <h3 className="text-sm font-semibold">Selected Route</h3>}
         {selection.metrics && <RouteSummary metrics={selection.metrics} />}
-        <MapVersion key={url} url={url} />
+        {maps && <MapVersion key={url} url={url} />}
       </section>}
     </div>
     {view !== "before" && <section className="space-y-3 text-sm">
@@ -65,7 +70,8 @@ export function LearnSelectedRoute({ context, selection: saved }: { context: Lea
           selection.rejected.length === 1 ? "Why this hotspot was not selected on Day " : "Why these hotspots were not selected on Day "}{context.day}</summary>
         <ul className="mt-2 divide-y divide-amber-100">{selection.rejected.map(stop => <li key={stop.id} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-4">
           <strong>{stop.name}</strong><span className="text-slate-700">{stop.reason || "This save has no recorded reason for this hotspot."}
-            {stop.id > 0 && /(?:missing|unknown|unavailable|review|needed).*(?:hours|coordinates|map pin)|(?:hours|coordinates|map pin).*(?:missing|unknown|unavailable|review|needed)/i.test(stop.reason) &&
+            {stop.id > 0 && (stop.reasonCode ? ["PIN","HOURS","DURATION"].includes(stop.reasonCode)
+              : /(?:missing|unknown|unavailable|review|needed|needs?).*(?:hours|coordinates|map pin)|(?:hours|coordinates|map pin).*(?:missing|unknown|unavailable|review|needed)/i.test(stop.reason)) &&
               getAuthenticatedRole() === 1 && !isImpersonationBrowserSession() &&
               <a className="mt-1 block text-violet-800 underline" href={"/hotspots/" + stop.id + "/edit"} target="_blank" rel="noopener noreferrer">
                 Review {stop.name} in Hotspots
