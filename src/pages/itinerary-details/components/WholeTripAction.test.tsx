@@ -66,6 +66,10 @@ it.each([false,true])("Learn uses a real prior version only when changed is %s",
   }} />);
   expect(await screen.findByText("No saved stops for this route.")).toBeVisible();
   expect(screen.getByText("Morning window")).toBeVisible();
+  expect(screen.getByText("Decision history · Day 1")).toBeVisible();
+  expect(screen.getByText("2 hotspots · 1 selected · 1 not selected")).toBeVisible();
+  expect(screen.getByText("Closed today")).toBeVisible();
+  expect(screen.getByText("Temple").closest("details")).toHaveAttribute("open");
   expect(screen.getByText("18:45")).toBeVisible();
   expect(screen.getByText(/Closed today/)).toBeInTheDocument();
   if (!changed) {
@@ -95,6 +99,6 @@ it("shows saved evidence once instead of repeating the generated markdown as dec
   expect(screen.getByText(/original selection reasons/)).toBeVisible();
   expect(screen.getByText("Priority 2")).toBeVisible();
   expect(screen.getByText("Fits the afternoon window.")).toBeVisible();
-  expect(screen.queryByText("Decision history")).toBeNull();
+  expect(screen.getByText(/no recorded reasons for skipped hotspots/)).toBeVisible();
   expect(screen.queryByText("Compare")).toBeNull();
 });
