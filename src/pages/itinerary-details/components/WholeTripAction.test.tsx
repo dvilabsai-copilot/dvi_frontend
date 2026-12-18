@@ -2,11 +2,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { api } from "@/lib/api";
+import { api, isImpersonationBrowserSession } from "@/lib/api";
 import { WholeTripAction, type TripLauncher } from "./WholeTripAction";
 import { LearnSelectedRoute } from "./LearnSelectedRoute";
 
-vi.mock("@/lib/api", () => ({ api: vi.fn() }));
+vi.mock("@/lib/api", () => ({ api: vi.fn(), isImpersonationBrowserSession:vi.fn() }));
 
 const stop = { kind: "Visit", name: "Memorial", start: 718, end: 763, hotspotId: 18, km: null, road: null };
 const first = { day: 1, date: "2026-12-29", pickup: "Madurai", destination: "Rameswaram",
@@ -64,6 +64,8 @@ it.each([false,true])("Learn uses a real prior version only when changed is %s",
     rejected: [{ id: 2, name: "Temple", reason: "Closed today" }],
     metrics: { km: 21.2, driveMinutes: 60, waitingMinutes: 10, arrival: 1125, marginMinutes: 75 },
   }} />);
+  expect(api).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Show Map"}));
   expect(await screen.findByText("No saved stops for this route.")).toBeVisible();
   expect(screen.getByText("Morning window")).toBeVisible();
   expect(screen.getByText("Decision history · Day 1")).toBeVisible();
@@ -120,6 +122,26 @@ it("distinguishes verified replay decisions from original skip records", async (
   expect(screen.queryByText("Compare")).toBeNull();
 });
 
+it.each([[1,false,true],[1,true,false],[4,false,false]] as const)(
+  "gates pin and opening-hours repairs for role %i and impersonation %s", (role,impersonating,allowed) => {
+    localStorage.setItem("accessToken","test."+btoa(JSON.stringify({role}))+".test");
+    vi.mocked(isImpersonationBrowserSession).mockReturnValue(impersonating);
+    try {
+      render(<LearnSelectedRoute context={{quoteId:"QA",day:2,versions:[]}} selection={{
+        source:"saved",version:"stay-v2",runId:14,history:[],selected:[],
+        metrics:{km:0,driveMinutes:0,waitingMinutes:0,arrival:0,marginMinutes:0},
+        rejected:[{id:41,name:"Temple",reasonCode:"PIN",reason:"Entrance requires verification."},
+          {id:42,name:"Garden",reasonCode:"HOURS",reason:"Schedule uncertain."},
+          {id:43,name:"Park",reasonCode:"ROAD_UNAVAILABLE",reason:"Road coordinates need review."},
+          {id:44,name:"Beach",reason:"This entrance needs a verified map pin."}],
+      }}/>);
+      const links = screen.queryAllByRole("link");
+      expect(links.map(link=>link.getAttribute("href"))).toEqual(allowed ?
+        ["/hotspots/41/edit","/hotspots/42/edit","/hotspots/44/edit"] : []);
+      expect(api).not.toHaveBeenCalled();
+    } finally { localStorage.removeItem("accessToken"); }
+  });
+
 it("labels a legacy check separately and keeps the original map without an invented comparison",async()=>{
   vi.mocked(api).mockResolvedValue({stops:[],legs:null});
   const selection={source:"saved",version:null,runId:null,history:[],skipCheckAt:"2026-12-18T06:00:00Z",
@@ -141,6 +163,8 @@ it("runs a legacy check only on request and never treats a complete stay with no
     metrics:{km:0,driveMinutes:0,waitingMinutes:0,arrival:0,marginMinutes:0}};
   const context={quoteId:"QA",day:2,versions:[]};
   const view = render(<LearnSelectedRoute context={context} selection={selection}/>);
+  expect(api).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Show Map"}));
   expect(await screen.findByText("No saved stops for this route.")).toBeVisible();
   expect(api).toHaveBeenCalledTimes(1);
   vi.mocked(api).mockResolvedValueOnce({selection:{...selection,needsSkipCheck:false,skipCheckAt:new Date().toISOString(),

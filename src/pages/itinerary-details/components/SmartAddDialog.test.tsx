@@ -174,6 +174,28 @@ it("recovers the exact saved application and exposes Undo even if both save resp
   expect(update).toHaveBeenCalledOnce();
 });
 
+it.each([37,38])("retries V2 consent exactly and accepts only matching saved review 37, received %i", async reviewId => {
+  const quote = {planId:45,quoteId:"QA"} as Parameters<typeof useSmartAdd>[0];
+  const update = vi.fn();
+  const consent = {optionId:"ac",included:[2,4],moves:[{rowId:17,to:2}]};
+  vi.mocked(smartAdd.capability).mockResolvedValueOnce({enabled:true,staySmartAddV2:true,undo:null})
+    .mockResolvedValueOnce({enabled:true,staySmartAddV2:true,undo:{routeId:99,applicationId:77,reviewId}});
+  vi.mocked(smartAdd.commit).mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  vi.mocked(ItineraryService.getDetails).mockResolvedValue(quote as never);
+  const {result} = renderHook(() => useSmartAdd(quote,update,false));
+  await waitFor(() => expect(result.current?.staySmartAddV2).toBe(true));
+  await act(async () => {
+    const saving = result.current!.commit(99,37,false,[17,22],consent);
+    if (reviewId === 37) await expect(saving).resolves.toBe(true);
+    else await expect(saving).rejects.toThrow(/Connection interrupted/);
+  });
+  expect(smartAdd.commit).toHaveBeenCalledTimes(2);
+  for (const i of [1,2]) expect(smartAdd.commit).toHaveBeenNthCalledWith(i,45,99,37,false,[17,22],consent);
+  expect(result.current?.undo?.applicationId).toBe(reviewId === 37 ? 77 : undefined);
+  expect(update).toHaveBeenCalledTimes(reviewId === 37 ? 1 : 0);
+});
+
 it("retains a manual selection on refresh and reviews it against the new session", async () => {
   vi.mocked(smartAdd.preview).mockImplementation(async (_p, _r, _s, ids, v) => review(ids,v));
   const { result } = renderHook(() => useSmartSelection(45,99));

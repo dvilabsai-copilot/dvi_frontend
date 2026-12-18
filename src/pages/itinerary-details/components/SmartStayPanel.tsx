@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { HotspotGalleryCaption } from "@/components/HotspotGalleryCaption";
 import { hotspotService } from "@/services/hotspotService";
-import type { StayOption, StayVenue } from "@/services/smartAdd";
+import type { StayDay, StayOption, StayVenue } from "@/services/smartAdd";
 import type { SmartWorkflow } from "../hooks/useSmartAdd";
-import { useSmartStay } from "../hooks/useSmartStay";
-import { getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
+import { stayRequests, useSmartStay } from "../hooks/useSmartStay";
+import { canViewItineraryCostBreakdown, getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
 import { isImpersonationBrowserSession } from "@/lib/api";
 import { clock } from "../utils/smartAddTime";
 import { SmartArrangementReview } from "./SmartArrangementReview";
@@ -21,7 +21,7 @@ function Venue({ item, checked, full, toggle }: { item: StayVenue; checked: bool
   const available = item.availability.filter(a => a.requestable);
   const measured = available.filter(a => a.detourMinutes != null);
   const fit = available.filter(a => a.fit === "provisional");
-  const reviewPins = item.availability.filter(a => ["hours", "duration", "pin"].includes(a.code));
+  const reviewPins = item.availability.filter(a => ["hours", "duration", "pin"].includes(a.code) || ["missing","review"].includes(a.pin));
   const route = item.availability.some(a => a.membership.includes("road-corridor")) ? "On the way"
     : item.availability.some(a => a.membership.includes("via")) ? "Via stop" : item.type.replace(/_/g, " ");
   return <div className={"rounded-xl border p-2 text-xs leading-5 " + (checked ? "border-violet-600 bg-violet-50" : "bg-white")}>
@@ -43,7 +43,7 @@ function Venue({ item, checked, full, toggle }: { item: StayVenue; checked: bool
           </span>}
           {measured.map(a => <span key={a.routeId} className="block">Day {a.day} · Minimum detour {a.detourMinutes} min{a.detourKm != null && " · " + a.detourKm + " km"}</span>)}
           {(!fit.length || fit.length !== available.length) && <span className={available.length ? "text-violet-800" : "text-amber-900"}>
-            {available.length ? "Check " + available.map(a => "Day " + a.day + (a.code === "earlier" ? " (earlier start)" : "")).join(", ") : item.availability[0]?.reason}
+            {available.length ? "Check " + available.map(a => "Day " + a.day + (a.code === "earlier" || a.fit === "conditional" ? " (earlier start)" : "")).join(", ") : item.availability[0]?.reason}
           </span>}
         </span>
         <input id={"venue-" + item.id} aria-label={item.name} className="mt-1 h-5 w-5 shrink-0 accent-violet-700" type="checkbox"
@@ -58,26 +58,33 @@ function Venue({ item, checked, full, toggle }: { item: StayVenue; checked: bool
     <details className="mt-1">
       <summary className="cursor-pointer text-slate-700">Opening hours and availability</summary>
       {item.availability.map(a => <p key={a.routeId} className="border-t py-1">
-        <strong>Day {a.day}</strong> · {a.date} · {a.windows.map(w => clock(w.start) + "–" + clock(w.end) +
+        <strong>Day {a.day}</strong> · {a.date} · {a.membership.includes("via") ? "Via stop" :
+          a.membership.includes("road-corridor") ? "On the way" : "Local stop"} · {a.windows.map(w => clock(w.start) + "–" + clock(w.end) +
           (w.lastEntry != null && w.lastEntry < w.end ? " (last entry " + clock(w.lastEntry) + ")" : "")).join(", ") || "—"} · {a.hours}
         <span className="block text-slate-600">{a.reason}</span>
+        {a.roadCode === "ROAD_UNAVAILABLE" && <span>Road evidence unavailable.</span>}
+        {a.roadCode === "SHORTLIST_NOT_EVALUATED" && <span>Not yet checked against this route.</span>}
       </p>)}
     </details>
   </div>;
 }
 
 const delta = (n: number | null, unit: string) => n == null ? "" : " (" + (n > 0 ? "+" : "") + n + " " + unit + ")";
-function Combination({ item, names, inspect, active }: {
+function Combination({ item, names, inspect, active, days }: {
+  days: StayDay[];
   item: StayOption; names: (ids: number[]) => string; inspect: () => void; active: boolean;
 }) {
   const trial = item.status === "trial";
+  const variant = item.variant === "shorter-drive" ? "Shorter drive" : item.variant === "earlier-arrival" ? "Earlier arrival" : "";
   return <div className={"space-y-1 rounded-xl border p-3 text-xs leading-5 " + (active ? "border-violet-600 bg-violet-50" : "bg-white")}>
     <div className="flex flex-wrap items-center gap-2">
-      <h4 className="mr-auto flex-1 text-sm font-semibold">{names(item.included)}</h4>
+      <h4 className="mr-auto flex-1 text-sm font-semibold">{names(item.included)}{variant && " · " + variant}</h4>
       {trial ? <Button size="sm" type="button" variant={active ? "default" : "outline"} aria-pressed={active}
-        onClick={inspect} aria-label={"Review " + names(item.included)}>Review <ChevronRight className="ml-1 h-4 w-4" /></Button>
-        : <strong className="text-amber-900">{item.status === "conditional" ? "Conditional only" : item.status === "limited" ? "Search incomplete" : "No verified fit"}</strong>}
+        onClick={inspect} aria-label={"Review " + names(item.included) + (variant && " · " + variant)}>Review <ChevronRight className="ml-1 h-4 w-4" /></Button>
+        : <strong className="text-amber-900">{item.status === "conditional" ? "Conditional only" : item.status === "limited" ? "Search incomplete"
+          : item.reasonCode === "ROAD_UNAVAILABLE" ? "Road data unavailable" : "No verified fit"}</strong>}
     </div>
+    {item.limited && item.status !== "limited" && <p>Search incomplete. More arrangements may be possible.</p>}
     {!!item.missing.length && <div className="text-slate-600">
       <p>Omitted · {names(item.missing)}</p>
       {item.omitted?.map(stop => <p key={stop.id}><strong>{stop.name}</strong> · {stop.reason}</p>)}
@@ -86,12 +93,15 @@ function Combination({ item, names, inspect, active }: {
       <p>{item.retained} retained · {item.km ?? "—"} km{delta(item.deltaKm, "km")} · {item.minutes ?? "—"} min{delta(item.deltaMinutes, "min")}</p>
       {item.moves.map(m => <p key={m.rowId} className="font-semibold text-amber-900">Move {m.name} · Day {m.from} → Day {m.to}</p>)}
       {item.removed.map(m => <p key={m.rowId} className="font-semibold text-red-800">Remove {m.name} · Day {m.day}</p>)}
-      {item.days.map(d => <p key={d.day}>Day {d.day} · {d.originalStart !== d.start &&
-        <strong className="text-amber-900">Start {clock(d.originalStart)} → {clock(d.start)} · </strong>}
+      {item.days.map(d => {
+        const saved = days.find(day => day.day === d.day);
+        return <p key={d.day}>Day {d.day} · {d.originalStart !== d.start ?
+        <strong className="text-amber-900">Start {clock(d.originalStart)} → {clock(d.start)} · </strong> : "Start " + clock(d.start) + " · "}
         Arrival {clock(d.arrival)} · {d.spare} min to target
-        {d.earlierMinutes != null && d.earlierMinutes > 0 && <span className="block">{d.earlierMinutes} min earlier departure</span>}
+        {saved && <span className="block">{saved.destination} · Cutoff {clock(saved.deadline)}</span>}
+        {d.earlierMinutes != null && d.earlierMinutes > 0 && <span className="block">{d.earlierMinutes} more minutes from earlier pickup</span>}
         {d.waitingMinutes != null && <span className="block">Waiting · {d.savedWaitingMinutes != null && d.savedWaitingMinutes + " → "}{d.waitingMinutes} min</span>}
-      </p>)}
+      </p>; })}
     </>}
     {item.status === "conditional" && <p>Pickup, driver and hotel availability are unconfirmed. Check all three, then edit the start time and review again.</p>}
     {item.reasons.map((r, i) => <p key={i} className="text-amber-900">{r}</p>)}
@@ -100,15 +110,17 @@ function Combination({ item, names, inspect, active }: {
 
 const toggle = (ids: number[], id: number) => ids.includes(id) ? ids.filter(v => v !== id) : [...ids, id];
 const pageSize = 12;
-export function SmartStayPanel({ workflow, route, day, close, legacy }: {
+export function SmartStayPanel({ workflow, route, day, close, legacy, initial }: {
+  initial?: number[];
   workflow: SmartWorkflow; route: number; day: number; close: () => void; legacy: () => void;
 }) {
-  const state = useSmartStay(workflow.plan, route);
+  const state = useSmartStay(workflow.plan, route, initial);
   const { data, mode, reload, selected, policy, result, option, review, pending, error, notice, accepted, choose } = state;
   const [search, setSearch] = useState("");
   const [count, setCount] = useState(pageSize);
   const [dayNumber, setDayNumber] = useState(day);
   const [expanded, setExpanded] = useState(false);
+  const [mobileReview, setMobileReview] = useState(false);
   const reviewPanel = useRef<HTMLDivElement>(null);
   const candidates = data?.candidates ?? [];
   const limit = data?.selectionLimit ?? 5;
@@ -135,7 +147,10 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
       return;
     }
     try {
-      if (await workflow.commit(route, review.reviewId, false, review.removalIds, review.consent)) close();
+      if (await workflow.commit(route, review.reviewId, false, review.removalIds, review.consent)) {
+        stayRequests(workflow.plan, route, review.reviewId, selected);
+        close();
+      }
     } catch (e) { state.fail(e); }
   }
   return <>
@@ -155,10 +170,16 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
     {error && <div role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-900">{error}
       <Button variant="link" type="button" disabled={workflow.busy} onClick={() => reload()}>Refresh stay</Button></div>}
     {!data && pending && <div role="status" className="animate-pulse rounded-xl bg-slate-50 p-8 text-center text-sm">{pending}</div>}
-    {data && current && <div className="grid min-h-0 min-w-0 gap-4 overflow-y-auto lg:grid-cols-[minmax(20rem,2fr)_minmax(0,5fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
-      <div className="min-w-0 pr-1 lg:min-h-0 lg:overflow-y-auto">
+    {data && current && <div className="flex shrink-0 gap-2 lg:hidden" role="group" aria-label="Smart Add panels">
+      <Button type="button" size="sm" aria-pressed={!mobileReview} variant={mobileReview ? "outline" : "default"}
+        onClick={() => setMobileReview(false)}>Hotspots</Button>
+      <Button type="button" size="sm" aria-pressed={mobileReview} variant={mobileReview ? "default" : "outline"}
+        onClick={() => setMobileReview(true)}>Review days ({selected.length})</Button>
+    </div>}
+    {data && current && <div className="grid min-h-0 min-w-0 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-4 overflow-hidden break-words lg:grid-cols-[minmax(20rem,2fr)_minmax(0,5fr)]">
+      <div className={"min-w-0 min-h-0 overflow-y-auto pr-1 lg:block " + (mobileReview ? "hidden" : "")}>
         <fieldset aria-label="Remaining hotspots" disabled={workflow.busy || !data.actions.compare} className="min-w-0 space-y-2">
-          <div className="sticky top-0 z-10 space-y-2 bg-background pb-1">
+          <div className="top-0 z-10 space-y-2 bg-background pb-1 lg:sticky">
             <p className="text-sm font-semibold">{data.total} remaining · {data.requestable} available to check</p>
             {data.recommendedFitCount != null && data.requestable > 0 && <p className="text-xs text-slate-700">
               {data.recommendedFitCount > 0
@@ -181,7 +202,7 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
           {visible.length > count && <Button type="button" variant="outline" onClick={() => setCount(count + pageSize)}>More hotspots</Button>}
         </fieldset>
       </div>
-      <div className="min-w-0 pr-1 lg:min-h-0 lg:overflow-y-auto">
+      <div className={"min-w-0 min-h-0 overflow-y-auto pr-1 lg:block " + (mobileReview ? "" : "hidden")}>
         {!data.actions.compare && <p role="status">Comparison is unavailable. Open Classic Smart Add to check this day.</p>}
         <fieldset aria-label="Stay review" disabled={workflow.busy} className="min-w-0 space-y-3">
           <div className="rounded-xl border bg-slate-50 p-3 text-sm">
@@ -214,7 +235,7 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
             {result.limited && <p className="text-xs text-amber-900">Search incomplete. Some combinations still need checking.</p>}
             <div className="grid gap-2 xl:grid-cols-2">
               {result.options.slice(0, expanded ? undefined : 4).map((item, i) => <Combination key={item.optionId || i}
-                item={item} names={names} inspect={() => inspect(item)} active={option === item} />)}
+                item={item} days={days} names={names} inspect={() => inspect(item)} active={option === item} />)}
             </div>
             {result.options.length > 4 && <Button type="button" variant="outline" size="sm" aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer" : "Show all " + result.options.length + " combinations"}</Button>}
@@ -228,16 +249,20 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
                 return <button className={"min-w-32 flex-1 rounded-xl border p-2 text-left text-xs " +
                   (d === current ? "border-violet-600 bg-violet-50 text-violet-950" : "bg-white")} type="button" key={d.routeId}
                   aria-pressed={d === current} onClick={() => setDayNumber(d.day)}>
-                  <strong>Day {d.day}</strong> · {d.date}
+                  <strong>Day {d.day}</strong> · {d.date} · Route {d.routeId}
+                  <span className="block">{d.pickup} → {d.destination}</span>
                   <span className="block">{changed ? "Proposed" : d.protectedBy.length ? "Protected" : review ? "Unchanged" : "Saved"} · Start {clock(proposal?.start ?? d.start)}</span>
                   <span className="block">{proposal ? proposal.spare + " min to target (proposed)" : d.spareMinutes == null ? "Arrival unknown" : d.spareMinutes + " min to target (saved)"}</span>
                 </button>;
               })}
             </div>
+            {current.roadDiscovery?.code === "ROAD_CORRIDOR" && <p className="text-xs">On the way · {current.roadDiscovery.matched} within the road corridor · {current.roadDiscovery.outside} outside</p>}
             {current.corridorWarning && !current.warnings.includes(current.corridorWarning) && <p className="text-xs text-amber-900">{current.corridorWarning}</p>}
             {current.protectedBy.map(r => <p className="text-xs text-amber-900" key={r}>{r}</p>)}
-            {!change && workflow.quote && <LearnRouteMap key={current.routeId} context={{ quoteId: workflow.quote, day: current.day, versions: [] }} />}
-            {change && review ? <SmartArrangementReview key={review.reviewId + "/" + dayNumber} review={{ ...review, changes: [change] }} reload={() => reload()} />
+            {!change && workflow.quote && <LearnRouteMap key={"map-" + current.routeId} context={{ quoteId: workflow.quote, day: current.day, versions: [] }} />}
+            {change && review && option ? <SmartArrangementReview key={option.optionId + "/" + dayNumber} review={{ ...review, changes: [change] }}
+              showCosts={canViewItineraryCostBreakdown()} times={option.days.find(d => d.day === dayNumber)}
+              reload={() => { if (!pending) void state.inspect(option, true); }} />
               : <SmartAddTimeline key={current.routeId} dayNumber={current.day} before={current} review={null} reload={() => reload()} />}
           </div>
         </fieldset>
@@ -245,12 +270,12 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
     </div>}
     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-2">
       <span className="mr-auto text-sm font-medium" role="status">{selected.length} requested</span>
-      {review && <label className="flex items-center gap-2 text-sm font-medium">
-        <input type="checkbox" checked={accepted} disabled={workflow.busy} onChange={e => state.setAccepted(e.target.checked)} />
+      {review && <label className={"items-center gap-2 text-sm font-medium lg:flex " + (mobileReview ? "flex" : "hidden")}>
+        <input type="checkbox" checked={accepted} disabled={!ready} onChange={e => state.setAccepted(e.target.checked)} />
         I approve this route{option?.removed.length ? " · " + option.removed.length + " removed" : ""}{option?.moves.length ? " · " + option.moves.length + " moved" : ""}
       </label>}
       <Button type="button" variant="outline" disabled={workflow.busy} onClick={close}>Cancel</Button>
-      <Button type="button" disabled={!ready || !accepted} onClick={confirm}>
+      <Button type="button" className={mobileReview ? "" : "hidden lg:inline-flex"} disabled={!ready || !accepted} onClick={confirm}>
         {workflow.busy ? "Saving…" : "Confirm " + (review?.consent?.included.length ?? 0) + " of " + selected.length}
       </Button>
     </div>
