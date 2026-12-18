@@ -49,6 +49,8 @@ export type StayVenue = Pick<Suggestion, "id" | "name" | "gallery" | "type" | "p
     day: number; routeId: number; date: string; entranceId: number; duration: number | null;
     windows: Suggestion["windows"]; hours: string; pin: string; code: string; reason: string;
     requestable: boolean; membership: string[];
+    fit?: "provisional" | "conditional" | "limited" | "unavailable" | "no-fit";
+    detourMinutes?: number; detourKm?: number;
   }[];
 };
 export type StayDay = SmartDay & {
@@ -58,7 +60,7 @@ export type StayDay = SmartDay & {
 export type StaySuggestions = {
   mode: StayMode; anchorRouteId: number; sessionId: number; expiresAt: string; baseline: string;
   beforeDays: StayDay[]; total: number; offset: number; selectionLimit: number; requestable: number;
-  candidates: StayVenue[]; recommendedIds: number[]; actions: { compare: boolean };
+  candidates: StayVenue[]; recommendedIds: number[]; recommendedFitCount?: number; actions: { compare: boolean };
 };
 export type StayRequest = {
   sessionId: number; mode: StayMode; requestVersion: number; requestedIds: number[];
@@ -70,7 +72,9 @@ export type StayOption = {
   moves: { id: number; name: string; from: number; to: number; rowId: number }[];
   removed: { id: number; name: string; day: number; rowId: number }[];
   retained: number; km: number | null; minutes: number | null; deltaKm: number | null; deltaMinutes: number | null;
-  days: {day: number; arrival: number; spare: number; start: number; originalStart: number}[];
+  omitted?: { id: number; name: string; reason: string }[];
+  days: {day: number; arrival: number; spare: number; start: number; originalStart: number;
+    earlierMinutes?: number; waitingMinutes?: number; savedWaitingMinutes?: number | null}[];
 };
 export type StayOptions = Pick<StayRequest, "requestVersion" | "requestedIds"> & { limited: boolean; options: StayOption[] };
 export type StayConsent = { optionId: string; included: number[]; moves: { rowId: number; to: number }[] };

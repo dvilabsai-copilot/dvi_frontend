@@ -35,3 +35,16 @@ it("shows matching road geometry alongside saved distances without plotting unma
   expect(within(figure).getByText("Road geometry unavailable for this saved leg")).toBeVisible();
   expect(within(figure).getByText("Drive 16:40–16:50 · 0.9 km")).toBeVisible();
 });
+
+it("keeps verified legs and explains an unresolved hotel pin without linking through it", async () => {
+  const pin = {name:"Airport",kind:"start",point:{lon:80,lat:12},start:480,end:480,incoming:null,hotspotId:null};
+  vi.mocked(api).mockResolvedValueOnce({note:"Check the overnight hotel location.",
+    stops:[pin,{...pin,name:"Museum",kind:"visit",point:{lon:80.2,lat:12}}, {...pin,kind:"end",name:"Overnight",point:null}],
+    legs:[{coordinates:[[80,12],[80.2,12]],km:24},null]});
+  render(<LearnRouteMap context={{quoteId:"QA",day:1,versions:[]}}/>);
+  fireEvent.click(screen.getByRole("button",{name:"Show Map"}));
+  expect(await screen.findByText("Check the overnight hotel location.")).toBeVisible();
+  expect(screen.getByText(/Partial map/)).toBeVisible();
+  expect(screen.getByText("Coordinates unavailable")).toBeVisible();
+  expect(screen.getByText(/OpenStreetMap contributors/)).toBeVisible();
+});

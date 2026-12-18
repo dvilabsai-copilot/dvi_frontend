@@ -133,7 +133,8 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-600">
           {roads === undefined ? <span role="status">Loading driving route…</span> : !roads?.some(Boolean) ?
             <><span>Road geometry unavailable for this route.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
-            <><span>{roads.some(road => road?.estimated) ? "Dashed roads show current estimates · OSRM" : "Driving route · OSRM"}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
+            <>{saved && roads.some(road => !road) && <span className="text-amber-800">Partial map · missing road segments are left blank.</span>}
+              <span>{roads.some(road => road?.estimated) ? "Dashed roads show current estimates · OSRM" : "Driving route · OSRM"}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
         </div>
       </div>
       <ol aria-label="Map stops in route order" className="space-y-1">
@@ -144,7 +145,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
           return <li key={i} className={`flex gap-2 rounded-md px-2 py-1.5 text-sm ${inserted ? highlight : ''}`}>
             <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
               style={{ backgroundColor: inserted ? accent : '#403773' }}>{labels[i]}</span>
-            <div><p className="font-semibold">{stop.name} {saved && stop.kind === 'visit' && !inserted && <span className="text-xs text-slate-600">Automatic</span>} {inserted && <span className={overLimit ? 'text-xs text-red-800' : 'text-xs text-emerald-800'}>{saved ? 'Manual' : overLimit ? 'Proposed · Over limit' : 'Inserted'}</span>}</p>
+            <div><p className="font-semibold">{stop.name}  {inserted && <span className={overLimit ? 'text-xs text-red-800' : 'text-xs text-emerald-800'}>{saved ? 'Manual' : overLimit ? 'Proposed · Over limit' : 'Inserted'}</span>}</p>
               <p className="tabular-nums">{time(stop.start)}{stop.end !== stop.start && '–' + time(stop.end)}</p>
               {stop.incoming && <p className="text-xs text-slate-600">Drive {time(stop.incoming.start)}–{time(stop.incoming.end)}{stop.incoming.km != null && ` · ${stop.incoming.km} km`}</p>}
               {saved && i > 0 && !road && <p className="text-xs text-slate-600">Road geometry unavailable for this saved leg</p>}

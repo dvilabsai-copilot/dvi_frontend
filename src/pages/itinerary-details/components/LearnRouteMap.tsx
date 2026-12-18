@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { LearnMapContext } from "@/services/itinerary";
 import { ProposedRouteMap, type MapStop, type RoadShape } from "./ProposedRouteMap";
 
-type Result = { stops: MapStop[]; legs: (RoadShape | null)[] | null };
+type Result = { note?: string; stops: MapStop[]; legs: (RoadShape | null)[] | null };
 const clock = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
 
 export function MapVersion({ url }: { url: string }) {
@@ -23,9 +23,12 @@ export function MapVersion({ url }: { url: string }) {
   const retry = () => setAttempt(n => n + 1);
   if (failed) return <p role="status">Route map unavailable. <button className="underline" onClick={retry}>Retry map</button></p>;
   if (!data) return <p role="status">Loading route map…</p>;
-  if (!data.stops.length) return <p>No saved stops for this route.</p>;
-  return <ProposedRouteMap saved mapId={url.endsWith("-before") ? "learn-route-map-before" : undefined}
-    stops={data.stops} roads={data.legs} clock={clock} onRetry={retry} />;
+  if (!data.stops.length) return <p>{data.note || "No saved stops for this route."}</p>;
+  return <>
+    {data.note && <p role="status" className="mb-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{data.note}</p>}
+    <ProposedRouteMap saved mapId={url.endsWith("-before") ? "learn-route-map-before" : undefined}
+    stops={data.stops} roads={data.legs} clock={clock} onRetry={retry} />
+  </>;
 }
 
 export function LearnRouteMap({ context }: { context: LearnMapContext }) {

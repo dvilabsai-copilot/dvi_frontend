@@ -134,3 +134,21 @@ it("labels a legacy check separately and keeps the original map without an inven
   expect(screen.queryByText(/This save has no recorded reasons/)).toBeNull();
   expect(screen.queryByText("Compare")).toBeNull();
 });
+
+it("runs a legacy check only on request and never treats a complete stay with no rejections as legacy", async () => {
+  vi.mocked(api).mockReset().mockResolvedValue({stops:[],legs:[]});
+  const selection = {source:"saved",version:null,runId:null,needsSkipCheck:true,history:[],selected:[],rejected:[],
+    metrics:{km:0,driveMinutes:0,waitingMinutes:0,arrival:0,marginMinutes:0}};
+  const context={quoteId:"QA",day:2,versions:[]};
+  const view = render(<LearnSelectedRoute context={context} selection={selection}/>);
+  expect(await screen.findByText("No saved stops for this route.")).toBeVisible();
+  expect(api).toHaveBeenCalledTimes(1);
+  vi.mocked(api).mockResolvedValueOnce({selection:{...selection,needsSkipCheck:false,skipCheckAt:new Date().toISOString(),
+    rejected:[{id:1,name:"Museum",reason:"Day 2 needs an earlier pickup."}]}});
+  fireEvent.click(screen.getByText("Check other hotspots"));
+  expect(await screen.findByText("Day 2 needs an earlier pickup.")).toBeVisible();
+  expect(api).toHaveBeenLastCalledWith("itineraries/hotspot-scenario-md/QA/check-skips/2",expect.objectContaining({method:"POST"}));
+  view.rerender(<LearnSelectedRoute context={context} selection={{...selection,version:"stay-v2"}}/>);
+  expect(screen.queryByText("Check other hotspots")).toBeNull();
+  expect(screen.queryByText("Museum")).toBeNull();
+});

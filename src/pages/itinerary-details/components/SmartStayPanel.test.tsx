@@ -128,3 +128,25 @@ it("discards a late search after Clear even when the client ignores cancellation
   expect(screen.queryByRole("button",{name:"Review Stop 2"})).toBeNull();
   expect(commit).not.toHaveBeenCalled();
 });
+
+it("shows measured detours, omitted reasons and the reviewed margin on the changed date", async () => {
+  const first = stay.candidates[0];
+  vi.mocked(smartAdd.stay).mockResolvedValueOnce({ ...stay, recommendedFitCount: 2,
+    candidates: [{ ...first, availability: [{...first.availability[0], detourKm: 0.7, detourMinutes: 0, fit: "provisional"}] },
+      ...stay.candidates.slice(1)] });
+  vi.mocked(smartAdd.options).mockImplementation(async (_p,_r,{requestVersion, requestedIds}) => ({
+    requestVersion,requestedIds,limited:false,options:[{...item([1]),missing:[2],
+      omitted:[{id:2,name:"Stop 2",reason:"Closes before the proposed arrival."}],
+      days:[{day:2,start:480,originalStart:480,arrival:1170,spare:10,waitingMinutes:0,savedWaitingMinutes:25}]}],
+  }));
+  await open();
+  expect(screen.getByText(/Minimum detour 0 min · 0.7 km/)).toBeVisible();
+  fireEvent.click(check(1));
+  fireEvent.click(check(2));
+  fireEvent.click(await screen.findByRole("button",{name:"Review Stop 1"},{timeout:3000}));
+  expect(await screen.findByText("10 min to target (proposed)")).toBeVisible();
+  expect(screen.getByText(/Closes before the proposed arrival/)).toBeVisible();
+  expect(screen.getByText("Waiting · 25 → 0 min")).toBeVisible();
+  expect(check(2)).toBeChecked();
+  expect(screen.getByText("Confirm 1 of 2")).toBeDisabled();
+});
