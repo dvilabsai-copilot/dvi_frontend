@@ -86,14 +86,14 @@ describe("DVI V7 edge-to-edge scene-only overlay", () => {
     tick(ARRIVAL_MS);
     const rollingCar = document.querySelector(".dvi-cinema-rolling-car");
     expect(rollingCar).not.toBeNull();
-    expect(screen.getByText("Munnar")).toBeTruthy();
+    expect(document.querySelector("[data-road-stop]")).toBeNull();
     expect(document.querySelector('[data-scenery="hills"][data-active="true"] .dvi-cinema-fog')).not.toBeNull();
     tick(ROAD_SCENE_MS);
-    expect(screen.getByText("Alleppey")).toBeTruthy();
+    expect(document.querySelector("[data-road-stop] strong")?.textContent).toBe("Alleppey");
     expect(document.querySelector('[data-scenery="backwaters"][data-active="true"]')).not.toBeNull();
     expect(document.querySelector(".dvi-cinema-rolling-car")).toBe(rollingCar);
     tick(ROAD_SCENE_MS);
-    expect(screen.getByText("Madurai Airport")).toBeTruthy();
+    expect(document.querySelector("[data-road-stop]")).toBeNull();
     expect(document.querySelector('[data-scenery="city"][data-active="true"]')).not.toBeNull();
     act(() => { awaitDviJourneyDetails("A"); completeDviJourneyForDetails("A"); });
     expect(document.querySelector('[data-scenery="airport-sunset"]')).not.toBeNull();

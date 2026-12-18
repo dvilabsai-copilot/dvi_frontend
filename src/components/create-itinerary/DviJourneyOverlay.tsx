@@ -39,8 +39,14 @@ function RoadBackdrop({ stops, destinations, place, reduced }: { stops: string[]
     return () => window.clearInterval(timer);
   }, [reduced, stops.length]);
 
-  const activeStop = stops[reduced ? 0 : index];
-  const activeDestination = destinations[index % destinations.length];
+  const isDestination = (stop: string) =>
+    destinations.some(destination => destination.toLowerCase() === stop.toLowerCase());
+  const activeStop = reduced
+    ? stops.find(isDestination) ?? stops[0]
+    : stops[index];
+  const activeDestination = destinations.find(
+    destination => destination.toLowerCase() === activeStop?.toLowerCase()
+  );
   const activeScenery = roadScenery(activeStop ?? place);
   const greeting = activeDestination ? destinationGreetings[roadScenery(activeDestination)] : null;
   const scenery = new Set(stops.map(roadScenery));
