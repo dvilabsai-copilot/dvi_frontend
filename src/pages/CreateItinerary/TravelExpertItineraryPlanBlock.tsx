@@ -2080,7 +2080,7 @@ const transportRouting = useTransportTripRouting({
       {hideTravelExpertCabsDetails && (
         <>
 <div className="dvi-trip-type-stack" data-locked={isAgentLocked ? "true" : "false"}>
-<TransportTripTypeControl explicitModesEnabled={import.meta.env.VITE_ENABLE_EXPLICIT_TRANSPORT_MODES === "true" || (import.meta.env.DEV && typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname))}
+<TransportTripTypeControl explicitModesEnabled={import.meta.env.VITE_ENABLE_EXPLICIT_TRANSPORT_MODES !== "false"}
           value={transportRouting.tripType}
           onChange={transportRouting.changeTripType}
           partnerLocked={isAgentLocked}
