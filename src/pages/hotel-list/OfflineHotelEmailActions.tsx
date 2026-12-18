@@ -22,14 +22,18 @@ type EmailTarget = {
 };
 
 type VoucherContact = { email: string; phone: string };
-// DVI SCRUM-466 selected primary recipient and preview notes
+// DVI SCRUM-466 selected hotel recipients and preview notes
 type SendMode = "selected" | "all";
-type VoucherToSend = OfflineVoucherStay & { version: number; recipientEmail?: string };
+type VoucherToSend = OfflineVoucherStay & { version: number; recipientEmails?: string[] };
+
+function uniqueVoucherEmails(emails: string[]): string[] {
+  return [...new Map(emails.map(email => [email.trim().toLowerCase(), email.trim()])).values()].filter(Boolean);
+}
 
 function savedVoucherFor({ stay, details, savedVersion, hasDraft }: EmailTarget, mode: SendMode): VoucherToSend | undefined {
-  const recipientEmail = details.emails[0]?.trim();
-  if (hasDraft || savedVersion === undefined || !(mode === "selected" ? recipientEmail : details.emails.some(email => email.trim()))) return;
-  return { ...offlineVoucherStay(stay), version: savedVersion, ...(mode === "selected" ? { recipientEmail } : {}) };
+  const recipientEmails = uniqueVoucherEmails(details.emails);
+  if (hasDraft || savedVersion === undefined || !recipientEmails.length) return;
+  return { ...offlineVoucherStay(stay), version: savedVersion, ...(mode === "selected" ? { recipientEmails } : {}) };
 }
 
 type EmailActionsProps = {
@@ -451,7 +455,7 @@ export function OfflineHotelEmailActions({
             emails: [email.trim(), ...details.emails.filter((address) => address.trim()).slice(1)],
             phone: phone.trim(),
           }, savedVersion ?? 0);
-          vouchers.push({ ...offlineVoucherStay(stay), version: saved.version, ...(sendMode === "selected" ? { recipientEmail: email.trim() } : {}) });
+          vouchers.push({ ...offlineVoucherStay(stay), version: saved.version, ...(sendMode === "selected" ? { recipientEmails: uniqueVoucherEmails(saved.details.emails) } : {}) });
         } catch (error) {
           errors[offlineBookingKey(stay)] = error instanceof Error ? error.message : "Unable to save this booking.";
         }
@@ -473,7 +477,7 @@ export function OfflineHotelEmailActions({
       {sendTarget && createPortal(
         <div className={styles.hotelSendActions} role="group" aria-label="Send hotel vouchers">
           <Button type="button" variant="outline" size="sm" className={styles.emailOutline}
-            disabled={saving || sending || !selected.length} title="Send only to the primary email of each checked hotel, without automatic CC" onClick={(event) => void send(selected, event.currentTarget, "selected")}>
+            disabled={saving || sending || !selected.length} title="Send to all saved email addresses of each checked hotel, without automatic CC" onClick={(event) => void send(selected, event.currentTarget, "selected")}>
             {sending && sendMode === "selected" ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Mail aria-hidden="true" />} {sending && sendMode === "selected" ? "Sending selected…" : `Send to Selected (${selected.length})`}
           </Button>
           <Button type="button" size="sm" className={styles.save}
@@ -525,8 +529,8 @@ export function OfflineHotelEmailActions({
                           onChange={(event) => setContactEdits({ ...contactEdits, [key]: { ...contact, phone: event.target.value } })} />
                       </label>
                     </div>
-                    {sendMode === "all" && otherEmails.length > 0 && <p className={styles.contactDates}>Also sending to {otherEmails.join(", ")}</p>}
-                    {sendMode === "selected" && <p className={styles.contactDates}>Only this primary email will receive the voucher.</p>}
+                    {otherEmails.length > 0 && <p className={styles.contactDates}>Also sending to {otherEmails.join(", ")}</p>}
+                    {sendMode === "selected" && <p className={styles.contactDates}>All saved hotel email addresses will receive the voucher.</p>}
                     {contactErrors[key] && <p role="alert" className={styles.error}>{contactErrors[key]}</p>}
                   </fieldset>
                 </li>;
