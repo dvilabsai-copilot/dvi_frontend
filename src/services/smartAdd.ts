@@ -37,12 +37,53 @@ export type Suggestions = {
 };
 export type Capability = {
   enabled: boolean;
+  staySmartAddV2?: boolean;
   wholeTrip?: boolean;
   undo?: { applicationId: number; routeId: number; reviewId?: number } | null;
   restoredApplicationId?: number;
 };
+export type StayMode = "stay" | "day";
+export type StayVenue = Pick<Suggestion, "id" | "name" | "gallery" | "type" | "priority"> & {
+  requestable: boolean;
+  availability: {
+    day: number; routeId: number; date: string; entranceId: number; duration: number | null;
+    windows: Suggestion["windows"]; hours: string; pin: string; code: string; reason: string;
+    requestable: boolean; membership: string[];
+  }[];
+};
+export type StayDay = SmartDay & {
+  routeId: number; start: number; spareMinutes: number | null; protectedBy: string[]; corridorWarning?: string;
+  controls: NonNullable<Suggestions["current"]>;
+};
+export type StaySuggestions = {
+  mode: StayMode; anchorRouteId: number; sessionId: number; expiresAt: string; baseline: string;
+  beforeDays: StayDay[]; total: number; offset: number; selectionLimit: number; requestable: number;
+  candidates: StayVenue[]; recommendedIds: number[]; actions: { compare: boolean };
+};
+export type StayRequest = {
+  sessionId: number; mode: StayMode; requestVersion: number; requestedIds: number[];
+  allowMoves: boolean; earlier: boolean; release: number[];
+};
+export type StayOption = {
+  optionId: string; status: "trial" | "conditional" | "limited" | "unavailable";
+  included: number[]; missing: number[]; reasons: string[];
+  moves: { id: number; name: string; from: number; to: number; rowId: number }[];
+  removed: { id: number; name: string; day: number; rowId: number }[];
+  retained: number; km: number | null; minutes: number | null; deltaKm: number | null; deltaMinutes: number | null;
+  days: {day: number; arrival: number; spare: number; start: number; originalStart: number}[];
+};
+export type StayOptions = Pick<StayRequest, "requestVersion" | "requestedIds"> & { limited: boolean; options: StayOption[] };
+export type StayConsent = { optionId: string; included: number[]; moves: { rowId: number; to: number }[] };
+export type StayReview = Review & { consent?: StayConsent };
 const path = (plan: number, route: number) => "itineraries/" + plan + "/routes/" + route + "/smart-add/";
 export const smartAdd = {
+  stay: (plan: number, route: number, mode: StayMode, signal: AbortSignal, sessionId?: number, offset = 0): Promise<StaySuggestions> =>
+    api(path(plan, route) + "stay/suggestions", { method: "POST", body: { mode, sessionId, offset, limit: 50 }, signal }),
+  options: (plan: number, route: number, body: StayRequest, signal: AbortSignal): Promise<StayOptions> =>
+    api(path(plan, route) + "stay/options", { method: "POST", body, signal }),
+  review: (plan: number, route: number, sessionId: number, requestVersion: number, optionId: string, signal: AbortSignal): Promise<StayReview> =>
+    api(path(plan, route) + "stay/options/" + encodeURIComponent(optionId) + "/review",
+      { method: "POST", body: { sessionId, requestVersion }, signal }),
   capability: (plan: number, signal: AbortSignal): Promise<Capability> => api("itineraries/" + plan + "/smart-add", { signal }),
   suggestions: (plan: number, route: number, signal: AbortSignal): Promise<Suggestions> =>
     api(path(plan, route) + "suggestions", { method: "POST", body: { targetCount: 4, maxCandidates: 8 }, signal }),
@@ -53,7 +94,7 @@ export const smartAdd = {
     api(path(plan,route) + "arrange", {method:"POST",body:{sessionId,selectedHotspotIds,requestVersion,release,across},signal}),
   preview: (plan: number, route: number, sessionId: number, selectedHotspotIds: number[], requestVersion: number, signal: AbortSignal): Promise<Review> =>
     api(path(plan, route) + "preview", { method: "POST", body: { sessionId, selectedHotspotIds, requestVersion }, signal }),
-  commit: (plan: number, route: number, id: number, undo: boolean, approvedRemovals?: number[]): Promise<{ id: number }> =>
+  commit: (plan: number, route: number, id: number, undo: boolean, approvedRemovals?: number[], consent?: StayConsent): Promise<{ id: number }> =>
     api(path(plan, route) + (undo ? "applications/" + id + "/undo" : "reviews/" + id + "/confirm"),
-      { method: "POST", body: { confirmed: true, ...(approvedRemovals?.length && {approvedRemovals}) }, signal: AbortSignal.timeout(25000) }),
+      { method: "POST", body: { confirmed: true, ...(approvedRemovals?.length && {approvedRemovals}), ...(consent && { consent }) }, signal: AbortSignal.timeout(25000) }),
 };

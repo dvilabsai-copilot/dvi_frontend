@@ -9,8 +9,9 @@ const duration = (m: number) => (m < 0 ? "−" : "") + Math.floor(Math.abs(m) / 
 const total = (day: SmartDay, field: "km" | "road") => day.timeline.reduce((n,r) => n + (r[field] || 0), 0);
 const money = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR" });
 
-export function SmartAddTimeline({ dayNumber, before, review, reload }: {
+export function SmartAddTimeline({ dayNumber, before, review, reload, movedIds = [] }: {
   dayNumber: number; before: SmartDay; review: Review | null; reload: () => void;
+  movedIds?: number[];
 }) {
   const [map, setMap] = useState(false);
   const after = review?.feasible ? review.after : undefined;
@@ -24,7 +25,7 @@ export function SmartAddTimeline({ dayNumber, before, review, reload }: {
   return <section className="min-w-0 space-y-3" aria-label="Day comparison">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">
-        {after ? `Proposed Day ${dayNumber} · ${visitCount} total ${visitLabel} (${additions.length} new)`
+        {after ? `Proposed Day ${dayNumber} · ${visitCount} total ${visitLabel} (${additions.length - movedIds.length} new${movedIds.length ? ", " + movedIds.length + " moved" : ""})`
           : `Saved Day ${dayNumber} · ${visitCount} ${visitLabel}`}
       </h3>
       {after?.mapStops && <Button type="button" variant="outline" size="sm" aria-expanded={map} onClick={() => setMap(!map)}>
@@ -48,11 +49,11 @@ export function SmartAddTimeline({ dayNumber, before, review, reload }: {
     {day.warnings.map(w => <p className="text-xs text-amber-900" key={w}>{w}</p>)}
     {after && <details><summary className="cursor-pointer text-sm font-medium text-violet-800">Saved timeline · {total(before,"km").toFixed(2)} km</summary>
       <Rows day={before} /></details>}
-    <Rows day={day} before={after ? before : undefined} additions={after ? additions : []} />
+    <Rows day={day} before={after ? before : undefined} additions={after ? additions : []} movedIds={movedIds} />
   </section>;
 }
 
-function Rows({ day, before, additions = [] }: { day: SmartDay; before?: SmartDay; additions?: number[] }) {
+function Rows({ day, before, additions = [], movedIds = [] }: { day: SmartDay; before?: SmartDay; additions?: number[]; movedIds?: number[] }) {
   return <ol className="divide-y rounded-xl border bg-white">
     {[...day.timeline].sort((a, b) => a.start - b.start || a.end - b.end).map((r,i) => {
       const added = r.hotspotId && additions.includes(r.hotspotId);
@@ -64,7 +65,7 @@ function Rows({ day, before, additions = [] }: { day: SmartDay; before?: SmartDa
         <div className="min-w-0">{r.kind === "Drive" && <ArrowRight className="mr-1 inline h-3 w-3" />}
           <span className={r.kind === "Visit" ? "font-semibold" : ""}>{r.name}</span>
           {r.km != null && <span> · {r.km.toFixed(2)} km</span>}
-          {added && <strong className="ml-2 rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] text-white">NEW</strong>}
+          {added && <strong className="ml-2 rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] text-white">{movedIds.includes(r.hotspotId) ? "MOVED" : "NEW"}</strong>}
           {!!r.openingWindows?.length && <span className="block text-slate-600">Open {r.openingWindows.map(window =>
             clock(window.start) + "–" + clock(window.end) + (window.lastEntry != null && window.lastEntry < window.end ? " (last entry " + clock(window.lastEntry) + ")" : "")).join(", ")}</span>}
           {moved && <span className="block text-amber-800">Previously {clock(old.start)}–{clock(old.end)}</span>}

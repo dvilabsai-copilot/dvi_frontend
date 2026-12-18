@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
+import { isImpersonationBrowserSession } from "@/lib/api";
 import type { LearnMapContext, LearnSelection } from "@/services/itinerary";
 import { MapVersion } from "./LearnRouteMap";
 import { RouteSummary, RouteSwitch, type RouteView } from "./RouteSummary";
@@ -43,7 +45,13 @@ export function LearnSelectedRoute({ context, selection }: { context: LearnMapCo
         <summary className="cursor-pointer font-semibold">{selection.skipCheckAt ? "Other hotspots checked for Day " :
           selection.rejected.length === 1 ? "Why this hotspot was not selected on Day " : "Why these hotspots were not selected on Day "}{context.day}</summary>
         <ul className="mt-2 divide-y divide-amber-100">{selection.rejected.map(stop => <li key={stop.id} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-4">
-          <strong>{stop.name}</strong><span className="text-slate-700">{stop.reason || "This save has no recorded reason for this hotspot."}</span>
+          <strong>{stop.name}</strong><span className="text-slate-700">{stop.reason || "This save has no recorded reason for this hotspot."}
+            {stop.id > 0 && /(?:missing|unknown|unavailable|review|needed).*(?:hours|coordinates|map pin)|(?:hours|coordinates|map pin).*(?:missing|unknown|unavailable|review|needed)/i.test(stop.reason) &&
+              getAuthenticatedRole() === 1 && !isImpersonationBrowserSession() &&
+              <a className="mt-1 block text-violet-800 underline" href={"/hotspots/" + stop.id + "/edit"} target="_blank" rel="noopener noreferrer">
+                Review {stop.name} in Hotspots
+              </a>}
+          </span>
         </li>)}</ul>
       </details>}
       <h3 className="font-semibold">{missing && missing === selection.selected.length
