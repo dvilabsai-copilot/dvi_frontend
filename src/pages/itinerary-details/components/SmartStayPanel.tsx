@@ -7,6 +7,8 @@ import { hotspotService } from "@/services/hotspotService";
 import type { StayOption, StayVenue } from "@/services/smartAdd";
 import type { SmartWorkflow } from "../hooks/useSmartAdd";
 import { useSmartStay } from "../hooks/useSmartStay";
+import { getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
+import { isImpersonationBrowserSession } from "@/lib/api";
 import { clock } from "../utils/smartAddTime";
 import { SmartArrangementReview } from "./SmartArrangementReview";
 import { SmartAddTimeline } from "./SmartAddTimeline";
@@ -17,6 +19,9 @@ function Venue({ item, checked, full, toggle }: { item: StayVenue; checked: bool
   const image = item.gallery[photo];
   const src = image && hotspotService.fileBase() + "/uploads/hotspot_gallery/" + encodeURIComponent(image);
   const available = item.availability.filter(a => a.requestable);
+  const measured = available.filter(a => a.detourMinutes != null);
+  const fit = available.filter(a => a.fit === "provisional");
+  const reviewPins = item.availability.filter(a => ["hours", "duration", "pin"].includes(a.code));
   const route = item.availability.some(a => a.membership.includes("road-corridor")) ? "On the way"
     : item.availability.some(a => a.membership.includes("via")) ? "Via stop" : item.type.replace(/_/g, " ");
   return <div className={"rounded-xl border p-2 text-xs leading-5 " + (checked ? "border-violet-600 bg-violet-50" : "bg-white")}>
@@ -33,18 +38,27 @@ function Venue({ item, checked, full, toggle }: { item: StayVenue; checked: bool
           <strong className="block text-sm text-slate-950">{item.name}</strong>
           <span className="capitalize">{route}</span>{item.priority > 0 && " · Priority " + item.priority}
           <span className="block">{[...new Set(item.availability.map(a => a.duration).filter(Boolean))].join(" / ") || "—"} min</span>
-          <span className={available.length ? "text-violet-800" : "text-amber-900"}>
+          {!!fit.length && <span className="block font-semibold text-emerald-800">
+            Fits individually · {fit.map(a => "Day " + a.day).join(", ")}
+          </span>}
+          {measured.map(a => <span key={a.routeId} className="block">Day {a.day} · Minimum detour {a.detourMinutes} min{a.detourKm != null && " · " + a.detourKm + " km"}</span>)}
+          {(!fit.length || fit.length !== available.length) && <span className={available.length ? "text-violet-800" : "text-amber-900"}>
             {available.length ? "Check " + available.map(a => "Day " + a.day + (a.code === "earlier" ? " (earlier start)" : "")).join(", ") : item.availability[0]?.reason}
-          </span>
+          </span>}
         </span>
         <input id={"venue-" + item.id} aria-label={item.name} className="mt-1 h-5 w-5 shrink-0 accent-violet-700" type="checkbox"
           checked={checked} disabled={!item.requestable || (full && !checked)} onChange={toggle} />
       </label>
     </div>
+    {!!reviewPins.length && getAuthenticatedRole() === 1 && !isImpersonationBrowserSession() &&
+      [...new Set(reviewPins.map(a => a.entranceId))].filter(id => id > 0).map(id =>
+        <a key={id} className="block text-violet-800 underline" href={"/hotspots/" + id + "/edit"} target="_blank" rel="noopener noreferrer">
+          Review {item.name} in Hotspots
+        </a>)}
     <details className="mt-1">
       <summary className="cursor-pointer text-slate-700">Opening hours and availability</summary>
       {item.availability.map(a => <p key={a.routeId} className="border-t py-1">
-        <strong>Day {a.day}</strong> · {a.windows.map(w => clock(w.start) + "–" + clock(w.end) +
+        <strong>Day {a.day}</strong> · {a.date} · {a.windows.map(w => clock(w.start) + "–" + clock(w.end) +
           (w.lastEntry != null && w.lastEntry < w.end ? " (last entry " + clock(w.lastEntry) + ")" : "")).join(", ") || "—"} · {a.hours}
         <span className="block text-slate-600">{a.reason}</span>
       </p>)}
@@ -64,16 +78,22 @@ function Combination({ item, names, inspect, active }: {
         onClick={inspect} aria-label={"Review " + names(item.included)}>Review <ChevronRight className="ml-1 h-4 w-4" /></Button>
         : <strong className="text-amber-900">{item.status === "conditional" ? "Conditional only" : item.status === "limited" ? "Search incomplete" : "No verified fit"}</strong>}
     </div>
-    {!!item.missing.length && <p className="text-slate-600">Omitted · {names(item.missing)}</p>}
+    {!!item.missing.length && <div className="text-slate-600">
+      <p>Omitted · {names(item.missing)}</p>
+      {item.omitted?.map(stop => <p key={stop.id}><strong>{stop.name}</strong> · {stop.reason}</p>)}
+    </div>}
     {(trial || item.status === "conditional") && <>
       <p>{item.retained} retained · {item.km ?? "—"} km{delta(item.deltaKm, "km")} · {item.minutes ?? "—"} min{delta(item.deltaMinutes, "min")}</p>
       {item.moves.map(m => <p key={m.rowId} className="font-semibold text-amber-900">Move {m.name} · Day {m.from} → Day {m.to}</p>)}
       {item.removed.map(m => <p key={m.rowId} className="font-semibold text-red-800">Remove {m.name} · Day {m.day}</p>)}
       {item.days.map(d => <p key={d.day}>Day {d.day} · {d.originalStart !== d.start &&
         <strong className="text-amber-900">Start {clock(d.originalStart)} → {clock(d.start)} · </strong>}
-        Arrival {clock(d.arrival)} · {d.spare} min to target</p>)}
+        Arrival {clock(d.arrival)} · {d.spare} min to target
+        {d.earlierMinutes != null && d.earlierMinutes > 0 && <span className="block">{d.earlierMinutes} min earlier departure</span>}
+        {d.waitingMinutes != null && <span className="block">Waiting · {d.savedWaitingMinutes != null && d.savedWaitingMinutes + " → "}{d.waitingMinutes} min</span>}
+      </p>)}
     </>}
-    {item.status === "conditional" && <p>Confirm pickup availability and edit the start time before requesting a new review.</p>}
+    {item.status === "conditional" && <p>Pickup, driver and hotel availability are unconfirmed. Check all three, then edit the start time and review again.</p>}
     {item.reasons.map((r, i) => <p key={i} className="text-amber-900">{r}</p>)}
   </div>;
 }
@@ -140,6 +160,11 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
         <fieldset aria-label="Remaining hotspots" disabled={workflow.busy || !data.actions.compare} className="min-w-0 space-y-2">
           <div className="sticky top-0 z-10 space-y-2 bg-background pb-1">
             <p className="text-sm font-semibold">{data.total} remaining · {data.requestable} available to check</p>
+            {data.recommendedFitCount != null && data.requestable > 0 && <p className="text-xs text-slate-700">
+              {data.recommendedFitCount > 0
+                ? data.recommendedFitCount + " fit together in the initial check. Review the route before saving."
+                : "No group verified yet. Choose stops to check them together."}
+            </p>}
             <input type="search" aria-label="Search hotspots" placeholder="Search hotspots" className="h-9 w-full rounded-lg border px-3 text-sm"
               value={search} onChange={e => { setSearch(e.target.value); setCount(pageSize); }} />
             <div className="flex flex-wrap gap-1">
@@ -168,7 +193,9 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
             </div>
             <details className="mt-2">
               <summary className="cursor-pointer font-medium">Existing visits · {controls.length} · {policy.release.length ? policy.release.length + " may be replaced" : "Keep all"}</summary>
-              <p className="my-2 text-xs">Only checked visits may be replaced. You will approve the exact changes separately.</p>
+              <p className="my-2 text-xs">{auto.length
+                ? "Only checked visits may be replaced. You will approve the exact changes separately."
+                : "Saved visits are protected. Only confirmed automatic selections can be moved or replaced."}</p>
               <div className="grid gap-2 sm:grid-cols-2">{controls.map(c =>
                 <label key={c.rowId} className="flex items-center gap-2 rounded-lg border bg-white p-2 text-xs">
                   {c.locked || !c.auto ? <LockKeyhole aria-label="Locked" className="h-4 w-4 shrink-0" /> :
@@ -182,7 +209,8 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
           {!!selected.length && <p className="text-sm font-medium text-violet-950">Requested · {names(selected)}</p>}
           {pending && <p role="status" className="text-sm text-violet-800">{pending}</p>}
           {result && <section className="space-y-2">
-            <h3 className="text-sm font-semibold">{result.options.length} combinations · Select one to verify the route</h3>
+            <h3 className="text-sm font-semibold">{result.options.length} combinations · {result.options.some(v => v.status === "trial")
+              ? "Select one to verify the route" : "No route ready for review"}</h3>
             {result.limited && <p className="text-xs text-amber-900">Search incomplete. Some combinations still need checking.</p>}
             <div className="grid gap-2 xl:grid-cols-2">
               {result.options.slice(0, expanded ? undefined : 4).map((item, i) => <Combination key={item.optionId || i}
@@ -196,12 +224,13 @@ export function SmartStayPanel({ workflow, route, day, close, legacy }: {
             <div className="flex flex-wrap gap-2" aria-label="Travel days" role="group">
               {days.map(d => {
                 const changed = review?.changes?.find(c => c.day === d.day);
+                const proposal = changed && option?.days.find(item => item.day === d.day);
                 return <button className={"min-w-32 flex-1 rounded-xl border p-2 text-left text-xs " +
                   (d === current ? "border-violet-600 bg-violet-50 text-violet-950" : "bg-white")} type="button" key={d.routeId}
                   aria-pressed={d === current} onClick={() => setDayNumber(d.day)}>
                   <strong>Day {d.day}</strong> · {d.date}
-                  <span className="block">{changed ? "Proposed" : d.protectedBy.length ? "Protected" : review ? "Unchanged" : "Saved"} · Start {clock(d.start)}</span>
-                  <span className="block">{d.spareMinutes == null ? "Arrival unknown" : d.spareMinutes + " min to target (saved)"}</span>
+                  <span className="block">{changed ? "Proposed" : d.protectedBy.length ? "Protected" : review ? "Unchanged" : "Saved"} · Start {clock(proposal?.start ?? d.start)}</span>
+                  <span className="block">{proposal ? proposal.spare + " min to target (proposed)" : d.spareMinutes == null ? "Arrival unknown" : d.spareMinutes + " min to target (saved)"}</span>
                 </button>;
               })}
             </div>

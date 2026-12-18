@@ -1,14 +1,28 @@
 import { useState } from "react";
 import { getAuthenticatedRole } from "@/lib/itinerary-cost-visibility";
 import { isImpersonationBrowserSession } from "@/lib/api";
-import type { LearnMapContext, LearnSelection } from "@/services/itinerary";
+import { ItineraryService, type LearnMapContext, type LearnSelection } from "@/services/itinerary";
 import { MapVersion } from "./LearnRouteMap";
 import { RouteSummary, RouteSwitch, type RouteView } from "./RouteSummary";
 
-export function LearnSelectedRoute({ context, selection }: { context: LearnMapContext; selection: LearnSelection }) {
+export function LearnSelectedRoute({ context, selection: saved }: { context: LearnMapContext; selection: LearnSelection }) {
   const [view, setView] = useState<RouteView>("after");
+  const [check, setCheck] = useState<{ original: LearnSelection; result: LearnSelection }>();
+  const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
+  const selection = check?.original === saved ? check.result : saved;
+  const legacy = !["3", "swap-1", "stay-v2"].includes(selection.version ?? "");
+  async function recheck() {
+    if (status === "loading") return;
+    setStatus("loading");
+    try {
+      const response = await ItineraryService.checkOtherHotspots(context.quoteId, context.day);
+      if (!response.selection) throw new Error("Missing selection");
+      setCheck({ original: saved, result: response.selection });
+      setStatus(response.selection.needsSkipCheck ? "failed" : "idle");
+    } catch { setStatus("failed"); }
+  }
   const unknown = !selection.rejected.length && !selection.skipCheckAt &&
-    selection.version !== "3" && selection.version !== "swap-1";
+    legacy;
   const total = new Set(selection.selected.map(stop => stop.id)).size + selection.rejected.length;
   const replayed = selection.selected.some(stop => stop.replayed);
   const missing = selection.selected.filter(stop => stop.originalReasonMissing && !stop.replayed).length;
@@ -38,9 +52,14 @@ export function LearnSelectedRoute({ context, selection }: { context: LearnMapCo
           timeZone:"Asia/Kolkata", dateStyle:"medium", timeStyle:"short" })} IST.
         The original skip reasons were not recorded. These findings use the saved schedule and the catalogue at the time of this check.
       </p>}
-      {unknown && <p className="text-amber-800">{selection.needsSkipCheck
-        ? "Skipped stops could not be checked. Reopen Learn to try again."
-        : "This save has no recorded reasons for skipped hotspots."}</p>}
+      {unknown && <p className="text-amber-800">This save has no recorded reasons for skipped hotspots.</p>}
+      {legacy && selection.needsSkipCheck && <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={status === "loading"} className="rounded-md border border-violet-300 px-3 py-2 text-sm font-medium text-violet-900 disabled:opacity-60"
+          onClick={recheck}>{status === "loading" ? "Checking…" : "Check other hotspots"}</button>
+        <span role="status" className="text-xs text-slate-600">{status === "failed"
+          ? "Some stops could not be verified. You can retry without changing this itinerary."
+          : "Use current hours and driving times for this day."}</span>
+      </div>}
       {!!selection.rejected.length && <details open className="rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-2">
         <summary className="cursor-pointer font-semibold">{selection.skipCheckAt ? "Other hotspots checked for Day " :
           selection.rejected.length === 1 ? "Why this hotspot was not selected on Day " : "Why these hotspots were not selected on Day "}{context.day}</summary>
