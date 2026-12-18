@@ -83,6 +83,8 @@ export type RouteMetrics = {
   arrival: number | null; marginMinutes: number | null;
 };
 export type LearnSelection = {
+  skipCheckAt?: string;
+  needsSkipCheck?: boolean;
   runId: number | null; version: string | null; source: string;
   metrics: RouteMetrics; previousMetrics?: RouteMetrics;
   selected: { id: number; name: string; reason: string; source: string; score: number | null; locked: boolean;
@@ -861,14 +863,24 @@ async getPublicItinerary(token: string) {
 
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
 
-    return api(`itineraries/hotspot-scenario-md/${encodeURIComponent(quoteId)}${suffix}`, {
+    const path = `itineraries/hotspot-scenario-md/${encodeURIComponent(quoteId)}`;
+    const result = await api(path + suffix, {
       method: "GET",
       cache: "no-store",
       headers: {
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
       },
-    }) as Promise<HotspotScenarioMarkdownResponse>;
+    }) as HotspotScenarioMarkdownResponse;
+    if (dayNo && result.selection?.needsSkipCheck && window.location.hostname === "staging.dvi.travel") {
+      try {
+        return await api(path + "/check-skips/" + dayNo, {method:"POST",cache:"no-store"}) as HotspotScenarioMarkdownResponse;
+      } catch {
+        // Learn and the saved map remain available when a new check is unavailable.
+        return result;
+      }
+    }
+    return result;
   },
 
   async getAutomaticSightseeing(quoteId: string, run: number, signal: AbortSignal) {
