@@ -7,7 +7,8 @@ export function LearnSelectedRoute({ context, selection }: { context: LearnMapCo
   const [view, setView] = useState<RouteView>("after");
   const unknown = !selection.rejected.length && selection.version !== "3";
   const total = new Set(selection.selected.map(stop => stop.id)).size + selection.rejected.length;
-  const missing = selection.selected.filter(stop => stop.originalReasonMissing).length;
+  const replayed = selection.selected.some(stop => stop.replayed);
+  const missing = selection.selected.filter(stop => stop.originalReasonMissing && !stop.replayed).length;
   const prior = selection.history[0]?.changed ? selection.history[0] : null;
   const url = `itineraries/hotspot-scenario-md/${encodeURIComponent(context.quoteId)}/map/${context.day}`;
   return <div className="space-y-4">
@@ -40,6 +41,10 @@ export function LearnSelectedRoute({ context, selection }: { context: LearnMapCo
         ? "How the saved visits fit the day" : "Why these stops were selected"}</h3>
       {selection.source === "inherited" && <p className="text-slate-600">
         This day is unchanged. Recorded details come from the previous revision.
+      </p>}
+      {replayed && <p className="rounded-lg bg-violet-50 px-3 py-2 text-violet-950">
+        <strong>Planner replay</strong> · The original reasons were not recorded. The planner reproduced the same stops,
+        times and route. These reasons come from that replay.
       </p>}
       {missing > 0 && <p className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700">
         {missing === selection.selected.length ? "The original selection reasons were not saved." :
