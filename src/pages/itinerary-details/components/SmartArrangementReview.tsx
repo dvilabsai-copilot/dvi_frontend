@@ -5,8 +5,7 @@ import { SmartAddTimeline } from "./SmartAddTimeline";
 import { ProposedRouteMap } from "./ProposedRouteMap";
 import { clock } from "../utils/smartAddTime";
 
-function metrics(day: SmartDay) {
-  const time = day.plannedArrival ?? day.arrival;
+function metrics(day: SmartDay, time: number | null) {
   const sum = (field:"km"|"road") => day.timeline.reduce((n,row)=>n+(row[field]??0),0);
   const waiting = day.timeline.reduce((n,row)=>n+(/wait/i.test(row.name) ? row.end-row.start : 0),0);
   return [sum("km").toFixed(2)+" km",sum("road")+" min",waiting+" min",time==null?"—":clock(time),
@@ -16,7 +15,8 @@ function metrics(day: SmartDay) {
 function DayChange({change,review,reload}:{change:Change;review:Review;reload:()=>void}) {
   const [view,setView] = useState<"Current"|"Proposed"|"Compare">("Proposed");
   const {day,before,after,added,removed} = change;
-  const current = metrics(before), proposal = metrics(after);
+  const current = metrics(before, before.arrival);
+  const proposal = metrics(after, after.plannedArrival ?? after.arrival);
   const ids = added.map(c=>c.id);
   return <section className="space-y-3 rounded-xl border p-3">
     <div className="flex flex-wrap items-center gap-2">

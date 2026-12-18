@@ -15,7 +15,7 @@ export function SmartAddTimeline({ dayNumber, before, review, reload }: {
   const [map, setMap] = useState(false);
   const after = review?.feasible ? review.after : undefined;
   const day = after || before;
-  const arrival = day.plannedArrival ?? day.arrival;
+  const arrival = after?.plannedArrival ?? day.arrival;
   const delta = total(day,"km") - total(before,"km");
   const additions = review?.selectedHotspotIds || [];
   const scheduledDrive = day.timeline.reduce((minutes, row) => row.km === null ? minutes : minutes + Math.max(0, row.end - row.start), 0);

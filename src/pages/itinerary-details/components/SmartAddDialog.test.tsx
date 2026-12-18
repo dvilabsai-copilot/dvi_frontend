@@ -203,7 +203,7 @@ it("keeps multiple requests, locks protected visits and requires approval for th
   vi.mocked(smartAdd.arrange).mockImplementation(async (_p,_r,_s,ids,v,release)=> {
     if (!release.length) return {requestVersion:v,selectedHotspotIds:ids,feasible:false,alternative:[],conflicts:["Not enough time"]};
     const r=review(ids,v);
-    return {...r,removalIds:[78],changes:[{day:2,before,after:r.after!,beforeRoads:[],roads:[],reordered:false,
+    return {...r,removalIds:[78],changes:[{day:2,before:{...before,plannedArrival:720},after:{...r.after!,plannedArrival:720},beforeRoads:[],roads:[],reordered:false,
       added:ids.map(id=>({id,name:"Option "+id})),removed:[{id:1,name:"Museum"}]}]};
   });
   open();
@@ -215,6 +215,11 @@ it("keeps multiple requests, locks protected visits and requires approval for th
   fireEvent.click(screen.getByText("Allow auto replacements (1)"));
   expect(await screen.findByText("Remove · Museum")).toBeVisible();
   expect(screen.getByText("Confirm changes")).toBeDisabled();
+  fireEvent.click(screen.getByText("Compare"));
+  expect(screen.getByRole("row", { name: "Arrival 11:40 12:00" })).toBeVisible();
+  expect(screen.getByRole("row", { name: "Time to target 420 min 400 min" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button",{ name: "Current" }));
+  expect(screen.getByText("11:40")).toBeVisible();
   fireEvent.click(screen.getByLabelText("I approve 1 removal"));
   fireEvent.click(screen.getByText("Confirm changes"));
   await waitFor(()=>expect(commit).toHaveBeenCalledWith(99,37,false,[78]));
