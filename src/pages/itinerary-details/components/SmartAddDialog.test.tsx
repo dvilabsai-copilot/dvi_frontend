@@ -5,7 +5,7 @@ import { SmartAddAction } from "./SmartAddDialog";
 import { useSmartAdd, useSmartSelection } from "../hooks/useSmartAdd";
 import { ItineraryService } from "@/services/itinerary";
 
-vi.mock("@/services/smartAdd", () => ({ smartAdd: { capability: vi.fn(), alternatives: vi.fn(), suggestions: vi.fn(), preview: vi.fn(), commit: vi.fn() } }));
+vi.mock("@/services/smartAdd", () => ({ smartAdd: { capability: vi.fn(), alternatives: vi.fn(), arrange: vi.fn(), suggestions: vi.fn(), preview: vi.fn(), commit: vi.fn() } }));
 vi.mock("@/services/itinerary", () => ({ ItineraryService: { getDetails: vi.fn() } }));
 vi.mock("@/services/hotspotService", () => ({ hotspotService: { fileBase: () => "" } }));
 
@@ -193,4 +193,29 @@ it("returns focus to the Smart Add launcher after Cancel", async () => {
   await screen.findByText("NEW");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "AI Smart Add" })).toHaveFocus());
+});
+
+it("keeps multiple requests, locks protected visits and requires approval for the exact replacement",async()=>{
+  const remaining = [5,6].map(id=>({id,venueId:id,name:"Option "+id,reason:"Needs time",scheduledDays:[],gallery:[],requestable:true}));
+  vi.mocked(smartAdd.suggestions).mockResolvedValueOnce({...suggestions,candidates:[],initial:null,recommendedIds:[],remaining,
+    current:[{id:1,rowId:78,name:"Museum",source:"whole-trip",auto:true,locked:false},
+      {id:8,rowId:79,name:"Booking",source:"manual",auto:false,locked:true}]});
+  vi.mocked(smartAdd.arrange).mockImplementation(async (_p,_r,_s,ids,v,release)=> {
+    if (!release.length) return {requestVersion:v,selectedHotspotIds:ids,feasible:false,alternative:[],conflicts:["Not enough time"]};
+    const r=review(ids,v);
+    return {...r,removalIds:[78],changes:[{day:2,before,after:r.after!,beforeRoads:[],roads:[],reordered:false,
+      added:ids.map(id=>({id,name:"Option "+id})),removed:[{id:1,name:"Museum"}]}]};
+  });
+  open();
+  fireEvent.click(await screen.findByLabelText("Request Option 5"));
+  fireEvent.click(screen.getByLabelText("Request Option 6"));
+  expect(await screen.findByText("Not enough time")).toBeVisible();
+  expect(screen.getByLabelText("May replace Booking")).toBeDisabled();
+  expect(screen.getByLabelText("Request Option 6")).toBeChecked();
+  fireEvent.click(screen.getByText("Allow auto replacements (1)"));
+  expect(await screen.findByText("Remove · Museum")).toBeVisible();
+  expect(screen.getByText("Confirm changes")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("I approve 1 removal"));
+  fireEvent.click(screen.getByText("Confirm changes"));
+  await waitFor(()=>expect(commit).toHaveBeenCalledWith(99,37,false,[78]));
 });
