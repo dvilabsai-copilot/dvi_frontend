@@ -76,7 +76,7 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
 type Workflow = NonNullable<ReturnType<typeof useSmartAdd>>;
 export type SmartWorkflow = Omit<Workflow, "wholeTrip"> & { openWholeTrip?: (id?: number) => void };
 
-export function useSmartSelection(plan: number, route: number) {
+export function useSmartSelection(plan: number, route: number, initialId?: number) {
   const [data, setData] = useState<Suggestions>();
   const [review, setReview] = useState<Review | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -84,7 +84,7 @@ export function useSmartSelection(plan: number, route: number) {
   const [pending, setPending] = useState(true);
   const [revision, setRevision] = useState(0);
   const version = useRef(0);
-  const requestedOnRefresh = useRef<number[] | null>(null);
+  const requestedOnRefresh = useRef<number[] | null>(initialId ? [initialId] : null);
   const cache = useRef(new Map<string, Review>());
   const active = useRef<AbortController>();
   const timer = useRef<number>();
