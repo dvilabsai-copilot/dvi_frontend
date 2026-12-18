@@ -1,4 +1,3 @@
-import { OneWayPricebook } from "./OneWayPricebook";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // FILE: src/pages/vendor/steps/VendorStepVehiclePricebook.tsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -762,5 +761,5 @@ export const VendorStepVehiclePricebook: React.FC<Props> = ({
     vendorMarginGstType,
     vendorMarginPercent,
   };
-  return <><VendorStepVehiclePricebookView context={pricebookViewContext} />{vendorId && <OneWayPricebook key={vendorId} vendorId={vendorId} />}</>;
+  return <VendorStepVehiclePricebookView context={pricebookViewContext} />;
 };

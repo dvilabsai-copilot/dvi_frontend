@@ -1,5 +1,3 @@
-import { LocalRentalPackageControl } from "./LocalRentalPackageControl";
-import type { SavedLocalPackage } from "./helpers/transportTripTypePersistence";
 import TripDurationBalloons from '../../components/itinerary/trip-duration/TripDurationBalloons';
 /* DVI_TE_TOURS_CABS_HOTELS_CENTERED_CALENDAR_V2: Tours Arrival/Departure and TE Cabs use the Hotels centered calendar. */
 /* DVI_TE_TOURS_PARTNER_PINK_TIGHT_V1: Tours styling scope; other modes unchanged. */
@@ -114,8 +112,6 @@ type ItineraryPlanBlockProps = {
   smartBookingRoomsRef?: (node: HTMLDivElement | null) => void;
   transportTripType: TransportTripType;
   setTransportTripType: (value: TransportTripType) => void;
-  localRentalPackage?: SavedLocalPackage | null;
-  setLocalRentalPackage?: (value: SavedLocalPackage | null) => void;
   travelExpertCabs?: boolean;
   pageMode?: "create-itinerary" | "smart-booking";
   itineraryPreference: "vehicle" | "hotel" | "both";
@@ -248,8 +244,6 @@ export const ItineraryPlanBlock = ({
   smartBookingRoomsRef,
   transportTripType,
   setTransportTripType,
-  localRentalPackage = null,
-  setLocalRentalPackage,
   travelExpertCabs = false,
   pageMode = "create-itinerary",  itineraryPreference,
   setItineraryPreference,
@@ -2078,21 +2072,11 @@ const transportRouting = useTransportTripRouting({
 ) : null}
 
       {hideTravelExpertCabsDetails && (
-        <>
-<div className="dvi-trip-type-stack" data-locked={isAgentLocked ? "true" : "false"}>
-<TransportTripTypeControl explicitModesEnabled={import.meta.env.VITE_ENABLE_EXPLICIT_TRANSPORT_MODES === "true" || (import.meta.env.DEV && typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname))}
+        <TransportTripTypeControl
           value={transportRouting.tripType}
           onChange={transportRouting.changeTripType}
           partnerLocked={isAgentLocked}
         />
-{transportTripType === "local" && setLocalRentalPackage && (
-  <LocalRentalPackageControl
-    value={localRentalPackage as import("./LocalRentalPackageControl").LocalRentalPackage | null}
-    onChange={setLocalRentalPackage}
-  />
-)}
-</div>
-</>
       )}
 
       {/* DVI_TE_TOURS_NATIONALITY_TOP_ONLY_V3 */}

@@ -61,7 +61,7 @@ departureLocation,
 setDepartureLocation,
     calendarLocationNames,
     itineraryTypes, itineraryTypeSelect, setItineraryTypeSelect,
-    itineraryPreference, setItineraryPreference, transportTripType, setTransportTripType, localRentalPackage, setLocalRentalPackage, travelTypes, arrivalType, setArrivalType,
+    itineraryPreference, setItineraryPreference, transportTripType, setTransportTripType, travelTypes, arrivalType, setArrivalType,
     departureType, setDepartureType, entryTicketOptions, entryTicketRequired,
     setEntryTicketRequired, budget, setBudget, rooms, setRooms, addRoom, removeRoom,
     defaultRoomTemplate, setDefaultRoomTemplate,
@@ -2243,8 +2243,6 @@ return (
   smartBookingRoomsRef={setSmartBookingRoomsTarget}
   transportTripType={transportTripType}
   setTransportTripType={setTransportTripType}
-  localRentalPackage={localRentalPackage}
-  setLocalRentalPackage={setLocalRentalPackage}
   travelExpertCabs={isTravelExpertCabs}
   pageMode={pageMode}
   agents={agents}
@@ -2478,31 +2476,6 @@ onDeleteDay={deleteDay}
      return (
   <div key={start} className="relative">
 
-        {/* DVI_ONE_WAY_ROUTE_SUMMARY */}
-    {itineraryPreference === "vehicle" && transportTripType === "transfer" ? (
-      <div className="rounded-lg border border-violet-200 bg-white p-4">
-        <h3 className="mb-3 text-lg font-semibold text-violet-900">
-          One Way - Direct Route
-        </h3>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="rounded-lg bg-violet-50 p-3">
-            <p className="text-xs text-slate-500">Service Date</p>
-            <p className="font-semibold">{rows[0]?.date || "Select date"}</p>
-          </div>
-          <div className="rounded-lg bg-violet-50 p-3">
-            <p className="text-xs text-slate-500">Pickup</p>
-            <p className="font-semibold">{rows[0]?.source || "Select arrival"}</p>
-          </div>
-          <div className="rounded-lg bg-violet-50 p-3">
-            <p className="text-xs text-slate-500">Drop-off</p>
-            <p className="font-semibold">{rows[0]?.next || "Select departure"}</p>
-          </div>
-        </div>
-        <p className="mt-3 text-xs text-slate-600">
-          Single-day direct transfer. Distance and fare are verified during booking.
-        </p>
-      </div>
-    ) : (
     <RouteDetailsBlock
       liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
       key={start}
@@ -2576,7 +2549,6 @@ enableToursOptimization={
   canUndoRoute={canUndoTeToursRoute}
   onClearRoute={handleTeToursClearRoute}
 />
-    )}
   </div>
       );
     })}
@@ -2623,7 +2595,6 @@ enableToursOptimization={
 
 <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
  {!context.hideInlineSaveActions &&
-  !(itineraryPreference === "vehicle" && transportTripType === "transfer") &&
   context.handleAddInlineRoute &&
   context.pageMode === "create-itinerary" && (
     <>

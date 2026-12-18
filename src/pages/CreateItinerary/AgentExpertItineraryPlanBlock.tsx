@@ -1,5 +1,3 @@
-import { LocalRentalPackageControl } from "./LocalRentalPackageControl";
-import type { SavedLocalPackage } from "./helpers/transportTripTypePersistence";
 import TripDurationBalloons from '../../components/itinerary/trip-duration/TripDurationBalloons';
 // DVI_SUPERADMIN_AGENT_UI_20261112: Super Admin uses Agent plan presentation only.
 // DVI_AGENT_NATIONALITY_ALL_MODES_V1
@@ -117,8 +115,6 @@ type ItineraryPlanBlockProps = {
   smartBookingRoomsRef?: (node: HTMLDivElement | null) => void;
   transportTripType: TransportTripType;
   setTransportTripType: (value: TransportTripType) => void;
-  localRentalPackage?: SavedLocalPackage | null;
-  setLocalRentalPackage?: (value: SavedLocalPackage | null) => void;
   travelExpertCabs?: boolean;
   pageMode?: "create-itinerary" | "smart-booking";
   itineraryPreference: "vehicle" | "hotel" | "both";
@@ -249,8 +245,6 @@ export const ItineraryPlanBlock = ({
   smartBookingRoomsRef,
   transportTripType,
   setTransportTripType,
-  localRentalPackage = null,
-  setLocalRentalPackage,
   travelExpertCabs = false,
   pageMode = "create-itinerary",  itineraryPreference,
   setItineraryPreference,
@@ -2115,21 +2109,11 @@ const transportRouting = useTransportTripRouting({
 ) : null}
 
       {hideTravelExpertCabsDetails && (
-        <>
-<div className="dvi-trip-type-stack" data-locked={isAgentLocked ? "true" : "false"}>
-<TransportTripTypeControl explicitModesEnabled={import.meta.env.VITE_ENABLE_EXPLICIT_TRANSPORT_MODES === "true" || (import.meta.env.DEV && typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname))}
+        <TransportTripTypeControl
           value={transportRouting.tripType}
           onChange={transportRouting.changeTripType}
           partnerLocked={isAgentLocked}
         />
-{transportTripType === "local" && setLocalRentalPackage && (
-  <LocalRentalPackageControl
-    value={localRentalPackage as import("./LocalRentalPackageControl").LocalRentalPackage | null}
-    onChange={setLocalRentalPackage}
-  />
-)}
-</div>
-</>
       )}
 
       {/* DVI_TE_TOURS_NATIONALITY_TOP_ONLY_V3 */}

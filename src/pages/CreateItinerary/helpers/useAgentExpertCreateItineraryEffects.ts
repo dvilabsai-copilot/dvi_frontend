@@ -2,7 +2,7 @@
 /* DVI_AGENT_VEHICLE_OPTIONS_ROLE_FIX_20261111: Agent-only hook copy. Original TE hook is unchanged. */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-irregular-whitespace */
 import { useEffect } from "react";
-import { readSavedTransportTripType, readSavedLocalPackage } from "./transportTripTypePersistence";
+import { readSavedTransportTripType } from "./transportTripTypePersistence";
 import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { fetchAgents } from "@/services/accountsManagerApi";
@@ -52,7 +52,6 @@ export function useCreateItineraryEffects(context: Record<string, any>) {
   const {
     isAddRouteContinuation = false,
     setTransportTripType,
-    setLocalRentalPackage,
     setValidationErrors, agentId, pendingNewAgent, arrivalLocation, departureLocation, tripStartDate, tripEndDate,
 itineraryTypeSelect, arrivalType, departureType, budget, entryTicketRequired, guideRequired,
     nationality, foodPreference, itineraryPreference, selectedHotelCategoryIds, routeDetails,
@@ -376,7 +375,6 @@ setFoodPreference(
       setSpecialInstructions(p.special_instructions ?? "");
       // Restore only this saved leg. An absent field means an older Out Station itinerary.
       setTransportTripType?.(readSavedTransportTripType(p.transport_trip_type));
-      setLocalRentalPackage?.(p.transport_trip_type === "local" ? readSavedLocalPackage(p) : null);
 
 setTransportOvernightLocationName(
   String(p.transport_overnight_location_name ?? ""),
