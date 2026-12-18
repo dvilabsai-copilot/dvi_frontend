@@ -367,7 +367,7 @@ export function TravelExpertHotelSearch({
   })));
   const searchCriteriaKey = JSON.stringify([
     selectedLocations, checkIn, checkOut, rooms, selectedHotelCategoryIds,
-    starRatings, mealPlanCode,
+    starRatings, mealPlanCode, earliestStart,
   ]);
   const submittedSearchRef = useRef<{ requestId: number; criteria: string }>({ requestId: 0, criteria: "" });
 
@@ -392,7 +392,9 @@ export function TravelExpertHotelSearch({
       hotels: validRequest ? (current?.hotels ?? []) : [],
       error: !city ? "Choose a hotel location before searching." : validRequest ? current?.error : "Search settings changed. Click Search Hotels again to refresh results.",
     });
-  }, [searchSectionId, onHotelResultsChange, searchRequestId, searchCriteriaKey, selectedLocations, checkIn, checkOut, hotelsByCity, mealPlanCode]);
+    // The serialized criteria covers location, dates, rooms and meal plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchSectionId, onHotelResultsChange, searchRequestId, searchCriteriaKey, hotelsByCity]);
 
   // Query each selected location independently. Keep supplier calls bounded to
   // two at once; changing locations or search criteria aborts stale requests.
@@ -400,6 +402,7 @@ export function TravelExpertHotelSearch({
     const controller = new AbortController();
     // Never request supplier availability until the user presses Search Hotels.
     if (!searchRequestId) {
+      submittedSearchRef.current = { requestId: 0, criteria: "" };
       setHotelsByCity({});
       return () => controller.abort();
     }
@@ -414,7 +417,7 @@ export function TravelExpertHotelSearch({
     for (const city of selectedLocations) reset[city] = { status: "waiting", hotels: [] };
     setHotelsByCity(reset);
     if (!selectedLocations.length) return () => controller.abort();
-    if (!checkIn || !checkOut || checkOut <= checkIn) {
+    if (!checkIn || !checkOut || checkIn < earliestStart || checkOut <= checkIn) {
       setHotelsByCity(Object.fromEntries(selectedLocations.map((city) => [city, {
         status: "error", hotels: [], error: "Select valid Check-In and Check-Out dates.",
       }])));
@@ -520,7 +523,10 @@ export function TravelExpertHotelSearch({
       void Promise.all(Array.from({ length: Math.min(2, selectedLocations.length) }, () => worker()));
     }, 450);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [searchRequestId, searchCriteriaKey, selectedLocations, checkIn, checkOut, rooms, adults, children, infants, mealPlanCode]);
+  // All request inputs are represented by searchCriteriaKey; equivalent array
+    // instances must not abort an in-flight supplier request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchRequestId, searchCriteriaKey]);
 
   return (
     <section aria-label="Travel Expert hotel search preferences" className="rounded-xl border border-[#e6d7f8] bg-white p-3 shadow-sm sm:p-4">
@@ -745,7 +751,7 @@ export function TravelExpertHotelSearch({
                     <span className="text-xs text-[#7358a0]">{result.hotels.length} hotels found</span>
                   )}
                 </div>
-                {!checkIn || !checkOut || checkOut <= checkIn ? (
+                {!checkIn || !checkOut || checkIn < earliestStart || checkOut <= checkIn ? (
                   <p className="text-sm text-[#746c82]">Select valid Check-In and Check-Out dates to load hotels.</p>
                 ) : result.status === "waiting" ? (
                   <p className="text-sm text-[#746c82]">Waiting to search this location...</p>

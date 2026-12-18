@@ -5,14 +5,15 @@ import './TripDurationBalloons.css';
 export interface TripDurationBalloonsProps {
   arrivalDate: CalendarDate;
   departureDate: CalendarDate;
+  hotelOnly?: boolean;
 }
 
-export default function TripDurationBalloons({ arrivalDate, departureDate }: TripDurationBalloonsProps) {
+export default function TripDurationBalloons({ arrivalDate, departureDate, hotelOnly = false }: TripDurationBalloonsProps) {
   const duration = getTripDuration(arrivalDate, departureDate);
   if (!duration || typeof document === 'undefined') return null;
   const short = `${duration.nights}N/${duration.days}D`;
   return createPortal(
-    <div className="dvi-floating-duration" data-dvi-trip-duration="true" role="status" aria-live="polite" aria-atomic="true">
+    <div className={hotelOnly ? "dvi-floating-duration dvi-floating-duration--hotel" : "dvi-floating-duration"} data-dvi-trip-duration="true" role="status" aria-live="polite" aria-atomic="true">
       <span className="dvi-floating-duration__sr">{durationLabel(duration.nights, duration.days)}</span>
       <span className="dvi-floating-duration__assembly" key={duration.dateKey} aria-hidden="true">
         <span className="dvi-floating-duration__balloon">
