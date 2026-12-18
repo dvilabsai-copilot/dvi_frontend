@@ -5,7 +5,8 @@ import { RouteSummary, RouteSwitch, type RouteView } from "./RouteSummary";
 
 export function LearnSelectedRoute({ context, selection }: { context: LearnMapContext; selection: LearnSelection }) {
   const [view, setView] = useState<RouteView>("after");
-  const unknown = !selection.rejected.length && selection.version !== "3";
+  const unknown = !selection.rejected.length && !selection.skipCheckAt &&
+    selection.version !== "3" && selection.version !== "swap-1";
   const total = new Set(selection.selected.map(stop => stop.id)).size + selection.rejected.length;
   const replayed = selection.selected.some(stop => stop.replayed);
   const missing = selection.selected.filter(stop => stop.originalReasonMissing && !stop.replayed).length;
@@ -30,9 +31,17 @@ export function LearnSelectedRoute({ context, selection }: { context: LearnMapCo
         <h3 className="font-semibold">Decision history · Day {context.day}</h3>
         <span className="text-slate-600">{unknown ? total + " selected" : <> {total} {total === 1 ? "hotspot" : "hotspots"} · {total - selection.rejected.length} selected · {selection.rejected.length} not selected</>}</span>
       </header>
-      {unknown && <p className="text-amber-800">This save has no recorded reasons for skipped hotspots.</p>}
+      {selection.skipCheckAt && <p className="rounded-lg bg-violet-50 px-3 py-2 text-violet-950">
+        <strong>Saved route check</strong> · {new Date(selection.skipCheckAt).toLocaleString("en-IN", {
+          timeZone:"Asia/Kolkata", dateStyle:"medium", timeStyle:"short" })} IST.
+        The original skip reasons were not recorded. These findings use the saved schedule and the catalogue at the time of this check.
+      </p>}
+      {unknown && <p className="text-amber-800">{selection.needsSkipCheck
+        ? "Skipped stops could not be checked. Reopen Learn to try again."
+        : "This save has no recorded reasons for skipped hotspots."}</p>}
       {!!selection.rejected.length && <details open className="rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-2">
-        <summary className="cursor-pointer font-semibold">Why {selection.rejected.length === 1 ? "this hotspot was" : "these hotspots were"} not selected on Day {context.day}</summary>
+        <summary className="cursor-pointer font-semibold">{selection.skipCheckAt ? "Other hotspots checked for Day " :
+          selection.rejected.length === 1 ? "Why this hotspot was not selected on Day " : "Why these hotspots were not selected on Day "}{context.day}</summary>
         <ul className="mt-2 divide-y divide-amber-100">{selection.rejected.map(stop => <li key={stop.id} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-4">
           <strong>{stop.name}</strong><span className="text-slate-700">{stop.reason || "This save has no recorded reason for this hotspot."}</span>
         </li>)}</ul>

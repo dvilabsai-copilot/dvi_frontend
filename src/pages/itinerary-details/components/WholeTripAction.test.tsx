@@ -119,3 +119,18 @@ it("distinguishes verified replay decisions from original skip records", async (
   expect(screen.getByText("Scheduled on Day 2.")).toBeVisible();
   expect(screen.queryByText("Compare")).toBeNull();
 });
+
+it("labels a legacy check separately and keeps the original map without an invented comparison",async()=>{
+  vi.mocked(api).mockResolvedValue({stops:[],legs:null});
+  const selection={source:"saved",version:null,runId:null,history:[],skipCheckAt:"2026-12-18T06:00:00Z",
+    selected:[{id:40,name:"Pamban Bridge",reason:"",source:"saved",score:null,originalReasonMissing:true}],
+    rejected:[{id:651,name:"Kundhukal Beach",reason:"Fits individually in this check."},
+      {id:27,name:"Mahal",reason:"Already scheduled on Day 1."}]};
+  render(<LearnSelectedRoute context={{quoteId:"QA",day:2,versions:[]}} selection={selection}/>);
+  expect(await screen.findByText("Saved route check")).toBeVisible();
+  expect(screen.getByText("3 hotspots · 1 selected · 2 not selected")).toBeVisible();
+  expect(screen.getByText("Fits individually in this check.")).toBeVisible();
+  expect(screen.getByText("Already scheduled on Day 1.")).toBeVisible();
+  expect(screen.queryByText(/This save has no recorded reasons/)).toBeNull();
+  expect(screen.queryByText("Compare")).toBeNull();
+});
