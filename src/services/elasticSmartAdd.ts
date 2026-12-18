@@ -1,0 +1,46 @@
+import { api } from '@/lib/api';
+import type { StayDay, StayVenue } from './smartAdd';
+import {
+  ELASTIC_CONTRACT_VERSION,
+  type ElasticDiscardInput, type ElasticDraft, type ElasticEventsInput, type ElasticMode, type ElasticOpenInput,
+  type ElasticPreviewInput, type ElasticPreviewResponse,
+  type ElasticConfirmInput, type ElasticReviewInput, type ElasticReviewResponse,
+  type ElasticProofInput, type ElasticUsageResponse,
+} from './elasticSmartAddContract';
+
+export type ElasticOpen = {
+  version: typeof ELASTIC_CONTRACT_VERSION;
+  draft: ElasticDraft;
+  mode: ElasticMode;
+  beforeDays: StayDay[];
+  counts: { remaining: number; selectable: number; requested: number };
+  catalogue: StayVenue[];
+  requestedVenues: { id: number; name: string }[];
+  warnings: string[];
+  aiAvailable?: boolean;
+  paging: { total: number; offset: number; limit: number };
+  selectionLimit: number;
+  expiresAt: string;
+};
+
+const prefix = (plan: number, route: number) => `itineraries/${plan}/routes/${route}/smart-add/elastic/`;
+export const elasticSmartAdd = {
+  open: (plan: number, route: number, body: ElasticOpenInput, signal: AbortSignal): Promise<ElasticOpen> =>
+    api(prefix(plan, route) + 'open', { method: 'POST', body, signal }),
+  events: (plan: number, route: number, draftId: string, body: ElasticEventsInput): Promise<ElasticDraft> =>
+    api(prefix(plan, route) + `drafts/${encodeURIComponent(draftId)}/events`, { method: 'POST', body }),
+  discard: (plan: number, route: number, draftId: string, body: ElasticDiscardInput): Promise<ElasticDraft> =>
+    api(prefix(plan, route) + `drafts/${encodeURIComponent(draftId)}/discard`, { method: 'POST', body }),
+  preview: (plan: number, route: number, draftId: string, body: ElasticPreviewInput, signal: AbortSignal): Promise<ElasticPreviewResponse> =>
+    api(prefix(plan, route) + `drafts/${encodeURIComponent(draftId)}/preview`, { method: 'POST', body, signal }),
+  review: (plan: number, route: number, optionId: string, body: ElasticReviewInput, signal: AbortSignal): Promise<ElasticReviewResponse> =>
+    api(prefix(plan, route) + `options/${encodeURIComponent(optionId)}/review`, { method: 'POST', body, signal }),
+  confirm: (plan: number, route: number, reviewId: string, body: ElasticConfirmInput): Promise<{ id: number }> =>
+    api(prefix(plan, route) + `reviews/${encodeURIComponent(reviewId)}/confirm`,
+      { method: 'POST', body, signal: AbortSignal.timeout(35_000) }),
+  recommend: (plan: number, route: number, draftId: string, body: ElasticProofInput & { previewId: string },
+    signal: AbortSignal): Promise<ElasticPreviewResponse> =>
+    api(prefix(plan, route) + `drafts/${encodeURIComponent(draftId)}/recommend`, { method: 'POST', body, signal }),
+  usage: (plan: number, route: number, signal: AbortSignal): Promise<ElasticUsageResponse> =>
+    api(prefix(plan, route) + 'usage', { signal }),
+};

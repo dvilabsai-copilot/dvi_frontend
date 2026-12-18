@@ -4,6 +4,8 @@ import { ApiError } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
 import { smartAdd, type Capability, type Review, type StayConsent, type Suggestions } from "@/services/smartAdd";
 import type { ItineraryDetailsResponse } from "../itinerary-details.types";
+import { elasticSmartAdd } from "@/services/elasticSmartAdd";
+import type { ElasticConfirmInput } from "@/services/elasticSmartAddContract";
 
 const key = (ids: number[]) => [...ids].sort((a,b) => a-b).join(",");
 const message = (e: unknown) => e instanceof Error && e.message && !/internal server|failed to fetch|not found/i.test(e.message)
@@ -34,7 +36,40 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   }, [plan, blocked, quote]);
 
   if (blocked || capability?.plan !== plan) return null;
-  return { plan, quote, wholeTrip: capability.wholeTrip, staySmartAddV2: capability.staySmartAddV2, undo: capability.undo, busy,
+  return { plan, quote, wholeTrip: capability.wholeTrip, staySmartAddV2: capability.staySmartAddV2,
+    elasticSmartAddV3: capability.elasticSmartAddV3, elasticUsage: capability.elasticUsage, undo: capability.undo, busy,
+    async commitElastic(route: number, reviewId: string, input: ElasticConfirmInput) {
+      if (submitting.current) return false;
+      submitting.current = true;
+      setBusy(true);
+      const scroll = window.scrollY;
+      try {
+        const send = () => elasticSmartAdd.confirm(plan, route, reviewId, input);
+        const read = () => smartAdd.capability(plan, AbortSignal.timeout(8_000)).catch(() => null);
+        let applicationId: number;
+        try {
+          applicationId = (await send()).id;
+        } catch (error) {
+          if (!saveResponseUncertain(error)) throw error;
+          const current = await read();
+          if (current?.undo?.elasticReviewId === reviewId && current.undo.routeId === route) applicationId = current.undo.applicationId;
+          else applicationId = (await send()).id;
+        }
+        setCapability(current => current?.plan === plan ? { ...current, undo: { routeId: route, applicationId, elasticReviewId: reviewId } } : current);
+        try {
+          const updated = await ItineraryService.getDetails(quote).catch(() => ItineraryService.getDetails(quote));
+          setItinerary(current => current?.planId === itinerary?.planId ? updated as ItineraryDetailsResponse : current);
+          requestAnimationFrame(() => window.scrollTo(0, scroll));
+          toast.success("Route changes saved. You can undo them from this day.");
+        } catch {
+          toast.warning("The change was saved. Reload this quotation to see the updated timeline and totals.");
+        }
+        return true;
+      } finally {
+        submitting.current = false;
+        setBusy(false);
+      }
+    },
     async commit(route: number, id: number, undo: boolean, approvedRemovals?: number[], consent?: StayConsent) {
     if (submitting.current) return false;
     submitting.current = true;
@@ -76,7 +111,10 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   } };
 }
 type Workflow = NonNullable<ReturnType<typeof useSmartAdd>>;
-export type SmartWorkflow = Omit<Workflow, "wholeTrip" | "staySmartAddV2" | "quote"> & { quote?: string; staySmartAddV2?: boolean; openWholeTrip?: (id?: number) => void };
+export type SmartWorkflow = Omit<Workflow, "wholeTrip" | "staySmartAddV2" | "elasticSmartAddV3" | "quote" | "commitElastic" | "elasticUsage"> &
+  Pick<Partial<Workflow>, "commitElastic" | "elasticUsage"> & {
+  quote?: string; staySmartAddV2?: boolean; elasticSmartAddV3?: number; openWholeTrip?: (id?: number) => void;
+};
 
 export function useSmartSelection(plan: number, route: number, initialId?: number) {
   const [data, setData] = useState<Suggestions>();

@@ -38,8 +38,10 @@ export type Suggestions = {
 export type Capability = {
   enabled: boolean;
   staySmartAddV2?: boolean;
+  elasticSmartAddV3?: number;
+  elasticUsage?: boolean;
   wholeTrip?: boolean;
-  undo?: { applicationId: number; routeId: number; reviewId?: number } | null;
+  undo?: { applicationId: number; routeId: number; reviewId?: number; elasticReviewId?: string } | null;
   restoredApplicationId?: number;
 };
 export type StayMode = "stay" | "day";

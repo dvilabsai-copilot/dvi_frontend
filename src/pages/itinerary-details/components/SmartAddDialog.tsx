@@ -11,6 +11,8 @@ import { SmartArrangementReview } from "./SmartArrangementReview";
 import { SmartAddTimeline } from "./SmartAddTimeline";
 import { SmartStayPanel } from "./SmartStayPanel";
 import { stayRequests } from "../hooks/useSmartStay";
+import { ElasticSmartAddPanel } from "./ElasticSmartAddPanel";
+import { ELASTIC_CONTRACT_VERSION } from "@/services/elasticSmartAddContract";
 
 function SmartAddSuggestionCard({ item, checked, toggle }: { item: Suggestion; checked: boolean; toggle: () => void }) {
   const choiceId = useId();
@@ -223,7 +225,7 @@ function SmartAddDialog({ workflow, route, day, close, initialId, origin, previe
 }
 
 export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"close" | "restoreFocus"> & { disabled: boolean }) {
-  const [mode, setMode] = useState<"add" | "stay" | "undo" | null>(null);
+  const [mode, setMode] = useState<"add" | "stay" | "elastic" | "undo" | null>(null);
   const [target,setTarget] = useState<Alternative | null>(null);
   const [restored, setRestored] = useState<{ plan: number; route: number; ids: number[] }>();
   function close() { setTarget(null); setMode(null); setRestored(undefined); }
@@ -249,12 +251,17 @@ export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"c
   }
   return <>
     <Button type="button" size="sm" className="h-8 rounded-xl bg-violet-700 text-white hover:bg-violet-800"
-      ref={addButton} disabled={disabled || workflow.busy} onClick={event => { launcher.current = event.currentTarget; setMode(workflow.staySmartAddV2 ? "stay" : "add"); }}><Sparkles className="mr-2 h-4 w-4" />AI Smart Add</Button>
+      ref={addButton} disabled={disabled || workflow.busy} onClick={event => {
+        launcher.current = event.currentTarget;
+        setMode(workflow.elasticSmartAddV3 === ELASTIC_CONTRACT_VERSION ? "elastic" : workflow.staySmartAddV2 ? "stay" : "add");
+      }}><Sparkles className="mr-2 h-4 w-4" />AI Smart Add</Button>
     {undo && <Button type="button" size="sm" variant="outline" disabled={disabled || workflow.busy} onClick={event => { launcher.current = event.currentTarget; setFailure(""); setMode("undo"); }}>
       <Undo2 className="mr-1 h-4 w-4" />Undo Smart Add</Button>}
-    {(mode === "add" || mode === "stay") && <Dialog open onOpenChange={open => { if (!open && !workflow.busy) close(); }}>
+    {(mode === "add" || mode === "stay" || mode === "elastic") && <Dialog open onOpenChange={open => { if (!open && !workflow.busy) close(); }}>
       <DialogContent onCloseAutoFocus={restoreFocus} overlayClassName="z-[1100]" className="z-[1101] flex max-h-[96dvh] w-[96vw] max-w-[100rem] flex-col gap-3 overflow-hidden p-4 sm:p-6" hideClose={workflow.busy}>
-        {mode === "stay" ? <SmartStayPanel key={workflow.plan + "/" + route} workflow={workflow} route={route} day={day}
+        {mode === "elastic" ? <ElasticSmartAddPanel key={workflow.plan + "/" + route}
+          plan={workflow.plan} route={route} day={day} close={close} classic={() => setMode("stay")} workflow={workflow} /> :
+        mode === "stay" ? <SmartStayPanel key={workflow.plan + "/" + route} workflow={workflow} route={route} day={day}
             initial={restored?.plan === workflow.plan && restored.route === route ? restored.ids : undefined}
           close={close} legacy={() => setMode("add")} /> :
           <SmartAddDialog key={target?.route ?? route} workflow={workflow} route={target?.route ?? route}
