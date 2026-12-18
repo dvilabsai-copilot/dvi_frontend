@@ -70,6 +70,10 @@ export function ElasticExactReview({ review, confirm, dismiss, busy }: {
     })}
     {review.price && <p className="text-sm">
       Entry {money(review.price.entryBefore)} → {money(review.price.entryAfter)} · Parking {money(review.price.parkingBefore)} → {money(review.price.parkingAfter)}
+      {review.price.vehicleBefore !== undefined && review.price.vehicleAfter !== undefined &&
+        (review.price.vehicleBefore !== 0 || review.price.vehicleAfter !== 0) && <>
+          <br />Vehicle total (includes parking) {money(review.price.vehicleBefore)} → {money(review.price.vehicleAfter)}
+        </>}
     </p>}
     {review.required.map((item, index) => <label key={index} className="flex items-start gap-2 text-sm">
       <input type="checkbox" disabled={expired || busy} checked={accepted.includes(index)}

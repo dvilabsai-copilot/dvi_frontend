@@ -3,6 +3,14 @@ import { randomUUID } from 'node:crypto';
 
 const api = 'http://127.0.0.1:4185';
 
+test.beforeEach(async ({ context }) => {
+  await context.route(/^https?:\/\//, route => {
+    const url = new URL(route.request().url());
+    return url.hostname === '127.0.0.1' && ['4185', '4186'].includes(url.port)
+      ? route.continue() : route.abort();
+  });
+});
+
 test('saved catalogue, chronological selection, refresh, exact map and approval followed by Undo', async ({ page, request }, info) => {
   const seed = await request.post(api + '/fixture/seed');
   expect(seed.ok()).toBe(true);
@@ -72,6 +80,37 @@ test('settings disabled returns the existing V2 launch and no authorized usage r
   } finally {
     await request.post(api + '/fixture/flag?enabled=true');
   }
+});
+
+test('priced vehicle review shows charges and a measured map, then Undo restores fleet after refresh', async ({ page, request }) => {
+  const fixture = await (await request.post(api + '/fixture/seed?conditional=true&priced=true')).json();
+  const route = fixture.routes[1];
+  const state = async () => (await request.get(api + '/fixture/state?plan=' + fixture.plan)).json();
+  const before = await state();
+  await page.goto('/tests/browser/elastic-v3/elastic-v3.html?plan=' + fixture.plan + '&route=' + route + '&day=2');
+  await page.getByRole('button', { name: 'AI Smart Add' }).click();
+  await page.getByRole('button', { name: 'Day 2 only' }).click();
+  await page.getByRole('checkbox', { name: 'Elastica Stop 13', exact: true }).check();
+  await page.getByRole('button', { name: 'Review route' }).click({ timeout: 15_000 });
+  const review = page.getByRole('region', { name: 'Exact route review' });
+  await expect(review.getByText(/Vehicle total \(includes parking\)/)).toContainText('₹3,300.00');
+  await review.getByRole('button', { name: 'Show map for Day 2' }).click();
+  await expect(review.locator('svg').first()).toBeVisible();
+  const confirm = review.getByRole('button', { name: 'Confirm changes' });
+  const price = review.getByRole('checkbox', { name: 'Approve the reviewed charge changes' });
+  for (const consent of await review.getByRole('checkbox').all()) await consent.check();
+  await price.uncheck();
+  await expect(confirm).toBeDisabled();
+  await price.check();
+  await confirm.click();
+  await expect(page.getByRole('button', { name: 'Undo Smart Add' })).toBeVisible({ timeout: 15_000 });
+  expect((await state()).fleet.vendors[0].vehicle_grand_total).toBeGreaterThan(before.fleet.vendors[0].vehicle_grand_total);
+  await page.reload();
+  await page.getByRole('button', { name: 'Undo Smart Add' }).click();
+  const undone = page.waitForResponse(response => response.url().endsWith('/undo') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Restore day', exact: true }).click();
+  expect((await undone).ok()).toBe(true);
+  expect((await state()).fleet).toEqual(before.fleet);
 });
 
 test('conditional, FIFO and missing-road previews stay unsaved', async ({ page, request }, info) => {

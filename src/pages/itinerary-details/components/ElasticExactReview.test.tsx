@@ -32,3 +32,10 @@ it('prevents confirmation after expiry', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Review expired');
   expect(screen.getByRole('button', { name: 'Confirm changes' })).toBeDisabled();
 });
+
+it('shows the priced vehicle total with parking already included', () => {
+  render(<ElasticExactReview review={{ ...review, price: {
+    entryBefore: 0, entryAfter: 35, parkingBefore: 10, parkingAfter: 30, vehicleBefore: 3300, vehicleAfter: 3645,
+  } }} confirm={vi.fn()} dismiss={vi.fn()} busy={false} />);
+  expect(screen.getByText(/Vehicle total \(includes parking\)/)).toHaveTextContent(/3,300\.00.*3,645\.00/);
+});
