@@ -1,0 +1,27 @@
+name: Explicit transport checks
+on:
+  pull_request:
+    branches: [staging]
+  workflow_dispatch:
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: >-
+          npx vitest run
+          src/pages/CreateItinerary/TransportTripTypeControl.test.tsx
+          src/pages/CreateItinerary/helpers/localPackagePersistence.test.ts
+          src/pages/CreateItinerary/helpers/oneWayDestinationOptions.test.ts
+          src/pages/CreateItinerary/helpers/transportTripTypePersistence.test.ts
+          src/pages/CreateItinerary/helpers/TransportTripTypeRoleWiring.test.ts
+          src/pages/CreateItinerary/helpers/useTransportTripRouting.test.ts
+      - run: npm run build
