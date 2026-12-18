@@ -48,7 +48,7 @@ function DayChange({change,review,reload}:{change:Change;review:Review;reload:()
       <h4 className="text-sm font-semibold">Proposed route · Day {day}</h4>
       <ProposedRouteMap expanded mapId={"after-"+day} stops={after.mapStops} roads={change.roads} selectedIds={ids} clock={clock} onRetry={reload}/>
     </>}
-    <SmartAddTimeline key={view} dayNumber={day} before={before} reload={reload} review={view==="Current"?null:
+    <SmartAddTimeline key={view} dayNumber={day} before={before} reload={reload} movedIds={added.filter(v => v.from).map(v => v.id)} review={view==="Current"?null:
       {...review,after,roads:change.roads,selectedHotspotIds:ids}} />
   </section>;
 }

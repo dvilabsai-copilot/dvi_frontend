@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { ItineraryService } from "@/services/itinerary";
-import { smartAdd, type Capability, type Review, type Suggestions } from "@/services/smartAdd";
+import { smartAdd, type Capability, type Review, type StayConsent, type Suggestions } from "@/services/smartAdd";
 import type { ItineraryDetailsResponse } from "../itinerary-details.types";
 
 const key = (ids: number[]) => [...ids].sort((a,b) => a-b).join(",");
@@ -34,13 +34,15 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   }, [plan, blocked, quote]);
 
   if (blocked || capability?.plan !== plan) return null;
-  return { plan, wholeTrip: capability.wholeTrip, undo: capability.undo, busy, async commit(route: number, id: number, undo: boolean, approvedRemovals?: number[]) {
+  return { plan, quote, wholeTrip: capability.wholeTrip, staySmartAddV2: capability.staySmartAddV2, undo: capability.undo, busy,
+    async commit(route: number, id: number, undo: boolean, approvedRemovals?: number[], consent?: StayConsent) {
     if (submitting.current) return false;
     submitting.current = true;
     setBusy(true);
     const scroll = window.scrollY;
     try {
-      const send = () => approvedRemovals?.length ? smartAdd.commit(plan,route,id,undo,approvedRemovals) : smartAdd.commit(plan, route, id, undo);
+      const send = () => consent ? smartAdd.commit(plan, route, id, undo, approvedRemovals, consent)
+        : approvedRemovals?.length ? smartAdd.commit(plan,route,id,undo,approvedRemovals) : smartAdd.commit(plan, route, id, undo);
       try {
         // Both operations are idempotent by review/application ID.
         const result = await send().catch(error => {
@@ -74,7 +76,7 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   } };
 }
 type Workflow = NonNullable<ReturnType<typeof useSmartAdd>>;
-export type SmartWorkflow = Omit<Workflow, "wholeTrip"> & { openWholeTrip?: (id?: number) => void };
+export type SmartWorkflow = Omit<Workflow, "wholeTrip" | "staySmartAddV2" | "quote"> & { quote?: string; staySmartAddV2?: boolean; openWholeTrip?: (id?: number) => void };
 
 export function useSmartSelection(plan: number, route: number, initialId?: number) {
   const [data, setData] = useState<Suggestions>();

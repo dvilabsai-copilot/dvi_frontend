@@ -9,6 +9,7 @@ import { useSmartSelection, type SmartWorkflow } from "../hooks/useSmartAdd";
 import { clock } from "../utils/smartAddTime";
 import { SmartArrangementReview } from "./SmartArrangementReview";
 import { SmartAddTimeline } from "./SmartAddTimeline";
+import { SmartStayPanel } from "./SmartStayPanel";
 
 function SmartAddSuggestionCard({ item, checked, toggle }: { item: Suggestion; checked: boolean; toggle: () => void }) {
   const choiceId = useId();
@@ -109,7 +110,7 @@ function RemainingStops({ data, plan, route, preview, selected, toggle, search }
 }
 
 type Props = { workflow: SmartWorkflow; route: number; day: number; close: () => void; restoreFocus: (event: Event) => void };
-function SmartAddDialog({ workflow, route, day, close, restoreFocus, initialId, origin, preview }: Props & {
+function SmartAddDialog({ workflow, route, day, close, initialId, origin, preview }: Omit<Props, "restoreFocus"> & {
   initialId?: number; origin: number; preview: (target: Alternative | null) => void;
 }) {
   const { data, review, pending, error, reviewId, selected, choose, reload, fail, release, across } = useSmartSelection(workflow.plan, route, initialId);
@@ -131,8 +132,7 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus, initialId, 
     if (!reviewId || pending || workflow.busy || (needsApproval && consent!==reviewId)) return;
     try { if (await (needsApproval ? workflow.commit(route,reviewId,false,review?.removalIds) : workflow.commit(route, reviewId, false))) close(); } catch (e) { fail(e); }
   }
-  return <Dialog open onOpenChange={open => { if (!open && !workflow.busy) close(); }}>
-    <DialogContent onCloseAutoFocus={restoreFocus} overlayClassName="z-[1100]" className="z-[1101] flex max-h-[96dvh] w-[96vw] max-w-[100rem] flex-col gap-3 overflow-hidden p-4 sm:p-6" hideClose={workflow.busy}>
+  return <>
       <div>
         <DialogTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-violet-700" /> AI Smart Add · Day {day}</DialogTitle>
         <DialogDescription className="mt-1">Choose up to 8 stops. All current visits stay unless you allow a change and approve the preview.</DialogDescription>
@@ -218,13 +218,13 @@ function SmartAddDialog({ workflow, route, day, close, restoreFocus, initialId, 
         <Button type="button" disabled={!reviewId || workflow.busy || (needsApproval && consent!==reviewId)} onClick={confirm}>
           {workflow.busy ? "Saving…" : needsApproval ? "Confirm changes" : "Confirm " + selected.length + (selected.length === 1 ? " addition" : " additions")}</Button>
       </div>
-    </DialogContent>
-  </Dialog>;
+  </>;
 }
 
 export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"close" | "restoreFocus"> & { disabled: boolean }) {
-  const [mode, setMode] = useState<"add" | "undo" | null>(null);
+  const [mode, setMode] = useState<"add" | "stay" | "undo" | null>(null);
   const [target,setTarget] = useState<Alternative | null>(null);
+  function close() { setTarget(null); setMode(null); }
   const addButton = useRef<HTMLButtonElement>(null);
   const launcher = useRef<HTMLButtonElement | null>(null);
   function restoreFocus(event: Event) {
@@ -242,12 +242,17 @@ export function SmartAddAction({ workflow, route, day, disabled }: Omit<Props,"c
   }
   return <>
     <Button type="button" size="sm" className="h-8 rounded-xl bg-violet-700 text-white hover:bg-violet-800"
-      ref={addButton} disabled={disabled || workflow.busy} onClick={event => { launcher.current = event.currentTarget; setMode("add"); }}><Sparkles className="mr-2 h-4 w-4" />AI Smart Add</Button>
+      ref={addButton} disabled={disabled || workflow.busy} onClick={event => { launcher.current = event.currentTarget; setMode(workflow.staySmartAddV2 ? "stay" : "add"); }}><Sparkles className="mr-2 h-4 w-4" />AI Smart Add</Button>
     {undo && <Button type="button" size="sm" variant="outline" disabled={disabled || workflow.busy} onClick={event => { launcher.current = event.currentTarget; setFailure(""); setMode("undo"); }}>
       <Undo2 className="mr-1 h-4 w-4" />Undo Smart Add</Button>}
-    {mode === "add" && <SmartAddDialog key={target?.route ?? route} workflow={workflow} route={target?.route ?? route}
-      day={target?.day ?? day} origin={day} preview={setTarget} initialId={target?.id}
-      close={() => { setTarget(null); setMode(null); }} restoreFocus={restoreFocus} />}
+    {(mode === "add" || mode === "stay") && <Dialog open onOpenChange={open => { if (!open && !workflow.busy) close(); }}>
+      <DialogContent onCloseAutoFocus={restoreFocus} overlayClassName="z-[1100]" className="z-[1101] flex max-h-[96dvh] w-[96vw] max-w-[100rem] flex-col gap-3 overflow-hidden p-4 sm:p-6" hideClose={workflow.busy}>
+        {mode === "stay" ? <SmartStayPanel key={workflow.plan + "/" + route} workflow={workflow} route={route} day={day}
+          close={close} legacy={() => setMode("add")} /> :
+          <SmartAddDialog key={target?.route ?? route} workflow={workflow} route={target?.route ?? route}
+            day={target?.day ?? day} origin={day} preview={setTarget} initialId={target?.id} close={close} />}
+      </DialogContent>
+    </Dialog>}
     {mode === "undo" && undo && <Dialog open onOpenChange={open => { if (!open && !workflow.busy) setMode(null); }}>
       <DialogContent onCloseAutoFocus={restoreFocus} overlayClassName="z-[1100]" className="z-[1101]" hideClose={workflow.busy}>
         <DialogTitle>Undo Smart Add from Day {day}?</DialogTitle>
