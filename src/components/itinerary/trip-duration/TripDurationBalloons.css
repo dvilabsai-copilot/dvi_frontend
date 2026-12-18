@@ -15,5 +15,11 @@
 body:has([role="dialog"][data-state="open"]) .dvi-floating-duration {visibility:hidden;}
 @keyframes dvi-floating-arrive {from{opacity:0;transform:translateX(15px) scale(.85)}to{opacity:1;transform:translateX(0) scale(1)}}
 @keyframes dvi-floating-sway {0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg) translateY(-3px)}}
-@media(max-width:767px){.dvi-floating-duration{right:5px;top:auto;bottom:75px;transform:scale(.76);transform-origin:bottom right;}}
+@media(max-width:767px){.dvi-floating-duration{right:5px;top:auto;bottom:100px;transform:scale(.76);transform-origin:bottom right;}}
 @media(prefers-reduced-motion:reduce){.dvi-floating-duration__assembly{animation:none}}
+
+@media (min-width: 768px) {
+  .dvi-floating-duration--hotel {
+    top: calc(49% - 110px);
+  }
+}

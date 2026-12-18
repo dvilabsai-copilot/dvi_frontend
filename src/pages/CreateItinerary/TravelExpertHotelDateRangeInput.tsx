@@ -74,7 +74,7 @@ export function TravelExpertHotelDateRangeInput({
   useEffect(() => {
     if (!open) return;
     setDraftStart(checkIn);
-    setDraftEnd(checkOut);
+    setDraftEnd(searchBarStyle && side === "checkout" ? undefined : checkOut);
     setHovered(undefined);
     setMonth(startOfMonth(checkIn ?? checkOut ?? new Date()));
     // Do not reset month whenever Check-In changes while this popover is open.

@@ -1,6 +1,7 @@
 // DVI_TE_HOTEL_ROOMS_COLUMN_V1: hide Stay N labels, show selected room count per search box.
-import { Fragment, useEffect, useState } from "react";
-import { Building2, Check, ChevronUp, Loader2, Pencil, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { resolveUploadUrl } from "@/lib/api";
+import { Building2, Check, Loader2, Search } from "lucide-react";
 import { getHotelProviderDisplayName, replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import type { HotelSearchSectionSnapshot } from "./TravelExpertHotelSearch";
 
@@ -45,10 +46,16 @@ function formatDate(value: string): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "—";
 }
 
-function firstImage(hotel: HotelData): string {
-  const images = hotel.images;
-  const raw = stringValue(hotel.primaryImageUrl, Array.isArray(images) ? images[0] : "");
-  return /^https?:\/\//i.test(raw) ? raw : "";
+function hotelImages(hotel: HotelData): string[] {
+  const rows = [hotel, ...rateOptionsFor(hotel)];
+  const candidates = rows.flatMap(row => [row.primaryImageUrl, row.imageUrl,
+    ...(Array.isArray(row.images) ? row.images : [])]);
+  return Array.from(new Set(candidates.flatMap(value => {
+    const raw = typeof value === "string" ? value.trim() : stringValue(asRecord(value).url, asRecord(value).imageUrl);
+    if (!raw || /^(null|undefined|none)$/i.test(raw)) return [];
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^https?:\/\//i.test(raw)) return [];
+    return [resolveUploadUrl(raw)].filter(Boolean);
+  })));
 }
 
 function roomType(hotel: HotelData): string {
@@ -143,207 +150,71 @@ function RequestedMealPlan({ hotel, requested }: { hotel: HotelData; requested?:
   );
 }
 
+function HotelPhoto({ hotel }: { hotel: HotelData }) {
+  const [index, setIndex] = useState(0);
+  const image = hotelImages(hotel)[index];
+  return image ? <img src={image} onError={() => setIndex(current => current + 1)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center bg-violet-50 text-violet-400"><Building2 className="h-12 w-12" /></div>;
+}
+
 export function TravelExpertHotelResultsTable({ searchRequestId, sectionIds, snapshots }: Props) {
-  const [activeOption, setActiveOption] = useState(0);
-  const [expandedStay, setExpandedStay] = useState<string | null>(null);
-  const [hotelQuery, setHotelQuery] = useState("");
-  const [selections, setSelections] = useState<Record<string, number>>({});
-  const [rateSelections, setRateSelections] = useState<Record<string, number>>({});
+  const [active, setActive] = useState("primary");
+  const [query, setQuery] = useState("");
 
-  // A new Search Hotels action produces a fresh group of recommendations.
-  useEffect(() => {
-    setActiveOption(0);
-    setExpandedStay(null);
-    setHotelQuery("");
-    setSelections({});
-    setRateSelections({});
-  }, [searchRequestId]);
-
+  const [meal, setMeal] = useState("");
+  const [stars, setStars] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [choices, setChoices] = useState<Record<string, { hotel: HotelData; snapshot: HotelSearchSectionSnapshot; index: number; rate: number }>>({});
+  const [rates, setRates] = useState<Record<string, number>>({});
+  useEffect(() => { setActive("primary"); setChoices({}); setRates({}); setQuery(""); setMeal(""); setStars(""); setMaxPrice("");  }, [searchRequestId]);
   if (searchRequestId <= 0) return null;
-
-  const rows = sectionIds.map((id, index) => ({
-    id,
-    index,
-    result: snapshots[id]?.requestId === searchRequestId ? snapshots[id] : null,
-  }));
-  const maxOptionCount = Math.min(4, Math.max(0, ...rows.map(({ result }) => result?.hotels.length || 0)));
-  const currentOption = Math.min(activeOption, Math.max(0, maxOptionCount - 1));
-  const isLoading = rows.some(({ result }) => !result || result.status === "loading" || result.status === "waiting");
-
-  const selectedIndexFor = (id: string, hotels: unknown[]): number => {
-    const key = `${currentOption}:${id}`;
-    const explicit = selections[key];
-    if (typeof explicit === "number" && explicit >= 0 && explicit < hotels.length && isSelectable(asRecord(hotels[explicit]))) return explicit;
-    const preferred = Math.min(currentOption, Math.max(0, hotels.length - 1));
-    if (hotels.length && isSelectable(asRecord(hotels[preferred]))) return preferred;
-    return hotels.findIndex(hotel => isSelectable(asRecord(hotel)));
+  const rows = sectionIds.map(id => ({ id, result: snapshots[id]?.requestId === searchRequestId ? snapshots[id] : null }));
+  const current = rows.find(row => row.id === active) || rows[0];
+  if (!current) return null;
+  const result = current.result;
+  const validChoices = rows.flatMap(row => { const choice = choices[row.id]; return choice && row.result === choice.snapshot && row.result.status === "done" ? [{ ...choice, id: row.id }] : []; });
+  const move = (id: string) => { setActive(id); setQuery(""); setMeal(""); setStars(""); setMaxPrice(""); };
+  const hotels = result?.status === "done" ? result.hotels.map((raw, index) => {
+    const hotel = asRecord(raw); const options = rateOptionsFor(hotel);
+    const key = `${current.id}:${index}`;
+    const rate = Math.min(rates[key] ?? Math.max(0, options.findIndex(item => isSelectable({ ...hotel, ...item, rateOptions: [] }))), options.length - 1);
+    const rated = { ...hotel, ...options[rate], rateOptions: [] };
+    return { hotel, rated, index, options, rate, key };
+  }) : [];
+  // Filter and sort by the same INR amount displayed on the hotel card.
+  // Do not infer a stay total from a rate with an unspecified basis.
+  const displayedPrice = (hotel: HotelData): number | null => {
+    const rate = amount(hotel);
+    return rate?.currency === "INR" ? rate.value : null;
   };
-
-  return (
-    <section className="mt-5 rounded-xl border border-[#eadcf7] bg-white p-3 shadow-sm sm:p-4" aria-label="Hotel search results" data-dvi-te-hotel-results-table>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-bold text-[#342a49]">HOTEL LIST</h3>
-        <span className="text-xs text-[#73677f]">Availability preview — not booked</span>
-      </div>
-
-      {maxOptionCount > 0 && (
-        <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Hotel recommendations preview">
-          {Array.from({ length: maxOptionCount }, (_, index) => (
-            <button
-              key={index}
-              type="button"
-              role="tab"
-              aria-selected={currentOption === index}
-              onClick={() => { setActiveOption(index); setHotelQuery(""); setExpandedStay(null); }}
-              className={`min-w-32 rounded-lg border px-4 py-2 text-left text-xs font-semibold transition ${currentOption === index
-                ? "border-transparent bg-gradient-to-r from-[#8154d6] to-[#df5ab9] text-white"
-                : "border-[#eadcf7] bg-white text-[#765983] hover:bg-[#fff1fa]"}`}
-            >
-              Recommended #{index + 1}
-              <span className="block text-[10px] font-normal opacity-80">Availability option</span>
-            </button>
-          ))}
+  const priceLimit = maxPrice.trim() === "" ? null : Number(maxPrice);
+  const matchesPrice = (hotel: HotelData) => {
+    if (priceLimit === null) return true;
+    const price = displayedPrice(hotel);
+    return Number.isFinite(priceLimit) && priceLimit >= 0 && price !== null && price <= priceLimit;
+  };
+  const visible = hotels.filter(({ hotel, rated }) => (!query || stringValue(hotel.hotelName).toLowerCase().includes(query.toLowerCase())) && (!meal || knownMealCode(supplierMealPlan(rated)) === meal) && (!stars || Number(hotel.starRating ?? hotel.rating) === Number(stars)) && matchesPrice(rated));
+  visible.sort((a,b) => (displayedPrice(a.rated) ?? Infinity) - (displayedPrice(b.rated) ?? Infinity));
+  const totals = validChoices.map(choice => amount(choice.hotel));
+  const total = totals.every(x => x?.basis === "stay" && x.currency === "INR") ? totals.reduce((sum,x) => sum + (x?.value || 0),0) : null;
+  return <section className="mt-5 rounded-xl border bg-white p-4" aria-label="Hotel search results" data-dvi-te-hotel-results-table>
+    <div className="mb-4 flex justify-between gap-2"><h3 className="font-bold">Select hotels for your stays</h3><span className="text-xs text-slate-500">Availability preview — not booked</span></div>
+    <div className="mb-5 flex gap-3 overflow-x-auto pb-3" aria-label="Hotel destinations">
+      {rows.map(({id,result},i) => <button key={id} type="button" aria-pressed={current.id === id} onClick={() => move(id)} className={`min-w-[220px] shrink-0 rounded-xl border p-3 text-left ${current.id === id ? "border-pink-500 bg-pink-50" : "border-slate-200"}`}><strong>Stay {i+1} · {result?.city || "Destination"}</strong><span className="block text-xs">{formatDate(result?.checkIn || "")} — {formatDate(result?.checkOut || "")}</span>{validChoices.some(c => c.id === id) && <span className="text-xs text-green-700">✓ Selected</span>}</button>)}
+    </div>
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 overflow-x-auto rounded-lg border border-pink-200 bg-pink-50/70 px-2 py-1.5" aria-label="Hotel filters">
+        <h4 className="shrink-0 whitespace-nowrap text-sm font-bold text-[#54256e]">Hotels in {result?.city || "destination"}</h4>
+        <div className="flex min-w-[440px] flex-1 items-center gap-1.5">
+          <input aria-label="Hotel name" placeholder="Search hotels" className="h-8 w-0 min-w-[105px] flex-[1.3] rounded-lg border border-pink-200 bg-white px-2 text-xs focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200" value={query} onChange={e => setQuery(e.target.value)} />
+          <select aria-label="Category / rating" className="h-8 w-0 min-w-[95px] flex-1 rounded-lg border border-pink-200 bg-white px-2 text-xs font-medium text-[#54256e]" value={stars} onChange={e => setStars(e.target.value)}><option value="">All ratings</option>{[1,2,3,4,5].map(n => <option key={n} value={n}>{n} star</option>)}</select>
+          <select aria-label="Meal plan" className="h-8 w-0 min-w-[90px] flex-1 rounded-lg border border-pink-200 bg-white px-2 text-xs font-medium text-[#54256e]" value={meal} onChange={e => setMeal(e.target.value)}><option value="">All meals</option>{["EP","CP","MAP","AP"].map(m => <option key={m}>{m}</option>)}</select>
+          <input aria-label="Maximum displayed price in INR" title="Maximum displayed INR price (per stay or per night as shown)" type="number" min="0" step="any" placeholder="Max price (₹)" className="h-8 w-0 min-w-[100px] flex-1 rounded-lg border border-pink-200 bg-white px-2 text-xs" value={maxPrice} onChange={e => setMaxPrice(e.target.value)} />
+          <button type="button" className="h-8 shrink-0 rounded-lg border border-pink-300 bg-pink-100 px-2 text-xs font-semibold text-pink-800 hover:bg-pink-200" onClick={() => {setQuery("");setStars("");setMeal("");setMaxPrice("");}}>Clear</button>
         </div>
-      )}
-
-      {isLoading && <p role="status" className="mb-3 flex items-center gap-2 text-sm text-[#614e78]"><Loader2 className="h-4 w-4 animate-spin" /> Loading hotel availability…</p>}
-
-      <div className="overflow-x-auto rounded-xl border border-[#e9ddf5]">
-        <table className="w-full min-w-[810px] border-collapse text-left text-sm">
-          <thead className="bg-[#f8f6fc] text-[11px] font-semibold uppercase tracking-wide text-[#6e6180]">
-            <tr>
-              <th className="px-3 py-3">Dates</th>
-              <th className="px-3 py-3">Destination</th>
-              <th className="px-3 py-3">Hotel</th>
-              <th className="px-3 py-3">Room Type</th>
-              <th className="px-3 py-3">Rooms</th>
-              <th className="px-3 py-3">Meal Plan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ id, index, result }) => {
-              const hotels = result?.status === "done" ? result.hotels || [] : [];
-              const chosenIndex = selectedIndexFor(id, hotels);
-              const selectedRateIndexFor = (hotelIndex: number, rates: HotelData[]) => {
-                const saved = rateSelections[`${currentOption}:${id}:${hotelIndex}`];
-                const index = typeof saved === "number" ? saved : Math.max(0, rates.findIndex(isSelectable));
-                return Math.max(0, Math.min(index, rates.length - 1));
-              };
-              const withRate = (hotel: HotelData, hotelIndex: number): HotelData => {
-                const rates = rateOptionsFor(hotel);
-                return { ...hotel, ...rates[selectedRateIndexFor(hotelIndex, rates)] };
-              };
-              const chosenHotel = chosenIndex >= 0 ? withRate(asRecord(hotels[chosenIndex]), chosenIndex) : null;
-              const open = expandedStay === id;
-              const visibleHotels = hotels
-                .map((hotel, hotelIndex) => ({ hotel: asRecord(hotel), hotelIndex }))
-                .filter(({ hotel }) => !hotelQuery.trim() || stringValue(hotel.hotelName).toLowerCase().includes(hotelQuery.trim().toLowerCase()));
-              return (
-                <Fragment key={id}>
-                  <tr className="border-t border-[#eee8f5] align-top">
-                    <td className="px-3 py-3 text-xs text-[#514269]">
-                      <span>{result ? `${formatDate(result.checkIn)} — ${formatDate(result.checkOut)}` : "—"}</span>
-                    </td>
-                    <td className="break-words px-3 py-3 font-medium text-[#393149]">{result?.city || "Select location"}</td>
-                    {chosenHotel ? (
-                      <>
-                        <td className="px-3 py-3">
-                          <div className="flex items-start gap-2">
-                            <span className="min-w-0 font-semibold text-[#2f2940]">{stringValue(chosenHotel.hotelName) || "Hotel name unavailable"}</span>
-                            <button type="button" aria-label={`Change hotel for stay ${index + 1}`} aria-expanded={open} onClick={() => {setExpandedStay(open ? null : id);setHotelQuery("");}} className="shrink-0 rounded p-1 text-[#8337cb] hover:bg-[#f5e8ff]"><Pencil className="h-3.5 w-3.5" /></button>
-                          </div>
-                          <span className="mt-1 block text-xs text-[#766884]">{rateLabel(chosenHotel)}</span>
-                        </td>
-                        <td className="break-words px-3 py-3 text-[#443b52]">{roomType(chosenHotel)}</td>
-                        <td className="whitespace-nowrap px-3 py-3 font-semibold text-[#443b52]">{roomsLabel(result)}</td>
-                        <td className="break-words px-3 py-3 text-[#443b52]"><RequestedMealPlan hotel={chosenHotel} requested={result?.requestedMealPlanCode} /></td>
-                      </>
-                    ) : (
-                      <>
-                        <td colSpan={2} className="px-3 py-3 text-sm text-[#796a85]">{messageFor(result)}</td>
-                        <td className="whitespace-nowrap px-3 py-3 font-semibold text-[#443b52]">{roomsLabel(result)}</td>
-                        <td className="px-3 py-3 text-[#796a85]">{result?.requestedMealPlanCode ? `${result.requestedMealPlanCode} (requested)` : "—"}</td>
-                      </>
-                    )}
-                  </tr>
-                  {open && chosenHotel && (
-                    <tr>
-                      <td colSpan={6} className="border-t border-[#eadcf7] bg-[#fcf7ff] px-3 py-3">
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-xs font-medium text-[#614e78]">Showing {visibleHotels.length} of {hotels.length} available hotels</div>
-                          <label className="flex w-full max-w-[420px] items-center gap-2 rounded-md border border-[#e9d8f5] bg-white px-3 py-2 text-xs">
-                            <Search className="h-4 w-4 shrink-0 text-[#8864a4]" />
-                            <input value={hotelQuery} onChange={event => setHotelQuery(event.target.value)} placeholder="Search hotels in these results…" className="w-full min-w-0 bg-transparent outline-none" aria-label={`Filter hotel choices for stay ${index + 1}`} />
-                          </label>
-                        </div>
-                        {visibleHotels.length === 0 ? <p className="py-4 text-sm text-[#78698c]">No hotels match your search.</p> : (
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                            {visibleHotels.map(({ hotel, hotelIndex }) => {
-                              const selected = hotelIndex === chosenIndex;
-                              const img = firstImage(hotel);
-                              const rateOptions = rateOptionsFor(hotel);
-                              const rateIndex = selectedRateIndexFor(hotelIndex, rateOptions);
-                              const ratedHotel = withRate(hotel, hotelIndex);
-                              const selectable = isSelectable(ratedHotel);
-                              return (
-                                <article key={`${id}-${hotelIndex}`} className={`overflow-hidden rounded-xl border bg-white shadow-sm ${selected ? "border-[#62b58b]" : "border-[#eadcf7]"}`}>
-                                  <div className="relative h-28 overflow-hidden bg-gradient-to-br from-[#f5e8ff] to-[#ddeaf5]">
-                                    {img ? <img src={img} alt="" className="h-full w-full object-cover" loading="lazy" /> : <div className="flex h-full items-center justify-center text-[#9366b4]"><Building2 className="h-11 w-11" /></div>}
-                                    <span className="absolute right-2 top-2 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-semibold text-[#6c4788]">{getHotelProviderDisplayName(ratedHotel.provider, ratedHotel.providerDisplayName) || "Hotel"}</span>
-                                  </div>
-                                  <div className="space-y-2 p-3">
-                                    <h4 className="min-h-9 text-xs font-semibold text-[#332a44]">{replaceStaahBrandForDisplay(hotel.hotelName) || "Hotel"}</h4>
-                                    <p className="text-xs font-semibold text-[#713ea4]">{rateLabel(ratedHotel)}</p>
-                                    <div className="text-[11px] text-[#63566f]">Check-In: {formatDate(result?.checkIn || "")}</div>
-                                    <div className="text-[11px] text-[#63566f]">Check-Out: {formatDate(result?.checkOut || "")}</div>
-                                    <div className="text-[11px] text-[#4c405a]">Room type: {roomType(ratedHotel)}</div>
-                                    <div className="text-[11px] text-[#4c405a]">Meal plan: <RequestedMealPlan hotel={ratedHotel} requested={result?.requestedMealPlanCode} /></div>
-                                    {rateOptions.length > 1 && (
-                                      <label className="block space-y-1 text-[11px] font-semibold text-[#514366]">
-                                        Choose room / rate
-                                        <select
-                                          aria-label={`Room and rate for ${stringValue(hotel.hotelName) || "hotel"}`}
-                                          value={rateIndex}
-                                          onChange={(event) => setRateSelections((previous) => ({ ...previous,
-                                            [`${currentOption}:${id}:${hotelIndex}`]: Number(event.target.value),
-                                          }))}
-                                          className="w-full rounded-md border border-[#d8c5ed] bg-white px-2 py-1.5 text-[11px] font-medium text-[#362b47]"
-                                        >
-                                          {rateOptions.map((rate, index) => {
-                                            const entry = { ...hotel, ...rate };
-                                            return <option key={index} value={index}>{`${roomType(entry)} · ${supplierMealPlan(entry) || "Meal unspecified"} · ${rateLabel(entry)}`}</option>;
-                                          })}
-                                        </select>
-                                      </label>
-                                    )}
-                                    <button
-                                      type="button"
-                                      disabled={!selectable || selected}
-                                      onClick={() => setSelections(previous => ({ ...previous, [`${currentOption}:${id}`]: hotelIndex }))}
-                                      className={`flex w-full items-center justify-center gap-1 rounded-md px-3 py-2 text-xs font-semibold text-white ${selected ? "bg-[#18ac6a]" : "bg-[#7436c7] hover:bg-[#6429b5]"} disabled:cursor-default disabled:opacity-80`}
-                                    >
-                                      {selected ? <><Check className="h-3.5 w-3.5" /> Selected</> : selectable ? "Choose" : "Unavailable"}
-                                    </button>
-                                  </div>
-                                </article>
-                              );
-                            })}
-                          </div>
-                        )}
-                        <button type="button" onClick={() => setExpandedStay(null)} className="mt-3 flex items-center gap-1 text-xs font-semibold text-[#7947a5] hover:underline"><ChevronUp className="h-3.5 w-3.5" /> Hide hotel choices</button>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-[#746581]">
-        Click a pencil beside a hotel to compare available properties, then Choose to change the selected preview for that stay.
-        Recommendations are local previews based on current supplier availability. No booking, itinerary update, or payment is performed here.
-      </p>
-    </section>
-  );
+      <div className="min-w-0 space-y-3">
+      {result?.status !== "done" || !hotels.length ? <p role="status" className="flex gap-2 p-4 text-sm">{(!result || result.status === "loading" || result.status === "waiting") && <Loader2 className="h-4 w-4 animate-spin" />}{messageFor(result)}</p> : !visible.length ? <p>No hotels match your filters.</p> : visible.map(({hotel,rated,index,options,rate,key}) => { const selected = validChoices.some(c => c.id === current.id && c.index === index && c.rate === rate); return <article key={key} className="grid overflow-hidden rounded-xl border sm:grid-cols-[160px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)_165px]"><div className="min-h-36"><HotelPhoto key={JSON.stringify(hotelImages(hotel))} hotel={hotel}/></div><div className="space-y-2 p-3 text-sm"><h5 className="font-bold">{replaceStaahBrandForDisplay(hotel.hotelName) || "Hotel"}</h5><p className="text-xs text-slate-500">{stringValue(hotel.address)} {stringValue(hotel.rating) && ` · Rating ${stringValue(hotel.rating)}`}</p><p>{roomType(rated)} · {roomsLabel(result)}</p><RequestedMealPlan hotel={rated} requested={result?.requestedMealPlanCode}/><p className="text-xs">{getHotelProviderDisplayName(rated.provider,rated.providerDisplayName)}</p>{Array.isArray(hotel.amenities) && <p className="text-xs">{hotel.amenities.map(x => stringValue(x)).filter(Boolean).slice(0,5).join(" · ")}</p>}{options.length > 1 && <select aria-label="Choose room and rate" className="w-full rounded border p-1 text-xs" value={rate} onChange={e => setRates(old => ({...old,[key]:Number(e.target.value)}))}>{options.map((item,i) => <option key={i} value={i}>{roomType({...hotel,...item})} · {rateLabel({...hotel,...item})}</option>)}</select>}</div><div className="flex flex-col justify-center gap-2 border-t p-3 xl:border-l xl:border-t-0"><strong className="text-lg">{rateLabel(rated)}</strong><button type="button" disabled={!isSelectable(rated) || selected} className="rounded-full bg-pink-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={() => { if (!result) return; setChoices(old => ({...old,[current.id]:{hotel:rated,snapshot:result,index,rate}})); const next = rows[rows.findIndex(r => r.id === current.id)+1]; if(next) move(next.id); }}>{selected ? "✓ Selected" : isSelectable(rated) ? "Select Hotel →" : "Unavailable"}</button></div></article>; })}</div>
+    </div>
+    <div className="sticky bottom-0 mt-4 rounded-xl border border-pink-200 bg-white p-3 shadow-md"><strong>{validChoices.length} of {rows.length} stays selected</strong><div className="flex flex-wrap gap-3 text-xs">{validChoices.map(c => <span key={c.id}><Check className="inline h-3 w-3"/> {stringValue(c.hotel.hotelName)} · {rateLabel(c.hotel)}</span>)}</div>{validChoices.length === rows.length && <p className="mt-2 font-semibold">{total === null ? "Combined total unavailable for mixed or unspecified rate bases" : `Total stay price: ₹${total.toLocaleString("en-IN")}`}</p>}<p className="mt-1 text-xs text-slate-500">Selection preview only. No booking or payment performed.</p></div>
+  </section>;
 }
