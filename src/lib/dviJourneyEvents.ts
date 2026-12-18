@@ -32,7 +32,7 @@ export function resolveDviJourneyLegs(routes: unknown): DviJourneyLeg[] {
       for (const point of row.via_routes.slice(0, 8)) {
         if (point && typeof point === "object") {
           const item = point as Record<string, unknown>;
-          addVia(item.name ?? item.location_name ?? item.locationName ?? item.label);
+          addVia(item.itinerary_via_location_name ?? item.name ?? item.location_name ?? item.locationName ?? item.label);
         } else addVia(point);
       }
     }

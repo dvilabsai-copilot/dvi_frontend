@@ -5,6 +5,7 @@ import {
   subscribeDviJourney, type DviJourneySnapshot,
 } from "@/lib/dviJourneyEvents";
 import { ARRIVAL_MS, DEPARTURE_MS, SUCCESS_MS, MIN_ROAD_MS, FAST_ARRIVAL_MS, FAST_ROAD_MS, FAST_DEPARTURE_MS, REDUCED_SUCCESS_MS, RECOVERY_MS, OVERLAY_TIMEOUT_MS, cinematicStage, placeTransport, type JourneyTransport } from "./cinematicJourneyPolicy";
+import { airportScenery, roadScenery, roadStops, ROAD_SCENE_MS } from "./journeyScenery";
 import "./dviJourneyOverlay.css";
 
 const assetBase = `${import.meta.env.BASE_URL}assets/dvi-cinematic/`;
@@ -24,20 +25,64 @@ function useReducedMotion() {
   return reduced;
 }
 
-function Scene({ stage, transport, departureMs }: { stage: "arrival" | "road" | "departure"; transport: JourneyTransport; departureMs: number }) {
+function RoadBackdrop({ stops, place, reduced }: { stops: string[]; place: string; reduced: boolean }) {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    if (reduced || stops.length < 2) return;
+    const timer = window.setInterval(() => setIndex(current => (current + 1) % stops.length), ROAD_SCENE_MS);
+    return () => window.clearInterval(timer);
+  }, [reduced, stops.length]);
+
+  const activeStop = stops[reduced ? 0 : index];
+  const activeScenery = roadScenery(activeStop ?? place);
+  const scenery = new Set(stops.map(roadScenery));
+  scenery.add(activeScenery);
+
+  return <>
+    {[...scenery].map(view => (
+      <div key={view} className="dvi-cinema-road-view" data-scenery={view} data-active={view === activeScenery}>
+        <div className="dvi-cinema-road-track" style={{
+          backgroundImage: `url(${assetBase}${view === "coast" ? "v7-coast-track" : `road-${view}`}.webp)`,
+        }} />
+        {view === "coast" && <div className="dvi-cinema-asphalt" style={{ backgroundImage: `url(${assetBase}v7-asphalt.webp)` }} />}
+        {view === "hills" && <div className="dvi-cinema-fog" />}
+      </div>
+    ))}
+    <div className="dvi-cinema-speed-road" />
+    {activeScenery === "backwaters" && <div className="dvi-cinema-rain" />}
+    {activeStop && !reduced && <div className="dvi-cinema-road-stop" data-road-stop>{activeStop}</div>}
+  </>;
+}
+
+function Scene({ stage, transport, journey, departureMs, reduced }: {
+  stage: "arrival" | "road" | "departure";
+  transport: JourneyTransport;
+  journey: DviJourneySnapshot;
+  departureMs: number;
+  reduced: boolean;
+}) {
   const airport = transport === "plane";
   const car = transport === "car";
-  const [backgroundFailed, setBackgroundFailed] = useState(false);
   const [vehicleFailed, setVehicleFailed] = useState(false);
   const rollingCar = car && stage === "road" && !vehicleFailed;
   const background = `${assetBase}${airport ? "v6-airport" : "v6-highway"}.webp`;
+  const place = stage === "arrival" ? journey.from : journey.to;
+  const airportView = airport && stage !== "road" ? airportScenery(place, stage) : null;
   const vehicle = vehicleFailed || (!airport && !car)
     ? `${vehicleBase}dvi-${transport}.png`
     : `${assetBase}${airport ? "v6-plane" : rollingCar ? "v7-crysta-rolling-frames" : "v7-crysta"}.webp`;
   const motion = airport ? stage === "departure" ? "takeoff" : "landing" : "drive";
-  return <div className={`dvi-cinema-scene dvi-cinema-${motion}`} data-stage={stage} aria-hidden="true" style={{ "--dvi-arrival-time": `${ARRIVAL_MS}ms`, "--dvi-departure-time": `${departureMs}ms` } as CSSProperties}>
-    {!backgroundFailed && <img className="dvi-cinema-landscape" src={background} alt="" draggable={false} onError={() => setBackgroundFailed(true)} />}
-    {!airport && <><div className="dvi-cinema-coast" style={{ backgroundImage: `url(${assetBase}v7-coast-track.webp)` }} /><div className="dvi-cinema-speed-road" style={{ backgroundImage: `url(${assetBase}v7-asphalt.webp)` }} /></>}
+  return <div className={`dvi-cinema-scene dvi-cinema-${motion}`} data-stage={stage} aria-hidden="true" style={{
+    "--dvi-arrival-time": `${ARRIVAL_MS}ms`,
+    "--dvi-departure-time": `${departureMs}ms`,
+    "--dvi-rain-image": `url(${assetBase}rain-streaks.webp)`,
+  } as CSSProperties}>
+    <img className="dvi-cinema-landscape" src={background} alt="" draggable={false} onError={event => { event.currentTarget.hidden = true; }} />
+    {airportView && <div className="dvi-cinema-airport-view" data-scenery={airportView}>
+      <img className="dvi-cinema-landscape" src={`${assetBase}${airportView}.webp`} alt="" draggable={false} onError={event => { event.currentTarget.hidden = true; }} />
+      {airportView === "airport-rain" && <div className="dvi-cinema-rain" />}
+    </div>}
+    {!airport && <RoadBackdrop stops={stage === "road" ? roadStops(journey.legs) : []} place={place} reduced={reduced} />}
     {airport && <div className="dvi-cinema-runway-mist"><i /><i /><i /></div>}
     <div className={`dvi-cinema-vehicle dvi-cinema-${transport}`}>
       <div className="dvi-cinema-shadow" />
@@ -141,7 +186,7 @@ function JourneyCard({ journey }: { journey: DviJourneySnapshot }) {
     <div className={`dvi-cinema-card${airportKind || (showRecovery && !ready) ? " dvi-cinema-airport-notice" : ""}`} role="dialog" aria-modal="true" aria-label="Preparing your journey" aria-describedby="dvi-cinema-status" tabIndex={-1} ref={dialogRef} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); hide(); } else if (event.key === "Tab") { event.preventDefault(); event.stopPropagation(); if (showRecovery && !ready) { if (document.activeElement === recoveryRef.current) dialogRef.current?.focus(); else recoveryRef.current?.focus(); } } }}>
       <span id="dvi-cinema-status" className="dvi-cinema-sr" role="status" aria-live="polite">{airportKind ? `${status}: ${airportPlace}` : status}</span>
       {airportKind && <AirportLocationPopup key={airportKind} kind={airportKind} place={airportPlace} />}
-      <Scene key={`${sceneStage}-${transport}`} stage={sceneStage} transport={transport} departureMs={departureMs} />
+      <Scene key={`${sceneStage}-${transport}`} stage={sceneStage} transport={transport} journey={journey} departureMs={departureMs} reduced={reduced} />
       {showRecovery && !ready && <button ref={recoveryRef} type="button" className="dvi-cinema-recovery" onClick={hide}>Hide animation — itinerary processing continues</button>}
     </div>
   </div>;

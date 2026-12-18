@@ -1,9 +1,9 @@
-/* V7: edge-to-edge tracking shot with independent road, landscape and wheel motion. */
 html:has(.dvi-cinema-overlay),body:has(.dvi-cinema-overlay){overflow:hidden}
 .dvi-cinema-overlay{position:fixed;inset:0;width:100vw;z-index:2147483000;display:grid;place-items:center;overflow:hidden;background:rgba(29,23,43,.48);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
 .dvi-cinema-card{width:100%;max-width:100%;min-width:0;position:relative;outline:none;background:transparent;overflow:hidden;border-radius:0;box-shadow:0 12px 45px #100a2933;animation:dvi-v6-enter .3s ease-out}
 .dvi-cinema-scene{position:relative;width:100%;height:min(33.333vw,64vh);height:min(33.333vw,64dvh);isolation:isolate;overflow:hidden;container-type:size;background:#777f87}
 .dvi-cinema-landscape{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none;user-select:none;display:block}
+.dvi-cinema-landscape[hidden]{display:none}
 .dvi-cinema-vehicle{position:absolute;left:0;bottom:5%;pointer-events:none;will-change:transform,left,bottom;transform-origin:49% 96%;width:40%;display:block;z-index:2}
 .dvi-cinema-vehicle>img{position:relative;display:block;width:100%;height:auto;user-select:none;filter:drop-shadow(0 1px 1px #0002)}
 .dvi-cinema-shadow{position:absolute;z-index:-1;left:10%;right:7%;bottom:0%;height:7%;border-radius:50%;background:#171b238c;filter:blur(3px)}
@@ -16,15 +16,120 @@ html:has(.dvi-cinema-overlay),body:has(.dvi-cinema-overlay){overflow:hidden}
 .dvi-cinema-drive[data-stage=road] .dvi-cinema-vehicle{left:48%;animation:dvi-v7-track 3.8s ease-in-out infinite alternate}
 .dvi-cinema-drive[data-stage=arrival] .dvi-cinema-vehicle{animation:dvi-v6-cross var(--dvi-arrival-time,3600ms) linear both}
 .dvi-cinema-drive[data-stage=departure] .dvi-cinema-vehicle{animation:dvi-v6-cross var(--dvi-departure-time,3200ms) linear both}
-/* Camera travels right; all scenery travels left continuously. The texture repeats exactly at its seam. */
-.dvi-cinema-drive .dvi-cinema-landscape{width:100%;height:100%;left:0;right:0;object-fit:fill}
-.dvi-cinema-coast{position:absolute;inset:0;background-size:200% 100%;background-repeat:repeat-x;animation:dvi-v7-coast 6.4s linear infinite;pointer-events:none}
-.dvi-cinema-speed-road{position:absolute;inset:auto 0 0;height:19%;background-size:100% 100%;background-repeat:repeat-x;animation:dvi-v7-asphalt 1.2s linear infinite;pointer-events:none;mask-image:linear-gradient(transparent,#000 30%)}
+.dvi-cinema-airport-view,
+.dvi-cinema-road-view {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dvi-cinema-airport-view:has(img[hidden]) .dvi-cinema-rain {
+  display: none;
+}
+
+.dvi-cinema-road-view {
+  opacity: 0;
+  transition: opacity 0s linear .55s;
+}
+
+.dvi-cinema-road-view[data-active="true"] {
+  z-index: 1;
+  opacity: 1;
+  transition: opacity .55s ease-in-out;
+}
+
+/* Two repeats let the scenery loop continuously behind the moving road markings. */
+.dvi-cinema-road-track {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 320%;
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
+  animation: dvi-road-track 8s linear infinite;
+}
+
+.dvi-cinema-road-view[data-scenery="coast"] .dvi-cinema-road-track {
+  width: 400%;
+}
+
+.dvi-cinema-asphalt {
+  position: absolute;
+  inset: auto 0 0;
+  height: 19%;
+  background-size: 100% 100%;
+  background-repeat: repeat-x;
+  animation: dvi-v7-asphalt 1.2s linear infinite;
+  mask-image: linear-gradient(transparent, #000 30%);
+}
+
+.dvi-cinema-speed-road{position:absolute;inset:auto 0 0;height:15%;z-index:1;pointer-events:none}
 .dvi-cinema-speed-road::after{content:"";position:absolute;left:0;right:0;top:49%;height:clamp(1px,.28cqh,3px);background:repeating-linear-gradient(90deg,transparent 0 12cqw,#e9eef0 12cqw 27cqw,transparent 27cqw 40cqw);background-size:40cqw 100%;animation:dvi-v7-lanes .72s linear infinite;filter:blur(.6px);opacity:.86}
+.dvi-cinema-road-stop {
+  position: absolute;
+  top: clamp(6px, 5%, 18px);
+  left: clamp(10px, 3%, 40px);
+  z-index: 4;
+  max-width: min(65%, 24rem);
+  padding: .25em .7em .35em;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #17232edb;
+  color: white;
+  font-size: clamp(11px, 1.2vw, 16px);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dvi-cinema-rain {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(180deg, #829bb51e, transparent 65%);
+  animation: dvi-rain-fade .45s ease-in both;
+}
+
+.dvi-cinema-rain::before,
+.dvi-cinema-rain::after {
+  content: "";
+  position: absolute;
+  inset: -142px -90px 0 0;
+  background: var(--dvi-rain-image) repeat;
+  opacity: .5;
+  animation: dvi-rain-fall .48s linear infinite;
+}
+
+.dvi-cinema-rain::after {
+  inset: -213px -135px 0 0;
+  background-size: 135px 213px;
+  opacity: .32;
+  animation-duration: .37s;
+  animation-name: dvi-rain-fall-near;
+}
+
+.dvi-cinema-fog {
+  position: absolute;
+  inset: 12% -14% 26%;
+  background:
+    radial-gradient(ellipse at 25% 50%, #e2eef29c, transparent 26%),
+    radial-gradient(ellipse at 80% 29%, #dfeef4a3, transparent 25%);
+  filter: blur(10px);
+  animation: dvi-fog-drift 7s ease-in-out infinite alternate;
+}
+
+@keyframes dvi-road-track { to { transform: translateX(-50%); } }
+@keyframes dvi-rain-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dvi-rain-fall { to { transform: translate(-90px, 142px); } }
+@keyframes dvi-rain-fall-near { to { transform: translate(-135px, 213px); } }
+@keyframes dvi-fog-drift {
+  from { transform: translateX(-8%); opacity: .4; }
+  to { transform: translateX(12%); opacity: .72; }
+}
+
 .dvi-cinema-car{width:min(40%,142cqh);bottom:5%;left:-44%}
 .dvi-cinema-car .dvi-cinema-shadow{left:4%;right:2%;bottom:-1%;height:9%;background:#10151cd1;filter:blur(5px)}
 .dvi-cinema-car>img:first-of-type{filter:drop-shadow(0 1px 1px #0003)}
-@keyframes dvi-v7-coast{from{background-position-x:0}to{background-position-x:-200cqw}}
 @keyframes dvi-v7-asphalt{from{background-position-x:0}to{background-position-x:-100cqw}}
 @keyframes dvi-v7-lanes{from{background-position-x:0}to{background-position-x:-40cqw}}
 @keyframes dvi-v7-track{from{transform:translate(-2%,0)}to{transform:translate(1%,-.5px)}}
@@ -57,8 +162,10 @@ html:has(.dvi-cinema-overlay),body:has(.dvi-cinema-overlay){overflow:hidden}
 @media(max-width:600px){.dvi-cinema-card{width:100%}.dvi-cinema-scene{height:min(36vw,64dvh)}.dvi-cinema-plane{width:43%}.dvi-cinema-car{width:min(44%,142cqh)}}
 @media(prefers-reduced-motion:reduce){.dvi-cinema-overlay *{animation:none!important;transition:none!important}.dvi-cinema-vehicle{transform:none!important;left:31%;bottom:5%}.dvi-cinema-runway-mist{display:none}}
 
-.dvi-cinema-reduced .dvi-cinema-coast,.dvi-cinema-reduced .dvi-cinema-speed-road,.dvi-cinema-reduced .dvi-cinema-speed-road::after{animation:none!important}
-@media(prefers-reduced-motion:reduce){.dvi-cinema-speed-road::after{animation:none!important}}
+.dvi-cinema-reduced .dvi-cinema-road-view{transition:none!important}
+.dvi-cinema-reduced .dvi-cinema-road-track,.dvi-cinema-reduced .dvi-cinema-asphalt,.dvi-cinema-reduced .dvi-cinema-fog,.dvi-cinema-reduced .dvi-cinema-speed-road::after{animation:none!important}
+.dvi-cinema-reduced .dvi-cinema-rain{display:none}
+@media(prefers-reduced-motion:reduce){.dvi-cinema-speed-road::after{animation:none!important}.dvi-cinema-rain{display:none}}
 
 /* Road-only correction: complete registered wheel frames from the supplied GIF. */
 .dvi-cinema-drive[data-stage=road] .dvi-cinema-vehicle.dvi-cinema-car{left:50%;bottom:10%;transform:translateX(-50%)!important;animation:none}
