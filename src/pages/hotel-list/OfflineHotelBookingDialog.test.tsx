@@ -856,13 +856,13 @@ describe("Offline Booking from the Hotel List", () => {
     await user.click(dialog.getByRole("checkbox", { name: /Select Tea Castle for email/ }));
     await user.click(actions.getByRole("button", { name: "Send to Selected (1)" }));
     expect(await actions.findByText("1 voucher sent.")).toBeVisible();
-    expect(send).toHaveBeenCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, hotelName: "Tea Castle", recipientEmail: "booking@example.com" })]);
+    expect(send).toHaveBeenCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, hotelName: "Tea Castle", recipientEmails: ["booking@example.com", "secondary@example.com"] })]);
     expect(activeContacts(dialog).getByLabelText("Status", { exact: true })).toHaveValue("pending");
     if (!activeContacts(dialog).queryByLabelText("Mobile number")) await user.click(activeContacts(dialog).getByRole("button", { name: "Edit hotel contact" }));
     expect(activeContacts(dialog).getByLabelText("Mobile number")).not.toBeRequired();
     expect(dialog.getByRole("button", { name: /Cloud Valley.*Awaiting/ })).toBeVisible();
     await user.click(actions.getByRole("button", { name: "Send to Selected (1)" }));
-    expect(send).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, version: 1, recipientEmail: "booking@example.com" })]);
+    expect(send).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, version: 1, recipientEmails: ["booking@example.com", "secondary@example.com"] })]);
     expect(save).not.toHaveBeenCalled();
   }, 15000);
 
@@ -934,7 +934,7 @@ describe("Offline Booking from the Hotel List", () => {
       details: expect.objectContaining({ emails: ["cloud@example.com"], phone: "+91 98765 43210", status: "pending" }),
     })));
     expect(send).toHaveBeenCalledExactlyOnceWith(42, 1, "hotel-voucher", [
-      expect.objectContaining({ hotelName: "Cloud Valley", version: 1 }),
+      expect.objectContaining({ hotelName: "Cloud Valley", version: 1, recipientEmails: ["cloud@example.com"] }),
     ]);
   }, 15000);
 
