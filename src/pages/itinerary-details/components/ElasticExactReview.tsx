@@ -148,7 +148,6 @@ export function ElasticExactReview({
     title.current?.focus();
   }, []);
   const mutation = useRef<string>();
-  const canApply = !busy && !expired && !review.applyWarnings?.length && accepted.length === review.required.length;
   useEffect(() => {
     const timer = window.setTimeout(
       () => setExpired(true),
@@ -157,7 +156,7 @@ export function ElasticExactReview({
     return () => window.clearTimeout(timer);
   }, [review.expiresAt]);
   const submit = () => {
-    if (!canApply) return;
+    if (busy || expired || accepted.length !== review.required.length) return;
     mutation.current ??= crypto.randomUUID();
     void confirm({
       confirmed: true,
@@ -343,7 +342,6 @@ export function ElasticExactReview({
           )}
         </div>
       </div>
-      {review.applyWarnings?.map(message => <p key={message} className="sa-notice" role="status">{message}</p>)}
       <footer className="sa-foot">
         {error && <p role="alert">{error}</p>}
         <Button variant="outline" disabled={busy} onClick={dismiss}>
@@ -356,7 +354,7 @@ export function ElasticExactReview({
         )}
         <Button
           className="sa-primary"
-          disabled={!canApply || !day}
+          disabled={busy || expired || !day || accepted.length !== review.required.length}
           onClick={submit}
         >
           {busy ? 'Saving…' : 'Apply this plan'}

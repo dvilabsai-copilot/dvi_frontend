@@ -53,19 +53,6 @@ it('prevents confirmation after expiry', () => {
   expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
 });
 
-it('shows a route built with saved locations while blocking Apply until required hotels are set', () => {
-  const confirm = vi.fn();
-  render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, required: [],
-    applyWarnings: ['Set the actual pickup and overnight hotels for Day 2 before applying.'] }}
-    confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
-  expect(screen.getByText(/Set the actual pickup and overnight hotels for Day 2/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Back to options' })).toBeEnabled();
-  const apply = screen.getByRole('button', { name: 'Apply this plan' });
-  expect(apply).toBeDisabled();
-  fireEvent.click(apply);
-  expect(confirm).not.toHaveBeenCalled();
-});
-
 it('shows the priced vehicle total with parking already included', () => {
   render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, price: {
     entryBefore: 0, entryAfter: 35, parkingBefore: 10, parkingAfter: 30, vehicleBefore: 3300, vehicleAfter: 3645,
