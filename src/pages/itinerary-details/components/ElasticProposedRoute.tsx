@@ -27,9 +27,9 @@ function Timeline({ day }: { day: ElasticPreviewDay }) {
     </ol>
   </section>;
 }
-export function ElasticProposedRoute({ preview, option, choose, compare, retry, label, normal }: {
+export function ElasticProposedRoute({ preview, option, choose, compare, retry, label, normal, declineRetiming }: {
   preview: ElasticPreviewResponse; option?: Option; choose: (id: string) => void; compare: () => void;
-  retry: () => void; label: (id: number) => string; normal: () => void;
+  retry: () => void; label: (id: number) => string; normal: () => void; declineRetiming: () => void;
 }) {
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
@@ -42,12 +42,18 @@ export function ElasticProposedRoute({ preview, option, choose, compare, retry, 
     {preview.options.length > 1 && <div className="flex flex-wrap gap-2" aria-label="Available route options">
       {preview.options.map((item, index) => <Button key={item.optionId} onClick={() => choose(item.optionId)}
         variant={item.optionId === option?.optionId ? 'default' : 'outline'} size="sm" aria-pressed={item.optionId === option?.optionId}>
-        {index + 1}. {item.included.length} of {preview.requestedIds.length} · {item.timeChanges.length ? 'Timing changes' : 'Normal hours'}
+        {index + 1}. {item.included.length} of {preview.requestedIds.length} · {item.legacyRetiming ? 'Saved visit time change' : item.timeChanges.length ? 'Timing changes' : 'Normal hours'}
       </Button>)}
     </div>}
     {option && <>
       <h3 className="font-semibold">{option.included.length} of {preview.requestedIds.length} requested hotspots fit</h3>
       {option.status === 'provisional' && <p className="text-sm text-amber-900">This is a provisional alternative while other schedules are being checked.</p>}
+      {option.legacyRetiming && <div className="space-y-2 rounded bg-amber-50 p-2 text-sm">
+        <p>Day {option.days[0]?.day} only. The requested hotspots fit if you move <strong>{option.legacyRetiming.name}</strong> from {
+          clock(option.legacyRetiming.oldStart)}–{clock(option.legacyRetiming.oldEnd)} to {
+          clock(option.legacyRetiming.start)}–{clock(option.legacyRetiming.end)}. Other days will stay unchanged.</p>
+        <Button type="button" variant="outline" size="sm" onClick={declineRetiming}>Keep saved visit time</Button>
+      </div>}
       {option.timeChanges.map(change => {
         const day = option.days.find(item => item.routeId === change.routeId)?.day;
         return <p key={change.routeId} className="rounded bg-amber-50 p-2 text-sm">

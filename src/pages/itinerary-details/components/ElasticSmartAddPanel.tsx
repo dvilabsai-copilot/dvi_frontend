@@ -11,7 +11,7 @@ import { useElasticPreview } from '../hooks/useElasticPreview';
 import { ElasticProposedRoute } from './ElasticProposedRoute';
 import { ElasticExactReview } from './ElasticExactReview';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
-import type { ElasticConfirmInput, ElasticReviewResponse } from '@/services/elasticSmartAddContract';
+import type { ElasticConfirmInput, ElasticReviewResponse, ElasticSavedVisit } from '@/services/elasticSmartAddContract';
 import { ELASTIC_PREFERENCES, type ElasticPreference } from '@/services/elasticSmartAddContract';
 import type { SmartWorkflow } from '../hooks/useSmartAdd';
 import { ElasticQuoteUsage } from './ElasticQuoteUsage';
@@ -87,6 +87,10 @@ export function ElasticSmartAddPanel({ plan, route, day, close, classic, workflo
     } finally {
       if (!controller.signal.aborted) setReviewing(false);
     }
+  }
+  function changeRetiming(visit: ElasticSavedVisit, declined: boolean) {
+    setReview(undefined);
+    editor.edit([{ type: 'decline-retiming', rowId: visit.rowId, routeId: visit.routeId, declined }]);
   }
   async function confirm(input: ElasticConfirmInput) {
     if (!exact || !workflow.commitElastic || workflow.busy) return;
@@ -174,8 +178,18 @@ export function ElasticSmartAddPanel({ plan, route, day, close, classic, workflo
         </>}
         {planner.checking && <p role="status" className="text-sm">Checking opening hours, roads and route combinations…</p>}
         {planner.error && <p role="alert" className="text-sm text-red-800">{planner.error} <Button variant="link" onClick={planner.retry}>Retry</Button></p>}
+        {editor.draft?.declinedRetimings?.map(visit => {
+          const saved = open.beforeDays.find(item => item.routeId === visit.routeId)?.controls.find(item => item.rowId === visit.rowId);
+          return saved && <div key={visit.rowId} className="flex flex-wrap items-center gap-2 text-sm">
+            <span>Keeping the saved time for {saved.name}.</span>
+            <Button size="sm" variant="outline" disabled={blocked || editor.pending} onClick={() => changeRetiming(visit, false)}>
+              Reconsider changing the time
+            </Button>
+          </div>;
+        })}
         {planner.preview && !exact && <ElasticProposedRoute preview={planner.preview} option={planner.option} choose={planner.choose}
           retry={planner.retry} compare={planner.compare} label={id => names[id] ?? 'Hotspot #' + id}
+          declineRetiming={() => { if (selectedOption?.legacyRetiming) changeRetiming(selectedOption.legacyRetiming, true); }}
           normal={() => editor.edit(planner.option?.timeChanges.flatMap(change =>
             change.required.map(boundary => ({ type: 'decline', routeId: change.routeId, boundary, declined: true }))) ?? [])} />}
         {reviewError && <p role="alert" className="text-sm text-red-800">{reviewError}</p>}
@@ -183,7 +197,8 @@ export function ElasticSmartAddPanel({ plan, route, day, close, classic, workflo
           {planner.showingAdvice ? 'Show DVi rules options' : 'Compare AI recommendation'}
         </Button>}
         {exact && <ElasticExactReview key={exact.reviewId} review={exact} busy={workflow.busy}
-          dismiss={() => setReview(undefined)} confirm={confirm} />}
+          dismiss={() => setReview(undefined)} confirm={confirm}
+          declineRetiming={exact.legacyRetiming ? () => changeRetiming(exact.legacyRetiming!, true) : undefined} />}
         {!exact && selectedOption && selectedOption.status !== 'provisional' && workflow.commitElastic &&
           <Button disabled={blocked || reviewing} onClick={() => { void inspect(); }}>
             {reviewing ? 'Verifying roads and charges…' : 'Review route'}
