@@ -180,7 +180,7 @@ test('T23 T25 T27 T33 real itinerary page opens one planner and reviews ordered 
   const places = page.getByRole('button',{name:'Places',exact:true});
   if(await places.isVisible()) await places.click();
   await expect(page.getByText(/16 remaining/)).toBeVisible();
-  await page.getByRole('button',{name:'Pick first 5'}).click();
+  await page.getByRole('button',{name:'Check first 5 together'}).click();
   if(await options.isVisible()) await options.click();
   const review = page.getByRole('button',{name:'Review selected plan'});
   await expect(review).toBeEnabled({timeout:20000});

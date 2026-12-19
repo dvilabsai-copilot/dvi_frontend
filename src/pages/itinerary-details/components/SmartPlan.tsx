@@ -79,6 +79,11 @@ export function Changes({ option, labels }: { option: PlanOption; labels: Labels
           {option.omitted.map(name).join(', ')}
         </p>
       )}
+      {option.omissionReasons?.map(({ venueId, reason }) => (
+        <p key={venueId} className="sa-notice">
+          {name(venueId)} · {reason}
+        </p>
+      ))}
     </>
   );
 }
