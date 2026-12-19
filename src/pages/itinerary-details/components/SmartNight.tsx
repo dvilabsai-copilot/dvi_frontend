@@ -56,6 +56,9 @@ export function NightChoice({
           <p role="status">Needs a revised quote · {result.reason}</p>
         ) : (
           <>
+            {result.hotel && (
+              <p>{result.hotel.name} · {result.hotel.rooms} {result.hotel.rooms === 1 ? 'room' : 'rooms'} verified for {dateLabel(result.hotel.night)}</p>
+            )}
             <p>
               Return {dateLabel(result.newEnd)} · {result.currency} {result.after} (change {result.delta})
             </p>
@@ -140,6 +143,13 @@ export function NightReview({
           <p>
             Quote total {offer.currency} {offer.before} → {offer.after} · Change {offer.delta}
           </p>
+          {offer.hotel && <p>{offer.hotel.name} · {offer.hotel.rooms} {offer.hotel.rooms === 1 ? 'room' : 'rooms'} verified for {dateLabel(offer.hotel.night)}</p>}
+          {offer.components && (
+            <p>
+              Hotel {offer.currency} {offer.components.before.hotel.toFixed(2)} → {offer.components.after.hotel.toFixed(2)}
+              {' · '}Transport {offer.currency} {offer.components.before.vehicle.toFixed(2)} → {offer.components.after.vehicle.toFixed(2)}
+            </p>
+          )}
           <p>Valid until {new Date(offer.expiresAt).toLocaleString()}</p>
         </section>
         {offer.days.map((d) => (
