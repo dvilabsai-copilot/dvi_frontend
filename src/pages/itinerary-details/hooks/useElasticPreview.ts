@@ -14,6 +14,9 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
   const draftVersion = draft?.version;
   const hash = draft?.stateHash;
   const ordered = draft?.requests.map(item => item.venueId).join(',');
+  // Use the existing deeper budget up front for a full batch of new requests.
+  const newRequests = draft?.requests.filter(item => !draft.confirmed?.includes(item.venueId)).length ?? 0;
+  const deeper = search.deeper || newRequests >= 5;
   const matches = !paused && preview && preview.draftId === id && preview.version === draftVersion &&
     preview.stateHash === hash && preview.mode === mode && preview.requestedIds.join(',') === ordered;
   useEffect(() => {
@@ -29,7 +32,7 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
     const timer = window.setTimeout(async () => {
       try {
         const result = await elasticSmartAdd.preview(plan, route, id, {
-          mode, version: draftVersion, stateHash: hash, alternatives: search.alternatives, deeper: search.deeper,
+          mode, version: draftVersion, stateHash: hash, alternatives: search.alternatives, deeper,
         }, controller.signal);
         if (controller.signal.aborted) return;
         if (result.draftId !== id || result.mode !== mode || result.version !== draftVersion ||
@@ -42,7 +45,7 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
       }
     }, 350);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [plan, route, mode, id, draftVersion, hash, ordered, paused, search]);
+  }, [plan, route, mode, id, draftVersion, hash, ordered, paused, search, deeper]);
   useEffect(() => {
     if (!matches || !preview || !aiAvailable || !preview.requestedIds.length) return;
     const { previewId, draftId, version, stateHash } = preview;
