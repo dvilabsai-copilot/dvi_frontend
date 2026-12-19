@@ -3,7 +3,7 @@ import { Sparkles, X, CalendarDays, PlusCircle, Map as MapIcon, Search } from 'l
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { StayVenue } from '@/services/smartAdd';
-import { Changes, Gallery, Photo } from './SmartPlan';
+import { Changes, Gallery, Photo, TimingChanges } from './SmartPlan';
 import { dateLabel, status, visits, type Labels } from '../utils/smartPlanFacts';
 import { Evidence, ManualControls, Tip } from './SmartPlanControls';
 import { NightChoice, NightReview } from './SmartNight';
@@ -204,6 +204,10 @@ export function ElasticSmartAddPanel({
     !reviewing &&
     !editor.pending;
   const active = options.findIndex((o) => o.optionId === selectedOption?.optionId);
+  const earlierStart = current?.bounds && current.bounds.earliest < current.start
+    ? Math.max(current.bounds.earliest, Math.min(7 * 60, current.start - 30))
+    : undefined;
+  const hasTimingOption = options.some(option => option.status !== 'provisional' && option.timeChanges.length > 0);
   const returnToOptions = (edit = false) => {
     setReview(undefined);
     setManual(edit);
@@ -509,7 +513,7 @@ export function ElasticSmartAddPanel({
                           {o.optionId === selectedPreview.recommendedOptionId &&
                             o.status !== 'provisional' &&
                             (planner.showingAdvice ? 'AI recommended · ' : 'Recommended · ')}
-                          {status(o)}
+                          {o.status !== 'provisional' && o.timeChanges.length > 0 ? 'Possible with time change' : status(o)}
                         </small>
                         <span>
                           {o.included.length} of {o.included.length + o.omitted.length} requests
@@ -534,6 +538,7 @@ export function ElasticSmartAddPanel({
                       )}
                       {i === active && <Gallery labels={labels} option={o} />}
                       {i === active && <Changes option={o} labels={labels} />}
+                      {i !== active && <TimingChanges option={o} />}
                       {i === active && o.status === 'provisional' && o.omitted.length > 0 && o.removed.length === 0 && (
                         <Button variant="outline" disabled={blocked || editor.pending}
                           onClick={() => editor.edit(o.omitted.map((venueId) => ({ type: 'remove', venueId })))}>
@@ -563,6 +568,31 @@ export function ElasticSmartAddPanel({
                     </section>
                   ))}
                 </>
+              )}
+              {selectedPreview && newIds.length > 0 && !hasTimingOption && current && (
+                <section className="sa-card sa-option" aria-label="Earlier start">
+                  <strong>Earlier start</strong>
+                  {earlierStart !== undefined && earlierStart < current.start ? (
+                    <Button variant="outline" disabled={blocked || editor.pending || planner.checking ||
+                      editor.draft?.hours?.some(h => h.routeId === current.routeId && h.start === earlierStart)}
+                      onClick={() => editor.edit([{ type: 'hours', routeId: current.routeId, start: earlierStart,
+                        cutoff: editor.draft?.hours?.find(h => h.routeId === current.routeId)?.cutoff ?? null }])}>
+                      Check {clock(earlierStart)} departure on {dateLabel(current.date)}
+                    </Button>
+                  ) : (
+                    <p>{dateLabel(current.date)} · The saved start of {clock(current.start)} cannot move earlier.</p>
+                  )}
+                </section>
+              )}
+              {open.manualEditing && proof && newIds.length > 0 && !blocked && !editor.pending && workflow.elasticUsage && (
+                <NightChoice
+                  key={proof.stateHash + editor.mode}
+                  plan={plan}
+                  route={route}
+                  proof={proof}
+                  optionNumber={options.length + 1}
+                  review={setNight}
+                />
               )}
               {current && (
                 <details open={!selected.length && !selectedOption}>
@@ -641,15 +671,6 @@ export function ElasticSmartAddPanel({
                   <Button variant="outline" onClick={() => planner.showAdvice(!planner.showingAdvice)}>
                     {planner.showingAdvice ? 'Show DVi rules options' : 'Compare AI recommendation'}
                   </Button>
-                )}
-                {open.manualEditing && proof && !blocked && !editor.pending && workflow.elasticUsage && (
-                  <NightChoice
-                    key={proof.stateHash + editor.mode}
-                    plan={plan}
-                    route={route}
-                    proof={proof}
-                    review={setNight}
-                  />
                 )}
               </section>
               <Tip option={selectedOption} />

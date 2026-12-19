@@ -11,11 +11,13 @@ export function NightChoice({
   plan,
   route,
   proof,
+  optionNumber,
   review,
 }: {
   plan: number;
   route: number;
   proof: NightRequest;
+  optionNumber: number;
   review: (offer: Offer) => void;
 }) {
   const [result, setResult] = useState<NightPreview>();
@@ -39,9 +41,14 @@ export function NightChoice({
     }
   }
   return (
-    <>
+    <section className="sa-card sa-option" aria-label="Add one night">
+      <div className="sa-line">
+        {'fingerprint' in (result ?? {}) && <strong>Option {optionNumber}</strong>}
+        <strong>Add one night</strong>
+      </div>
+      <p>Check a longer stay with updated dates, room availability and charges.</p>
       <Button disabled={busy} variant="outline" onClick={() => void check()}>
-        {busy ? 'Checking dates…' : 'Add one night'}
+        {busy ? 'Checking dates…' : 'Check availability and price'}
       </Button>
       {result &&
         !busy &&
@@ -57,7 +64,7 @@ export function NightChoice({
             </Button>
           </>
         ))}
-    </>
+    </section>
   );
 }
 

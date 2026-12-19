@@ -31,21 +31,30 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const result = await elasticSmartAdd.preview(plan, route, id, {
-          mode, version: draftVersion, stateHash: hash, alternatives: search.alternatives, deeper,
-        }, controller.signal);
-        if (controller.signal.aborted) return;
-        if (result.draftId !== id || result.mode !== mode || result.version !== draftVersion ||
-            result.stateHash !== hash || result.requestedIds.join(',') !== ordered) {
-          throw new Error('A newer selection needs to be checked.');
+        const request = async (expanded: boolean) => {
+          const result = await elasticSmartAdd.preview(plan, route, id, {
+            mode, version: draftVersion, stateHash: hash, alternatives: search.alternatives, deeper: expanded,
+          }, controller.signal);
+          if (controller.signal.aborted) return;
+          if (result.draftId !== id || result.mode !== mode || result.version !== draftVersion ||
+              result.stateHash !== hash || result.requestedIds.join(',') !== ordered) {
+            throw new Error('A newer selection needs to be checked.');
+          }
+          return result;
+        };
+        let result = await request(deeper);
+        if (result && !deeper && newRequests > 0 && result.coverage === 'limited' &&
+            !result.options.some(option => option.status !== 'provisional' && !option.omitted.length)) {
+          result = await request(true);
         }
+        if (!result) return;
         setPreview(result);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'The route could not be checked.');
       }
     }, 350);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [plan, route, mode, id, draftVersion, hash, ordered, paused, search, deeper]);
+  }, [plan, route, mode, id, draftVersion, hash, ordered, paused, search, deeper, newRequests]);
   useEffect(() => {
     if (!matches || !preview || !aiAvailable || !preview.requestedIds.length) return;
     const { previewId, draftId, version, stateHash } = preview;
