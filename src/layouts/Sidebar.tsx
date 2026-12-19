@@ -75,6 +75,7 @@ import {
 } from "@/services/legacySso";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { getAgentDisplayName, unpackAgentProfile } from "@/services/agentDisplayIdentity";
+import { useOperationName } from "@/hooks/useOperationName";
 import "./agent-sidebar-reference-v2.css";
 
 // Helper functions
@@ -798,6 +799,8 @@ const handleChangePassword = async (
 
 const user = getAuthenticatedUser();
 const role = getAuthenticatedRoleId(user);
+const isOperation = role === USER_ROLES.OPERATION;
+const operationName = useOperationName();
 // Accounts-specific identity: all other roles retain the staging presentation.
 const isAccountsPanel = role === USER_ROLES.ACCOUNTS;
 const accountsLoginName = isAccountsPanel
@@ -879,6 +882,8 @@ const profileName = (isVendor ? dviVendorLabel : (String(
         .find(Boolean) || "Vendor")
     : isAccountsPanel
     ? accountsLoginName
+    : isOperation
+    ? operationName
     : role === USER_ROLES.VEHICLE_AGENT
     ? "DVI Demo Itinerary Agent"
     : isAgent
@@ -899,6 +904,8 @@ const profileName = (isVendor ? dviVendorLabel : (String(
 const profileRoleLabel =
   isAccountsPanel
     ? "Accounts"
+    : isOperation
+    ? "Operation"
     : role === USER_ROLES.ADMIN
     ? "Super Admin"
     : isStaff
@@ -1101,6 +1108,10 @@ const profileInitial = (isAgent ? agentSidebarFullName : profileName).trim().cha
 }, [isAgent]);
   const roleFilteredMenuItems = menuItems.filter(
     (item) => {
+  if (isOperation) {
+    return ["dashboard", "transport-allocation", "hotels", "tbo-master-hotels",
+      "axisrooms-hotels", "vendor-management"].includes(item.id);
+  }
   if (item.id === "transport-allocation") {
     return role === USER_ROLES.ADMIN;
   }
@@ -1336,7 +1347,9 @@ const accountsScopedMenuItems = isAccountsPanel
 
 const filteredMenuItems =
   filterMenuItemsForStaff(
-    accountsScopedMenuItems.map((item) => item.id === "settings" && role !== USER_ROLES.ADMIN
+    accountsScopedMenuItems.map((item) => isOperation && item.id === "dashboard"
+      ? { ...item, path: "/operation" }
+      : item.id === "settings" && role !== USER_ROLES.ADMIN
       ? { ...item, children: item.children?.filter((child) => child.id !== "agent-advertisements") }
       : item),
     user,
@@ -1395,16 +1408,19 @@ const SidebarContent = () => (
 </div>
 
   <button
+    type="button"
+    aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+    title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
     onClick={() => setCollapsed(!collapsed)}
-    className="w-6 h-6 rounded-full border flex items-center justify-center text-xs hover:bg-gray-100"
+    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border hover:bg-gray-100"
   >
-    ●
+    <ChevronRight className={collapsed ? "h-4 w-4" : "h-4 w-4 rotate-180"} aria-hidden="true" />
   </button>
 </div>
 
       {/* MENU */}
       {/* Super Admin only: searchable navigation beneath logo */}
-      {role === USER_ROLES.ADMIN && !collapsed && (
+      {(role === USER_ROLES.ADMIN || isOperation) && !collapsed && (
         <SuperAdminSidebarSearch
           items={filteredMenuItems}
           mobileOpen={mobileOpen}
@@ -1769,5 +1785,3 @@ return (
     </>
   );
 };
-
-

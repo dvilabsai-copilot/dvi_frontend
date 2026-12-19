@@ -644,6 +644,18 @@ const cleanPath =
     .split("?")[0]
     .replace(/\/+$/, "") || "/";
 
+if (role === USER_ROLES.OPERATION) {
+  return cleanPath === "/restricted" || cleanPath === "/operation" ||
+    isPath(cleanPath, "/transport-allocation") ||
+    isPath(cleanPath, "/hotels") ||
+    isPath(cleanPath, "/vendor") ||
+    isPath(cleanPath, "/driver") ||
+    isPath(cleanPath, "/drivers") ||
+    isPath(cleanPath, "/vehicle-availability") ||
+    isPath(cleanPath, "/settings/vehicle-type");
+}
+if (isPath(cleanPath, "/operation")) return false;
+
 if (isPath(cleanPath, "/settings/advertisements")) {
   return role === USER_ROLES.ADMIN;
 }
