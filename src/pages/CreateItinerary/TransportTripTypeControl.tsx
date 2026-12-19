@@ -13,7 +13,7 @@ export function TransportTripTypeControl({
   value,
   onChange,
   partnerLocked = false,
-  explicitModesEnabled = false,
+  explicitModesEnabled = import.meta.env.VITE_ENABLE_EXPLICIT_TRANSPORT_MODES === "true",
 }: {
   value: TransportTripType;
   onChange: (value: TransportTripType) => void;
@@ -67,10 +67,9 @@ export function TransportTripTypeControl({
               key={option}
               type="button"
               className="dvi-transport-trip-type-button"
-              aria-pressed={value === option}
+              aria-pressed={!upcoming && value === option}
               aria-label={upcoming ? `${label}, upcoming` : label}
               title={upcoming ? `${label} - coming soon` : undefined}
-              data-upcoming={upcoming ? "true" : "false"}
               disabled={upcoming}
               onClick={() => selectMode(option)}
             >
