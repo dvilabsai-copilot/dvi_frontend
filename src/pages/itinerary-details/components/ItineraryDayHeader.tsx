@@ -1,8 +1,8 @@
 import { isTravelExpertUIAccount } from "@/services/accessControl";
 import { ItineraryDayHeader as TravelExpertItineraryDayHeader } from "./TravelExpertItineraryDayHeader";
 import React from "react";
-import { ArrowRight, Calendar, Clock, Edit, FileText, Loader2, MapPin, Plus, RefreshCw, Route, Trash2, Utensils } from "lucide-react";
-import { SmartAddAction } from "./SmartAddDialog";
+import { ArrowRight, Calendar, Clock, Edit, FileText, MapPin, Plus, Route, Trash2, Utensils } from "lucide-react";
+import { RebuildRouteAction, SmartAddAction } from "./SmartAddDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -24,6 +24,7 @@ const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     summaryStickyHeight,
     routeNeedsRebuild,
     dayHasManualOverride,
+    dayHasSmartAddManual,
     isRebuilding,
     handleRebuildRoute,
     handleUpdateRouteTimesDirect,
@@ -84,27 +85,16 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
         <span className="whitespace-nowrap text-sm font-semibold sm:text-base">
           {formatHeaderDate(day.date)}
         </span>
-        {(routeNeedsRebuild === day.id || (day as any).needsRebuild === true || dayHasManualOverride) && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => handleRebuildRoute(itinerary.planId, day.id)}
-            disabled={isRebuilding}
-            className="h-8 border-yellow-300 bg-yellow-50 hover:bg-yellow-100"
-          >
-            {isRebuilding ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Rebuilding...
-              </>
-            ) : (
-              <>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Rebuild Route
-              </>
-            )}
-          </Button>
-        )}
+        <RebuildRouteAction
+          workflow={context.smartAdd}
+          route={Number(day.id)}
+          day={displayDayNumber}
+          readOnly={!!readOnly}
+          rebuilding={!!isRebuilding}
+          hasSmartAddVisits={!!dayHasSmartAddManual}
+          rebuild={routeNeedsRebuild === day.id || day.needsRebuild === true || dayHasManualOverride
+            ? () => handleRebuildRoute(itinerary.planId, day.id) : undefined}
+        />
       </div>
 
       <div className="contents">

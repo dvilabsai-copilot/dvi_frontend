@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Sparkles, Undo2 } from 'lucide-react';
+import { Loader2, RefreshCw, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { SmartWorkflow } from '../hooks/useSmartAdd';
@@ -17,29 +17,12 @@ export function SmartAddAction({
   day: number;
   disabled: boolean;
 }) {
-  const [mode, setMode] = useState<'plan' | 'undo' | null>(null);
-  function close() {
-    setMode(null);
-  }
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
   const addButton = useRef<HTMLButtonElement>(null);
-  const launcher = useRef<HTMLButtonElement | null>(null);
   function restoreFocus(event: Event) {
     event.preventDefault();
-    const target = launcher.current?.isConnected ? launcher.current : addButton.current;
-    target?.focus();
-  }
-  const [failure, setFailure] = useState('');
-  const undo = workflow.undo?.routeId === route ? workflow.undo.applicationId : null;
-  async function restore() {
-    if (!undo || workflow.busy) return;
-    setFailure('');
-    try {
-      if (await workflow.commit(route, undo, true)) {
-        setMode(null);
-      }
-    } catch (e) {
-      setFailure(e instanceof Error ? e.message : 'Unable to restore this day. Reload the quotation.');
-    }
+    addButton.current?.focus();
   }
   return (
     <>
@@ -48,32 +31,15 @@ export function SmartAddAction({
         size="sm"
         className="h-8 rounded-xl bg-violet-700 text-white hover:bg-violet-800"
         ref={addButton}
+        data-smart-add-launcher
         disabled={disabled || workflow.busy}
-        onClick={(event) => {
-          launcher.current = event.currentTarget;
-          setMode('plan');
-        }}
+        onClick={() => setOpen(true)}
       >
         <Sparkles className="mr-2 h-4 w-4" />
         AI Smart Add
       </Button>
-      {undo && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={disabled || workflow.busy}
-          onClick={(event) => {
-            launcher.current = event.currentTarget;
-            setFailure('');
-            setMode('undo');
-          }}
-        >
-          <Undo2 className="mr-1 h-4 w-4" />
-          Undo Smart Add
-        </Button>
-      )}
-      {mode === 'plan' && (
+      <SmartAddRestoreAction workflow={workflow} route={route} day={day} disabled={disabled} />
+      {open && (
         <Dialog
           open
           onOpenChange={(open) => {
@@ -111,15 +77,67 @@ export function SmartAddAction({
           )}
         </Dialog>
       )}
-      {mode === 'undo' && undo && (
+    </>
+  );
+}
+
+function SmartAddRestoreAction({ workflow, route, day, disabled, rebuild = false }: {
+  workflow: SmartWorkflow;
+  route: number;
+  day: number;
+  disabled: boolean;
+  rebuild?: boolean;
+}) {
+  const [application, setApplication] = useState<number | null>(null);
+  const [failure, setFailure] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dayHeader = useRef<HTMLElement | null>(null);
+  const undo = workflow.undo?.routeId === route ? workflow.undo.applicationId : null;
+  if (!undo) return null;
+
+  async function restore() {
+    if (!application || application !== undo || disabled || workflow.busy) return;
+    setFailure('');
+    try {
+      if (await workflow.commit(route, application, true)) setApplication(null);
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : 'Unable to restore this day. Reload the quotation.');
+    }
+  }
+
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        size="sm"
+        variant="outline"
+        className={rebuild ? rebuildStyle : undefined}
+        disabled={disabled || workflow.busy}
+        onClick={event => {
+          dayHeader.current = event.currentTarget.closest<HTMLElement>('[data-day-number]');
+          setFailure('');
+          setApplication(undo);
+        }}
+      >
+        {rebuild ? <RefreshCw className="mr-2 h-4 w-4" /> : <Undo2 className="mr-1 h-4 w-4" />}
+        {rebuild ? 'Rebuild Route' : 'Undo Smart Add'}
+      </Button>
+      {application === undo && (
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open && !workflow.busy) setMode(null);
+            if (!open && !workflow.busy) setApplication(null);
           }}
         >
           <DialogContent
-            onCloseAutoFocus={restoreFocus}
+            onCloseAutoFocus={event => {
+              const target = trigger.current ?? dayHeader.current?.querySelector<HTMLButtonElement>('[data-smart-add-launcher]');
+              if (target?.isConnected) {
+                event.preventDefault();
+                target.focus();
+              }
+            }}
             overlayClassName="z-[1100]"
             className="z-[1101]"
             hideClose={workflow.busy}
@@ -134,10 +152,10 @@ export function SmartAddAction({
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" disabled={workflow.busy} onClick={() => setMode(null)}>
+              <Button type="button" variant="outline" disabled={workflow.busy} onClick={() => setApplication(null)}>
                 Cancel
               </Button>
-              <Button type="button" disabled={workflow.busy} onClick={restore}>
+              <Button type="button" disabled={disabled || workflow.busy} onClick={restore}>
                 {failure ? 'Retry restore' : 'Restore day'}
               </Button>
             </div>
@@ -145,5 +163,31 @@ export function SmartAddAction({
         </Dialog>
       )}
     </>
+  );
+}
+
+const rebuildStyle = 'h-8 border-yellow-300 bg-yellow-50 hover:bg-yellow-100';
+
+export function RebuildRouteAction({ workflow, route, day, readOnly, rebuilding, hasSmartAddVisits, rebuild }: {
+  workflow?: SmartWorkflow | null;
+  route: number;
+  day: number;
+  readOnly: boolean;
+  rebuilding: boolean;
+  hasSmartAddVisits: boolean;
+  rebuild?: () => void;
+}) {
+  if (readOnly) return null;
+  if (workflow?.undo?.routeId === route) {
+    return <SmartAddRestoreAction workflow={workflow} route={route} day={day} disabled={rebuilding} rebuild />;
+  }
+  // The legacy reset can overwrite changes that no longer have an exact Smart Add undo receipt.
+  if (hasSmartAddVisits || !rebuild) return null;
+  return (
+    <Button type="button" size="sm" variant="outline" className={rebuildStyle}
+      disabled={rebuilding || workflow?.busy} onClick={rebuild}>
+      {rebuilding ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+      {rebuilding ? 'Rebuilding...' : 'Rebuild Route'}
+    </Button>
   );
 }

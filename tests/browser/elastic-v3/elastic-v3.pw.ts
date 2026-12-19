@@ -58,12 +58,14 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
   expect(saved.rows.timeline.filter(row => row.itinerary_route_ID === fixture.routes[1])).toEqual(
     original.timeline.filter(row => row.itinerary_route_ID === fixture.routes[1]));
   await page.reload();
-  await page.getByRole('button', { name: 'Undo Smart Add' }).click();
+  await expect(page.getByRole('button', { name: 'Rebuild Route' })).toBeEnabled();
+  await page.getByRole('button', { name: info.project.name === 'local-desktop' ? 'Rebuild Route' : 'Undo Smart Add' }).click();
   const undoResponse = page.waitForResponse(response => response.url().endsWith('/undo') && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Restore day', exact: true }).click();
   expect((await undoResponse).ok()).toBe(true);
   await expect(page.getByRole('dialog', { name: /Undo Smart Add/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Undo Smart Add' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Rebuild Route' })).toHaveCount(0);
   const restored = await (await request.get(api + '/fixture/state?plan=' + fixture.plan)).json();
   expect(restored.rows).toEqual(original);
 });
