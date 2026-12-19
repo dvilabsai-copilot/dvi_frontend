@@ -59,7 +59,8 @@ export type StayVenue = Pick<Suggestion, "id" | "name" | "gallery" | "type" | "p
 export type StayDay = SmartDay & {
   routeId: number; start: number; spareMinutes: number | null; protectedBy: string[]; corridorWarning?: string;
   roadDiscovery?: { code: "ROAD_CORRIDOR" | "ROAD_UNAVAILABLE"; matched: number; outside: number; outsideCode: "OUTSIDE_CORRIDOR" };
-  controls: NonNullable<Suggestions["current"]>;
+  bounds?: { earliest: number; latest: number; latestStart?: number };
+  controls: (NonNullable<Suggestions["current"]>[number] & { venueId?: number })[];
 };
 export type StaySuggestions = {
   mode: StayMode; anchorRouteId: number; sessionId: number; expiresAt: string; baseline: string;

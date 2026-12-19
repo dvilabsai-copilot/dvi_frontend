@@ -1,10 +1,12 @@
 import { api } from '@/lib/api';
+import type { MapStop, RoadShape } from '@/pages/itinerary-details/components/ProposedRouteMap';
 import type { StayDay, StayVenue } from './smartAdd';
 import {
   ELASTIC_CONTRACT_VERSION,
   type ElasticDiscardInput, type ElasticDraft, type ElasticEventsInput, type ElasticMode, type ElasticOpenInput,
   type ElasticPreviewInput, type ElasticPreviewResponse,
   type ElasticConfirmInput, type ElasticReviewInput, type ElasticReviewResponse,
+  type NightPreview, type NightConsent, type NightRequest, type NightReceipt,
   type ElasticProofInput, type ElasticUsageResponse,
 } from './elasticSmartAddContract';
 
@@ -17,6 +19,8 @@ export type ElasticOpen = {
   catalogue: StayVenue[];
   requestedVenues: { id: number; name: string }[];
   warnings: string[];
+  manualEditing?: boolean;
+  covers?: Record<number, string>;
   aiAvailable?: boolean;
   paging: { total: number; offset: number; limit: number };
   selectionLimit: number;
@@ -25,6 +29,15 @@ export type ElasticOpen = {
 
 const prefix = (plan: number, route: number) => `itineraries/${plan}/routes/${route}/smart-add/elastic/`;
 export const elasticSmartAdd = {
+  night: (plan: number, route: number, body: NightRequest, signal: AbortSignal): Promise<NightPreview> =>
+    api(prefix(plan, route) + 'night', {method:'POST', body, signal}),
+  applyNight: (plan: number, route: number, body: NightConsent): Promise<NightReceipt> =>
+    api(prefix(plan, route) + 'night', {method:'POST', body}),
+  undoNight: (plan: number, route: number, receipt: NightReceipt) =>
+    api(prefix(plan, route) + 'night/' + receipt.child + '/' + receipt.operationId + '/undo', {method:'POST', body:{confirmed:true}}),
+  savedMap: (plan: number, route: number, signal: AbortSignal):
+    Promise<{ routeId: number; stops: MapStop[]; roads: RoadShape[] | null }> =>
+    api(prefix(plan, route) + 'saved-map', { method: 'GET', signal }),
   open: (plan: number, route: number, body: ElasticOpenInput, signal: AbortSignal): Promise<ElasticOpen> =>
     api(prefix(plan, route) + 'open', { method: 'POST', body, signal }),
   events: (plan: number, route: number, draftId: string, body: ElasticEventsInput): Promise<ElasticDraft> =>
