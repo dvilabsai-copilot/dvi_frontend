@@ -44,3 +44,14 @@ it('uses the ordinary budget when one of the five displayed requests is already 
   expect(elasticSmartAdd.preview).toHaveBeenCalledExactlyOnceWith(31, 22, 'draft',
     expect.objectContaining({ deeper: false, version: 1 }), expect.any(AbortSignal));
 });
+
+it('automatically checks a limited single request again before showing a result', async () => {
+  vi.mocked(elasticSmartAdd.preview).mockImplementation(async (_plan, _route, draftId, request) => ({
+    ...request, draftId, previewId: request.deeper ? 'full' : 'initial', expiresAt: '2099-01-01T00:00:00.000Z',
+    requestedIds: [244], source: 'rules', coverage: request.deeper ? 'complete' : 'limited',
+    options: [], recommendedOptionId: null, reasons: [], checks: { states: 1, evaluated: 1, cached: 0 },
+  }));
+  const { result } = renderHook(() => useElasticPreview(31, 22, 'stay', draft([244])));
+  await waitFor(() => expect(result.current.preview?.previewId).toBe('full'));
+  expect(vi.mocked(elasticSmartAdd.preview).mock.calls.map(call => call[3].deeper)).toEqual([false, true]);
+});

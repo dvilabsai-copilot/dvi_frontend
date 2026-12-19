@@ -38,6 +38,19 @@ export function Margin({ day }: { day: Pick<ElasticPreviewDay, 'arrival' | 'targ
     </p>
   );
 }
+export function TimingChanges({ option }: { option: PlanOption }) {
+  return option.timeChanges.map((t) => (
+    <p key={t.routeId} className="sa-notice">
+      {dateLabel(option.days.find((d) => d.routeId === t.routeId)?.date)} · Start {clock(t.oldStart)} →{' '}
+      {clock(t.newStart)}
+      {t.oldCutoff != null && t.newCutoff != null && t.oldCutoff !== t.newCutoff && (
+        <> · Cutoff {clock(t.oldCutoff)} → {clock(t.newCutoff)}</>
+      )}
+      {' · '}Arrival {t.oldArrival != null && clock(t.oldArrival) + ' → '}
+      {clock(t.newArrival)}
+    </p>
+  ));
+}
 export function Changes({ option, labels }: { option: PlanOption; labels: Labels }) {
   const name = (id: number) => labels.names[id] ?? 'Place #' + id;
   const move = option.legacyRetiming;
@@ -49,20 +62,7 @@ export function Changes({ option, labels }: { option: PlanOption; labels: Labels
           {clock(move.end)} on the same day.
         </p>
       )}
-      {option.timeChanges.map((t) => (
-        <p key={t.routeId} className="sa-notice">
-          {dateLabel(option.days.find((d) => d.routeId === t.routeId)?.date)} · Start {clock(t.oldStart)} →{' '}
-          {clock(t.newStart)}
-          {t.oldCutoff != null && t.newCutoff != null && (
-            <>
-              {' '}
-              · Cutoff {clock(t.oldCutoff)} → {clock(t.newCutoff)}
-            </>
-          )}
-          {' · '}Arrival {t.oldArrival != null && clock(t.oldArrival) + ' → '}
-          {clock(t.newArrival)}
-        </p>
-      ))}
+      <TimingChanges option={option} />
       {option.moves.map((m) => (
         <p key={m.rowId}>
           {name(m.venueId)} moves to Day {option.days.find((d) => d.routeId === m.toRouteId)?.day}
