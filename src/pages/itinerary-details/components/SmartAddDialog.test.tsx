@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, it, expect, vi } from "vitest";
 import { smartAdd, type Review, type Suggestions } from "@/services/smartAdd";
-import { SmartAddAction } from "./SmartAddDialog";
+import { RebuildRouteAction, SmartAddAction } from "./SmartAddDialog";
 import { useSmartAdd, useSmartSelection } from "../hooks/useSmartAdd";
 import { ItineraryService } from "@/services/itinerary";
 
@@ -132,4 +132,34 @@ it("keeps separately authorized Undo when planning is unavailable", async () => 
   fireEvent.click(screen.getByRole('button',{name:'Undo Smart Add'}));
   fireEvent.click(screen.getByRole('button',{name:'Restore day'}));
   await waitFor(()=>expect(restore).toHaveBeenCalledWith(99,33,true));
+});
+
+it("restores the exact Smart Add batch from Rebuild Route after confirmation", async () => {
+  const restore = vi.fn().mockResolvedValue(true);
+  const legacy = vi.fn();
+  render(<RebuildRouteAction workflow={{plan:45, busy:false, undo:{routeId:99,applicationId:33},commit:restore}}
+    day={2} route={99} rebuilding={false} readOnly={false} hasSmartAddVisits rebuild={legacy} />);
+  const rebuild = screen.getByRole('button', {name:'Rebuild Route'});
+  expect(rebuild).toBeEnabled();
+  fireEvent.click(rebuild);
+  expect(screen.getByRole('dialog', {name:'Undo Smart Add from Day 2?'})).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name:'Cancel'}));
+  expect(restore).not.toHaveBeenCalled();
+  fireEvent.click(rebuild);
+  fireEvent.click(screen.getByRole('button', {name:'Restore day'}));
+  await waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith(99,33,true));
+  expect(legacy).not.toHaveBeenCalled();
+});
+
+it('keeps the ordinary rebuild on legacy days and protects Smart Add visits without a matching receipt', () => {
+  const restore = vi.fn();
+  const legacy = vi.fn();
+  const props = { workflow:{plan:45, busy:false, undo:{routeId:100,applicationId:33},commit:restore},
+    day:2, route:99, rebuilding:false, readOnly:false, rebuild:legacy };
+  const {rerender} = render(<RebuildRouteAction {...props} hasSmartAddVisits={false} />);
+  fireEvent.click(screen.getByRole('button', {name:'Rebuild Route'}));
+  expect(legacy).toHaveBeenCalledOnce();
+  rerender(<RebuildRouteAction {...props} hasSmartAddVisits />);
+  expect(screen.queryByRole('button', {name:'Rebuild Route'})).toBeNull();
+  expect(restore).not.toHaveBeenCalled();
 });

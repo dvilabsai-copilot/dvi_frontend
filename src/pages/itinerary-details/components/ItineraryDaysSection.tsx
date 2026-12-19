@@ -4,7 +4,7 @@ import { ItinerarySegments } from "./ItinerarySegments";
 import { ItineraryDayGuideCard } from "./ItineraryDayGuideCard";
 import type { ItineraryGuideAssignment } from "../itinerary-details.types";
 
-type SegmentRecord = { type?: string; planOwnWay?: boolean; isManual?: boolean; [key: string]: unknown };
+type SegmentRecord = { type?: string; planOwnWay?: boolean; isManual?: boolean; smartAddManual?: boolean; [key: string]: unknown };
 type DayRecord = {
   id?: unknown;
   dayNumber?: unknown;
@@ -164,6 +164,7 @@ const canShowGuideActionButton =
           <section key={String(day.id ?? "")} className="mb-4 rounded-lg bg-white pb-6 pt-1 shadow-sm">
         <ItineraryDayHeader context={{
   day, itinerary, summaryStickyHeight, routeNeedsRebuild, dayHasManualOverride, isRebuilding, handleRebuildRoute,
+  dayHasSmartAddManual: day.segments.some(segment => segment.type === "attraction" && segment.smartAddManual === true),
   dayDisplayOffset, anchorPrefix: context.anchorPrefix, smartAdd: context.smartAdd,
   handleUpdateRouteTimesDirect: handleUpdateRouteTimesDirectFromHook,
               canShowGuideActionButton, openSourcePreview, canShowAddHotspotButton, openAddHotspotModal, addHotspotCta, addHotspotLocationName,

@@ -150,7 +150,8 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
     (segment) =>
       segment.type === "attraction" &&
       segment.planOwnWay !== true &&
-      segment.isManual !== true,
+      segment.isManual !== true &&
+      segment.smartAddManual !== true,
   );
 
   const hasHotelCheckin = displaySegments.some(
@@ -520,7 +521,7 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                             </div>
 
                           {/* Keep manual hotspot state visible after reload; reserve timing warning for conflicts. */}
-{(segment.planOwnWay || segment.isManual) && (
+                            {(segment.planOwnWay || segment.isManual || segment.smartAddManual) && (
                               <div className="flex items-center gap-3 mb-3">
                                 <div className="bg-red-500 rounded-full p-2">
                                   <Bell className="h-4 w-4 text-white" />

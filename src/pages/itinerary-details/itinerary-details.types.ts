@@ -61,6 +61,7 @@ export type AttractionSegment = {
   isConflict?: boolean;
   conflictReason?: string | null;
   isManual?: boolean;
+  smartAddManual?: boolean;
 };
 
 export type HotspotSegment = {
