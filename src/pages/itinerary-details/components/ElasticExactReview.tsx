@@ -77,7 +77,8 @@ function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse)
     case 'REMOVE':
       return 'Approve removing saved visit #' + approval.rowId;
     case 'OMIT':
-      return 'Approve omitting requested hotspot #' + approval.venueId;
+      return 'Approve leaving out ' +
+        (review.omissionReasons?.find(entry => entry.venueId === approval.venueId)?.name ?? 'hotspot #' + approval.venueId);
     case 'PRICE':
       return 'Approve the reviewed charge changes';
   }
@@ -302,7 +303,10 @@ export function ElasticExactReview({
               waiting
             </p>
           ))}
-          {option && <Changes option={{ ...option, legacyRetiming: review.legacyRetiming }} labels={places} />}
+          {option && <Changes option={{
+            ...option, legacyRetiming: review.legacyRetiming,
+            omissionReasons: review.omissionReasons ?? option.omissionReasons,
+          }} labels={places} />}
           {review.price && (
             <p className="text-sm">
               Entry {money(review.price.entryBefore)} → {money(review.price.entryAfter)} · Parking{' '}

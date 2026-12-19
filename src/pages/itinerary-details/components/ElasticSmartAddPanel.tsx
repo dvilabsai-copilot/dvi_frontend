@@ -329,7 +329,7 @@ export function ElasticSmartAddPanel({
                     disabled={blocked || !picks.length || editor.pending}
                     onClick={() => editor.edit(picks.map((v) => ({ type: 'add', venueId: v.id })))}
                   >
-                    Pick first {picks.length || 'available'}
+                    Check first {picks.length || 'available'} together
                   </Button>
                   <Button
                     size="sm"
@@ -506,11 +506,22 @@ export function ElasticSmartAddPanel({
                       </Button>
                     </p>
                   )}
-                  {selectedPreview.reasons.map((r) => (
+                  {selectedPreview.blockers?.map((blocker) => (
+                    <p key={blocker.code + blocker.day + blocker.reason} className="sa-notice">
+                      Day {blocker.day} · {dateLabel(blocker.date)} · {blocker.reason}
+                    </p>
+                  ))}
+                  {selectedPreview.reasons.filter((r) => r.code !== 'NO_FIT').map((r) => (
                     <p key={r.venueId} className="sa-notice">
                       {name(r.venueId)} · {r.reason}
                     </p>
                   ))}
+                  {selectedPreview.reasons.some((r) => r.code === 'NO_FIT') && !selectedPreview.blockers?.length && (
+                    <p className="sa-notice">
+                      The requested group has no verified route in this scope. Check the opening windows
+                      and saved commitments, try a different day, or review a smaller option.
+                    </p>
+                  )}
                   {options.map((o, i) => (
                     <section
                       className="sa-card sa-option"
@@ -554,7 +565,13 @@ export function ElasticSmartAddPanel({
                         </p>
                       )}
                       {i === active && <Gallery labels={labels} option={o} />}
-                      <Changes option={o} labels={labels} />
+                      {i === active && <Changes option={o} labels={labels} />}
+                      {i === active && o.status === 'provisional' && o.omitted.length > 0 && o.removed.length === 0 && (
+                        <Button variant="outline" disabled={blocked || editor.pending}
+                          onClick={() => editor.edit(o.omitted.map((venueId) => ({ type: 'remove', venueId })))}>
+                          Check these requests as a smaller group
+                        </Button>
+                      )}
                       {i === active && o.legacyRetiming && (
                         <Button variant="outline" onClick={() => changeRetiming(o.legacyRetiming!, true)}>
                           Keep saved visit time

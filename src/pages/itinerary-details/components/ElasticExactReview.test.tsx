@@ -80,3 +80,30 @@ it('T25 T29 reviews the two existing and three requested places and requires con
   fireEvent.click(check);
   expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeEnabled();
 });
+it('requires approval for the named omission as well as the saved visit change', () => {
+  const confirm = vi.fn().mockResolvedValue(undefined);
+  const required: ElasticReviewResponse['required'] = [
+    { type: 'RETIME_LEGACY', routeId: 22, rowId: 9, start: 684, end: 744 },
+    { type: 'OMIT', venueId: 14 },
+  ];
+  const reason = 'Day 2: the zoo needs 180 min. This plan has a 45 min open gap.';
+  render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, required, omissionReasons: [
+    { venueId: 14, name: 'Zoological Park', reason },
+  ], legacyRetiming: { routeId: 22, rowId: 9, name: 'Kuthira Maliga Palace Museum',
+    oldStart: 568, oldEnd: 628, start: 684, end: 744 } }}
+    option={{ optionId: 'option', status: 'needs_consent', days: review.days, included: [3, 4, 5],
+      omitted: [14], timeChanges: [], removed: [], moves: [], evidenceCodes: [] }}
+    confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+  expect(screen.getByText(new RegExp(reason, 'u'))).toBeVisible();
+  const apply = screen.getByRole('button', { name: 'Apply this plan' });
+  const omission = screen.getByRole('checkbox', { name: /Approve leaving out Zoological Park/ });
+  const move = screen.getByRole('checkbox', { name: /Approve moving Kuthira Maliga Palace Museum/ });
+  fireEvent.click(move);
+  expect(apply).toBeDisabled();
+  fireEvent.click(move);
+  fireEvent.click(omission);
+  expect(apply).toBeDisabled();
+  fireEvent.click(move);
+  fireEvent.click(apply);
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
+});
