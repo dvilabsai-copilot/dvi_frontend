@@ -27,18 +27,19 @@ it('requires every distinct approval before sending the exact review fingerprint
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ fingerprint: 'fingerprint', version: 4, approvals: review.required }));
 });
 
-it('names the exact saved visit change and makes consent and decline separate actions', () => {
+it('shows the exact visit change and leaves the itinerary alone when returning to options', () => {
   const confirm = vi.fn().mockResolvedValue(undefined);
-  const declineRetiming = vi.fn();
+  const back = vi.fn();
   const retiming = { routeId: 22, rowId: 9, name: 'Kuthira Maliga Palace Museum', oldStart: 568, oldEnd: 628, start: 684, end: 744 };
   const required = [{ type: 'RETIME_LEGACY' as const, routeId: 22, rowId: 9, start: 684, end: 744 }];
   render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, legacyRetiming: retiming, required }}
-    confirm={confirm} declineRetiming={declineRetiming} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+    confirm={confirm} dismiss={back} busy={false} /></DialogContent></Dialog>);
   const check = screen.getByRole('checkbox', { name: /Approve moving Kuthira Maliga Palace Museum from 09:28–10:28 to 11:24–12:24/ });
   expect(check).not.toBeChecked();
   expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Keep saved visit time' }));
-  expect(declineRetiming).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: /keep saved visit time|reconsider/i })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to options' }));
+  expect(back).toHaveBeenCalledOnce();
   expect(confirm).not.toHaveBeenCalled();
   fireEvent.click(check);
   fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));

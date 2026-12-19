@@ -86,6 +86,47 @@ test('settings disabled returns an unavailable state and no authorized usage req
   }
 });
 
+test('reopened drafts show the exact museum move without a separate timing action', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const seed = await request.post(api + '/fixture/seed?legacy=eligible');
+  expect(seed.ok()).toBe(true);
+  const fixture = await seed.json();
+  const route = fixture.routes[0];
+  const state = async () => (await (await request.get(api + '/fixture/state?plan=' + fixture.plan)).json()).rows;
+  const original = await state();
+  const museum = original.timeline.find(row => row.itinerary_route_ID === route && row.hotspot_ID === fixture.places[0] && row.item_type === 4);
+  expect(museum).toBeTruthy();
+  const endpoint = api + '/api/v1/itineraries/' + fixture.plan + '/routes/' + route + '/smart-add/elastic/';
+  const opened = await request.post(endpoint + 'open', { data: { mode: 'stay' } });
+  expect(opened.ok()).toBe(true);
+  const { draft } = await opened.json();
+  const legacyEdit = await request.post(endpoint + 'drafts/' + draft.id + '/events', { data: {
+    expectedVersion: draft.version, mutationId: randomUUID(), actions: [
+      { type: 'add', venueId: fixture.places[12] },
+      { type: 'decline-retiming', routeId: route, rowId: museum.route_hotspot_ID, declined: true },
+    ],
+  } });
+  expect(legacyEdit.ok()).toBe(true);
+  await page.goto('/tests/browser/elastic-v3/elastic-v3.html?plan=' + fixture.plan + '&route=' + route);
+  const show = async () => {
+    await page.getByRole('button', { name: 'AI Smart Add', exact: true }).click();
+    const options = page.getByRole('button', { name: 'Options', exact: true });
+    if (await options.isVisible()) await options.click();
+    await expect(page.getByRole('button', { name: 'Review selected plan' })).toBeEnabled({ timeout: 20_000 });
+    await expect(page.getByText(/Move Elastica Stop 01 from/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Keep saved visit time|Reconsider changing the time/i })).toHaveCount(0);
+  };
+  await show();
+  await page.reload();
+  await show();
+  await page.getByRole('button', { name: 'Review selected plan' }).click();
+  const exact = page.getByRole('region', { name: 'Exact route review' });
+  await expect(exact.getByRole('checkbox', { name: /Approve moving Elastica Stop 01/ })).not.toBeChecked();
+  await expect(exact.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
+  await expect(exact.getByRole('button', { name: /Keep saved visit time|Reconsider changing the time/i })).toHaveCount(0);
+  expect(await state()).toEqual(original);
+});
+
 test('priced vehicle review shows charges and a measured map, then Undo restores fleet after refresh', async ({ page, request }) => {
   const fixture = await (await request.post(api + '/fixture/seed?conditional=true&priced=true')).json();
   const route = fixture.routes[1];
