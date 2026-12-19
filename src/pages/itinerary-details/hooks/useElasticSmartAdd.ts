@@ -12,7 +12,7 @@ export function optimisticElasticOrder(server: ElasticDraft | undefined, pending
 }
 
 type Queued = { actions: ElasticAction[]; mutationId: string };
-const message = (error: unknown) => error instanceof Error ? error.message : 'Elastic Smart Add could not load the itinerary.';
+const message = (error: unknown) => error instanceof Error ? error.message : 'Smart Add could not load the itinerary.';
 
 export function useElasticSmartAdd(plan: number, route: number) {
   const [mode, setMode] = useState<ElasticMode>('stay');
@@ -40,7 +40,7 @@ export function useElasticSmartAdd(plan: number, route: number) {
       try {
         const result = await elasticSmartAdd.open(plan, route, { mode, search, offset }, controller.signal);
         if (controller.signal.aborted) return;
-        if (result.version !== ELASTIC_CONTRACT_VERSION) throw new Error('Elastic Smart Add needs a matching server version.');
+        if (result.version !== ELASTIC_CONTRACT_VERSION) throw new Error('Smart Add is unavailable. Refresh the quote or contact your administrator.');
         if (mode !== result.mode) throw new Error('The stay scope changed. Refresh the draft.');
         if (running.current) return;
         const local = current.current;

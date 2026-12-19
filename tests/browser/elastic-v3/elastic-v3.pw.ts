@@ -20,32 +20,35 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
   await page.getByRole('button', { name: 'AI Smart Add' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText(/12 remaining/)).toBeVisible();
-  await page.getByRole('button', { name: 'Day 1 only' }).click();
+  await page.getByRole('button', { name: / only$/ }).click();
   await expect(page.getByText(/16 remaining/)).toBeVisible();
 
   const stop9 = page.getByRole('checkbox', { name: 'Elastica Stop 09', exact: true });
   const stop10 = page.getByRole('checkbox', { name: 'Elastica Stop 10', exact: true });
   await stop10.check();
   await stop9.check();
+  const options = page.getByRole('button', {name:'Options',exact:true});
+  if (await options.isVisible()) await options.click();
   await expect(page.getByRole('region', { name: 'Requested hotspots' }).getByRole('listitem')).toHaveText([
     /Elastica Stop 10/, /Elastica Stop 09/,
   ]);
-  await expect(page.getByText('2 of 2 requested hotspots fit')).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByText('2 of 2 requests',{exact:true}).first()).toBeVisible({ timeout: 12_000 });
   await page.screenshot({ path: info.outputPath('full-set-preview.png'), fullPage: true });
   await page.reload();
   await page.getByRole('button', { name: 'AI Smart Add' }).click();
+  if (await options.isVisible()) await options.click();
   await expect(page.getByRole('region', { name: 'Requested hotspots' }).getByRole('listitem')).toHaveText([
     /Elastica Stop 10/, /Elastica Stop 09/,
   ]);
-  await page.getByRole('button', { name: 'Day 1 only' }).click();
-  await page.getByRole('button', { name: 'Review route' }).click({ timeout: 12_000 });
+  await page.getByRole('button', { name: / only$/ }).click();
+  await page.getByRole('button', { name: 'Review selected plan' }).click({ timeout: 12_000 });
   const exact = page.getByRole('region', { name: 'Exact route review' });
   await expect(exact).toBeVisible({ timeout: 12_000 });
   await exact.getByRole('button', { name: 'Show map for Day 1' }).click();
-  await expect(exact.locator('svg').first()).toBeVisible();
+  await expect(exact.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
   await page.screenshot({ path: info.outputPath('exact-map.png'), fullPage: true });
   for (const checkbox of await exact.getByRole('checkbox').all()) await checkbox.check();
-  await exact.getByRole('button', { name: 'Confirm changes' }).click();
+  await exact.getByRole('button', { name: 'Apply this plan' }).click();
   await expect(page.getByRole('button', { name: 'Undo Smart Add' })).toBeVisible({ timeout: 12_000 });
 
   const saved = await (await request.get(api + '/fixture/state?plan=' + fixture.plan)).json();
@@ -65,7 +68,7 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
   expect(restored.rows).toEqual(original);
 });
 
-test('settings disabled returns the existing V2 launch and no authorized usage request', async ({ page, request }) => {
+test('settings disabled returns an unavailable state and no authorized usage request', async ({ page, request }) => {
   const seed = await request.post(api + '/fixture/seed');
   const fixture = await seed.json();
   await request.post(api + '/fixture/flag?enabled=false');
@@ -75,7 +78,8 @@ test('settings disabled returns the existing V2 launch and no authorized usage r
     expect(rejected.status()).toBe(404);
     await page.goto('/tests/browser/elastic-v3/elastic-v3.html?plan=' + fixture.plan + '&route=' + fixture.routes[0]);
     await page.getByRole('button', { name: 'AI Smart Add' }).click();
-    await expect(page.getByRole('button', { name: 'Classic Smart Add' })).toBeVisible();
+    await expect(page.getByText('Smart Add unavailable')).toBeVisible();
+    await expect(page.getByText(/Classic|Smart Add V2/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'API usage' })).toHaveCount(0);
   } finally {
     await request.post(api + '/fixture/flag?enabled=true');
@@ -89,14 +93,14 @@ test('priced vehicle review shows charges and a measured map, then Undo restores
   const before = await state();
   await page.goto('/tests/browser/elastic-v3/elastic-v3.html?plan=' + fixture.plan + '&route=' + route + '&day=2');
   await page.getByRole('button', { name: 'AI Smart Add' }).click();
-  await page.getByRole('button', { name: 'Day 2 only' }).click();
+  await page.getByRole('button', { name: / only$/ }).click();
   await page.getByRole('checkbox', { name: 'Elastica Stop 13', exact: true }).check();
-  await page.getByRole('button', { name: 'Review route' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Review selected plan' }).click({ timeout: 15_000 });
   const review = page.getByRole('region', { name: 'Exact route review' });
   await expect(review.getByText(/Vehicle total \(includes parking\)/)).toContainText('₹3,300.00');
   await review.getByRole('button', { name: 'Show map for Day 2' }).click();
-  await expect(review.locator('svg').first()).toBeVisible();
-  const confirm = review.getByRole('button', { name: 'Confirm changes' });
+  await expect(review.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
+  const confirm = review.getByRole('button', { name: 'Apply this plan' });
   const price = review.getByRole('checkbox', { name: 'Approve the reviewed charge changes' });
   for (const consent of await review.getByRole('checkbox').all()) await consent.check();
   await price.uncheck();
@@ -126,22 +130,80 @@ test('conditional, FIFO and missing-road previews stay unsaved', async ({ page, 
     expect(edit.status()).toBe(201);
     await page.goto('/tests/browser/elastic-v3/elastic-v3.html?plan=' + fixture.plan + '&route=' + route + '&day=' + day);
     await page.getByRole('button', { name: 'AI Smart Add' }).click();
-    await page.getByRole('button', { name: 'Day ' + day + ' only' }).click();
+    await page.getByRole('button', { name: / only$/ }).click();
+    const options = page.getByRole('button', {name:'Options',exact:true});
+    if (await options.isVisible()) await options.click();
     return fixture;
   };
   await setup('?conditional=true', 2, [12,13]);
   await expect(page.getByRole('button', { name: 'Keep normal hours' })).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath('conditional.png'), fullPage: true });
   await setup('?fifo=true', 1, [8,9,10,11,12]);
-  await expect(page.getByText(/Oldest eligible request proposed for removal/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Oldest eligible request proposed for removal/).first()).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath('fifo.png'), fullPage: true });
   await request.post(api + '/fixture/roads?missing=true');
   try {
     await setup('', 1, [8]);
     await expect(page.getByText(/Some road or venue evidence is missing/)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: 'Confirm changes' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Apply this plan' })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('unknown-road.png'), fullPage: true });
   } finally {
     await request.post(api + '/fixture/roads?missing=false');
   }
+});
+test('T23 T25 T27 T33 real itinerary page opens one planner and reviews ordered requests without applying', async ({ page, request },info) => {
+  test.setTimeout(120_000);
+  const fixture = await (await request.post(api+'/fixture/seed')).json();
+  const state = async () => (await (await request.get(api+'/fixture/state?plan='+fixture.plan)).json()).rows;
+  const original = await state();
+  page.on('pageerror', error=>console.error(error.message));
+  await page.route('**/itineraries/details/**', route=>route.fulfill({json:{
+    planId:fixture.plan,quoteId:fixture.quote,dateRange:'1 Feb 2099 – 2 Feb 2099',adults:2,roomCount:1,
+    extraBed:0,childWithBed:0,childWithoutBed:0,children:0,infants:0,overallCost:0,vehicles:[],hotels:[],
+    days:fixture.routes.map((id:number,i:number)=>({id,dayNumber:i+1,date:'2099-02-0'+(i+1),departure:'Airport',
+      arrival:'Hotel',distance:'12.50',startTime:'09:00 AM',endTime:'06:00 PM',segments:[]})),
+  }}));
+  await page.goto('/tests/browser/elastic-v3/itinerary.html?quote='+fixture.quote);
+  await page.getByRole('button',{name:'AI Smart Add',exact:true}).first().click({timeout:20000});
+  await expect(page.getByText(/12 remaining/)).toBeVisible();
+  await expect(page.getByText(/Classic Smart Add|Smart Add V2/)).toHaveCount(0);
+  const options = page.getByRole('button',{name:'Options',exact:true});
+  for(const day of [1,2,1,2,1]){
+    if(await options.isVisible()) await options.click();
+    await page.getByRole('button',{name:new RegExp('^Day '+day+' ·')}).click();
+    await expect(page.getByText('Saved Day '+day+' · Timeline and map')).toHaveCount(1);
+    await expect(page.getByRole('button',{name:'Show map',exact:true})).toHaveCount(1);
+  }
+  await page.getByRole('button',{name:'Show map',exact:true}).click();
+  await expect(page.getByText(/OpenStreetMap contributors/).first()).toBeVisible({timeout:15000});
+  await page.getByRole('button',{name:/ only$/}).click();
+  const places = page.getByRole('button',{name:'Places',exact:true});
+  if(await places.isVisible()) await places.click();
+  await expect(page.getByText(/16 remaining/)).toBeVisible();
+  await page.getByRole('button',{name:'Pick first 5'}).click();
+  if(await options.isVisible()) await options.click();
+  const review = page.getByRole('button',{name:'Review selected plan'});
+  await expect(review).toBeEnabled({timeout:20000});
+  await expect(page.getByRole('region',{name:'Requested hotspots'}).getByRole('listitem')).toHaveCount(5);
+  const sizes = info.project.name==='local-mobile' ? [[390,844]] : [[1536,1024],[1366,768],[980,850],[1600,900]];
+  const capture = async (step:string)=>{
+    for(const [width,height] of sizes){
+      await page.setViewportSize({width,height});
+      await expect(page.getByRole('button',{name:step==='options'?'Review selected plan':'Apply this plan'})).toBeInViewport();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({path:info.outputPath(step+'-'+width+'.png'),scale:'css'});
+    }
+  };
+  await capture('options');
+  await review.click();
+  await expect(page.getByRole('heading',{name:'Review Selected Plan'})).toBeVisible({timeout:20000});
+  await capture('review');
+  await page.getByRole('button',{name:'Edit manually'}).click();
+  const move = page.getByRole('button',{name:/Move .* down/}).first();
+  await move.click();
+  await expect(review).toBeDisabled();
+  await expect(review).toBeEnabled({timeout:20000});
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await state()).toEqual(original);
 });

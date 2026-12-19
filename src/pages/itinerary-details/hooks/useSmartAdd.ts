@@ -30,14 +30,18 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
     if (blocked) return;
     const controller = new AbortController();
     smartAdd.capability(plan, controller.signal).then(value => {
-      if (!controller.signal.aborted && value.enabled) setCapability({ ...value, plan });
-    }).catch(() => {});
+      if (!controller.signal.aborted && (value.enabled || value.undo)) setCapability({ ...value, plan });
+    }).catch((error) => {
+      if (!controller.signal.aborted && !(error instanceof ApiError && [401, 403].includes(error.status))) {
+        setCapability({ plan, enabled: false });
+      }
+    });
     return () => controller.abort();
   }, [plan, blocked, quote]);
 
   if (blocked || capability?.plan !== plan) return null;
   return { plan, quote, wholeTrip: capability.wholeTrip, staySmartAddV2: capability.staySmartAddV2,
-    elasticSmartAddV3: capability.elasticSmartAddV3, elasticUsage: capability.elasticUsage, undo: capability.undo, busy,
+    elasticSmartAddV3: capability.enabled ? capability.elasticSmartAddV3 : undefined, elasticUsage: capability.elasticUsage, undo: capability.undo, busy,
     async commitElastic(route: number, reviewId: string, input: ElasticConfirmInput) {
       if (submitting.current) return false;
       submitting.current = true;

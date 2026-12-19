@@ -27,8 +27,8 @@ export function ElasticQuoteUsage({ plan, route, close }: { plan: number; route:
   const formatInr = (nano: string, exchange: number) => (Number(nano) / 1e9 * exchange).toLocaleString('en-IN', {
     style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 6,
   });
-  return <section className="space-y-3 rounded-lg border p-3" aria-label="Elastic Smart Add API cost">
-    <div className="flex justify-between"><h3 className="font-semibold">Elastic Smart Add API usage</h3>
+  return <section className="space-y-3 rounded-lg border p-3" aria-label="Smart Add API cost">
+    <div className="flex justify-between"><h3 className="font-semibold">Smart Add API usage</h3>
       <Button variant="ghost" size="sm" onClick={close}>Close usage</Button></div>
     {error && <p className="text-sm text-red-800" role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading usage…</p>}
