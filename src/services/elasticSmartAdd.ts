@@ -5,6 +5,7 @@ import {
   ELASTIC_CONTRACT_VERSION,
   type ElasticDiscardInput, type ElasticDraft, type ElasticEventsInput, type ElasticMode, type ElasticOpenInput,
   type ElasticPreviewInput, type ElasticPreviewResponse,
+  type ElasticQuickPickInput, type ElasticQuickPickResponse,
   type ElasticConfirmInput, type ElasticReviewInput, type ElasticReviewResponse,
   type NightPreview, type NightConsent, type NightRequest, type NightReceipt,
   type ElasticProofInput, type ElasticUsageResponse,
@@ -18,10 +19,12 @@ export type ElasticOpen = {
   counts: { remaining: number; selectable: number; requested: number };
   catalogue: StayVenue[];
   requestedVenues: { id: number; name: string }[];
+  scopedRequestIds?: number[];
   warnings: string[];
   manualEditing?: boolean;
   covers?: Record<number, string>;
   aiAvailable?: boolean;
+  aiCapability?: { mode: 'off' | 'shadow' | 'assist'; usable: boolean; reason?: string };
   paging: { total: number; offset: number; limit: number };
   selectionLimit: number;
   expiresAt: string;
@@ -46,6 +49,8 @@ export const elasticSmartAdd = {
     api(prefix(plan, route) + `drafts/${encodeURIComponent(draftId)}/discard`, { method: 'POST', body }),
   preview: (plan: number, route: number, draftId: string, body: ElasticPreviewInput, signal: AbortSignal): Promise<ElasticPreviewResponse> =>
     api(prefix(plan, route) + `drafts/${encodeURIComponent(draftId)}/preview`, { method: 'POST', body, signal }),
+  quickPick: (plan: number, route: number, draftId: string, body: ElasticQuickPickInput, signal: AbortSignal): Promise<ElasticQuickPickResponse> =>
+    api(prefix(plan, route) + `drafts/${encodeURIComponent(draftId)}/quick-pick`, { method: 'POST', body, signal }),
   review: (plan: number, route: number, optionId: string, body: ElasticReviewInput, signal: AbortSignal): Promise<ElasticReviewResponse> =>
     api(prefix(plan, route) + `options/${encodeURIComponent(optionId)}/review`, { method: 'POST', body, signal }),
   confirm: (plan: number, route: number, reviewId: string, body: ElasticConfirmInput): Promise<{ id: number }> =>

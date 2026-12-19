@@ -9,14 +9,30 @@ vi.mock('@/services/elasticSmartAdd', () => ({
 }));
 
 const empty: ElasticDraft = { id: 'draft', version: 0, stateHash: '0', requests: [], preference: 'neutral', declined: [] };
-const setup = (draft = empty): ElasticOpen => ({
-  version: 3, draft, mode: 'stay', beforeDays: [], counts: { remaining: 12, selectable: 10, requested: draft.requests.length },
+const setup = (draft = empty, mode: ElasticOpen['mode'] = 'day'): ElasticOpen => ({
+  version: 3, draft, mode, beforeDays: [], counts: { remaining: 12, selectable: 10, requested: draft.requests.length },
   catalogue: [], requestedVenues: [], warnings: [], paging: { total: 12, offset: 0, limit: 25 },
   selectionLimit: 5, expiresAt: '2030-01-01T00:00:00.000Z',
 });
 
 describe('Elastic draft', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    sessionStorage.clear();
+  });
+
+  it('opens the clicked day and remembers an explicit Whole stay choice for that launcher', async () => {
+    vi.mocked(elasticSmartAdd.open).mockImplementation(async (_plan, _route, input) => setup(empty, input.mode));
+    const first = renderHook(() => useElasticSmartAdd(12, 22));
+    await waitFor(() => expect(first.result.current.open?.mode).toBe('day'));
+    act(() => first.result.current.setMode('stay'));
+    await waitFor(() => expect(first.result.current.open?.mode).toBe('stay'));
+    first.unmount();
+    const sameDay = renderHook(() => useElasticSmartAdd(12, 22));
+    await waitFor(() => expect(sameDay.result.current.open?.mode).toBe('stay'));
+    const nextDay = renderHook(() => useElasticSmartAdd(12, 23));
+    await waitFor(() => expect(nextDay.result.current.open?.mode).toBe('day'));
+  });
 
   it('keeps every rapid selection in server order and serializes versions', async () => {
     vi.mocked(elasticSmartAdd.open).mockResolvedValue(setup());

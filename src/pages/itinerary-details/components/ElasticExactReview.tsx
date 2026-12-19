@@ -12,7 +12,7 @@ import {
   type PlanOption,
 } from '../utils/smartPlanFacts';
 
-class MapBoundary extends Component<{ children: ReactNode }> {
+export class MapBoundary extends Component<{ children: ReactNode }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -33,9 +33,10 @@ import type {
   ElasticReviewResponse,
 } from '@/services/elasticSmartAddContract';
 import { clock } from '../utils/smartAddTime';
-import { ProposedRouteMap, type MapStop } from './ProposedRouteMap';
+import { ProposedRouteMap } from './ProposedRouteMap';
+import { routeMap } from '../utils/elasticRouteMap';
 
-function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse) {
+function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse, option?: PlanOption, labels?: Labels) {
   switch (approval.type) {
     case 'EARLY_START':
     case 'LATE_START':
@@ -69,13 +70,14 @@ function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse)
     }
     case 'MOVE':
       return (
-        'Approve moving saved visit #' +
-        approval.rowId +
+        'Approve moving ' +
+        (labels?.names[option?.moves.find(move => move.rowId === approval.rowId)?.venueId ?? 0] ?? 'saved visit #' + approval.rowId) +
         ' to Day ' +
         review.days.find((day) => day.routeId === approval.toRouteId)?.day
       );
     case 'REMOVE':
-      return 'Approve removing saved visit #' + approval.rowId;
+      return 'Approve removing ' +
+        (labels?.names[option?.removed.find(visit => visit.rowId === approval.rowId)?.venueId ?? 0] ?? 'saved visit #' + approval.rowId);
     case 'OMIT':
       return 'Approve leaving out ' +
         (review.omissionReasons?.find(entry => entry.venueId === approval.venueId)?.name ?? 'hotspot #' + approval.venueId);
@@ -84,36 +86,6 @@ function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse)
   }
 }
 
-function routeMap(day: ElasticReviewResponse['days'][number], review: ElasticReviewResponse) {
-  const legs = review.maps?.find((map) => map.routeId === day.routeId)?.legs;
-  if (!legs?.length || legs.length !== day.stops.length) return null;
-  const point = (coordinate: [number, number] | undefined) =>
-    coordinate ? { lon: coordinate[0], lat: coordinate[1] } : null;
-  const stops: MapStop[] = [
-    {
-      kind: 'start',
-      name: day.pickup ?? 'Pickup',
-      hotspotId: null,
-      point: point(legs[0].coordinates[0]),
-      start: day.start,
-      end: day.start,
-      incoming: null,
-    },
-  ];
-  for (const [index, item] of day.stops.entries()) {
-    const kind = item.kind === 'end' || item.kind === 'fixed' || item.kind === 'via' ? item.kind : 'visit';
-    stops.push({
-      kind,
-      name: item.name,
-      hotspotId: item.id,
-      point: point(legs[index].coordinates.at(-1)),
-      start: item.start,
-      end: item.end,
-      incoming: { start: item.departPrevious, end: item.arrive, km: item.km },
-    });
-  }
-  return { stops, legs };
-}
 const money = (value: number) => value.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 
 export function ElasticExactReview({
@@ -167,7 +139,7 @@ export function ElasticExactReview({
     });
   };
   const day = review.days[index];
-  const map = day && routeMap(day, review);
+  const map = day && routeMap(day, review.maps?.find(candidate => candidate.routeId === day.routeId)?.legs);
   const places = labels ?? { existing: [], confirmed: [], names: {}, photos: {} };
   const total = review.days.reduce((n, d) => n + visits(d).length, 0);
   return (
@@ -332,7 +304,7 @@ export function ElasticExactReview({
                   )
                 }
               />
-              {approvalLabel(item, review)}
+              {approvalLabel(item, review, option, labels)}
             </label>
           ))}
           {expired && (

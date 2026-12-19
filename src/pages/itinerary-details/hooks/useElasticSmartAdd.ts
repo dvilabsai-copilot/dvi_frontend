@@ -15,7 +15,8 @@ type Queued = { actions: ElasticAction[]; mutationId: string };
 const message = (error: unknown) => error instanceof Error ? error.message : 'Smart Add could not load the itinerary.';
 
 export function useElasticSmartAdd(plan: number, route: number) {
-  const [mode, setMode] = useState<ElasticMode>('stay');
+  const scopeKey = `dvi-smart-add-scope:${plan}:${route}`;
+  const [mode, setMode] = useState<ElasticMode>(() => sessionStorage.getItem(scopeKey) === 'stay' ? 'stay' : 'day');
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [reloadVersion, setReloadVersion] = useState(0);
@@ -132,7 +133,11 @@ export function useElasticSmartAdd(plan: number, route: number) {
   const selected = optimisticElasticOrder(draft, pending);
   return {
     open, draft, selected, mode, search, offset, error, loading, discarding, pending: pending.length > 0,
-    setMode: (value: ElasticMode) => { setMode(value); setOffset(0); },
+    setMode: (value: ElasticMode) => {
+      sessionStorage.setItem(scopeKey, value);
+      setMode(value);
+      setOffset(0);
+    },
     setSearch: (value: string) => { setSearch(value); setOffset(0); },
     setOffset, edit, reload, discard,
     toggle(venueId: number) {

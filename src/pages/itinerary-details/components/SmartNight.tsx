@@ -1,53 +1,82 @@
 import { useEffect, useRef, useState } from 'react';
+import { BedDouble, CalendarDays, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
 import type { NightOffer, NightPreview, NightReceipt, NightRequest } from '@/services/elasticSmartAddContract';
-import { Timeline, Margin } from './SmartPlan';
-import { dateLabel } from '../utils/smartPlanFacts';
+import { Timeline, Margin, Photo } from './SmartPlan';
+import { dateLabel, duration, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
+import { MapBoundary } from './ElasticExactReview';
+import { routeMap } from '../utils/elasticRouteMap';
+import { ProposedRouteMap } from './ProposedRouteMap';
+import { clock } from '../utils/smartAddTime';
 
 type Offer = NightOffer & { fingerprint: string };
 export function NightChoice({
   plan,
   route,
   proof,
-  optionNumber,
+  selected,
+  select,
+  checkRef,
+  onOffer,
   review,
 }: {
   plan: number;
   route: number;
-  proof: NightRequest;
-  optionNumber: number;
+  proof?: NightRequest;
+  selected: boolean;
+  select: () => void;
+  checkRef: React.Ref<HTMLButtonElement>;
+  onOffer: (offer?: Offer) => void;
   review: (offer: Offer) => void;
 }) {
   const [result, setResult] = useState<NightPreview>();
   const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
   const request = useRef<AbortController>();
   useEffect(() => () => request.current?.abort(), []);
+  const expiry = result && 'fingerprint' in result ? result.expiresAt : undefined;
+  useEffect(() => {
+    if (!expiry) return;
+    const timer = window.setTimeout(() => setExpired(true), Math.max(0, Date.parse(expiry) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expiry]);
   async function check() {
+    if (!proof || request.current) return;
+    select();
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
+    setExpired(false);
+    onOffer();
     try {
       const next = await elasticSmartAdd.night(plan, route, proof, controller.signal);
-      if (!controller.signal.aborted) setResult(next);
+      if (!controller.signal.aborted) {
+        setResult(next);
+        if ('fingerprint' in next) onOffer(next);
+      }
     } catch {
       if (!controller.signal.aborted)
         setResult({
           reason: 'Could not confirm access and rates for the revised dates. Refresh the quote and retry.',
         });
     } finally {
+      if (request.current === controller) request.current = undefined;
       if (!controller.signal.aborted) setBusy(false);
     }
   }
   return (
-    <section className="sa-card sa-option" aria-label="Add one night">
-      <div className="sa-line">
-        {'fingerprint' in (result ?? {}) && <strong>Option {optionNumber}</strong>}
+    <section className="sa-card sa-option" aria-label="Option 3 · Add one night" data-level="night" data-active={selected}>
+      <label className="sa-option-head">
+        <input type="radio" name="route" checked={selected} onChange={select} disabled={!proof} />
+        <span className="sa-option-number">Option 3</span>
         <strong>Add one night</strong>
-      </div>
-      <p>Check a longer stay with updated dates, room availability and charges.</p>
-      <Button disabled={busy} variant="outline" onClick={() => void check()}>
+        <span className="sa-option-state">{expired ? 'Quote expired' : result ? 'reason' in result
+          ? 'Unavailable' : 'Availability and price checked' : 'Availability and price pending'}</span>
+      </label>
+      {proof && <p>Check a longer stay with updated dates, room availability and charges.</p>}
+      <Button ref={checkRef} disabled={busy || !proof} variant="outline" onClick={() => void check()}>
         {busy ? 'Checking dates…' : 'Check availability and price'}
       </Button>
       {result &&
@@ -62,7 +91,7 @@ export function NightChoice({
             <p>
               Return {dateLabel(result.newEnd)} · {result.currency} {result.after} (change {result.delta})
             </p>
-            <Button variant="outline" onClick={() => review(result)}>
+            <Button variant="outline" disabled={expired} onClick={() => review(result)}>
               View plan
             </Button>
           </>
@@ -79,6 +108,10 @@ export function NightReview({
   back,
   busy,
   setBusy,
+  labels,
+  requested,
+  edit,
+  mapInitially,
 }: {
   plan: number;
   route: number;
@@ -87,15 +120,23 @@ export function NightReview({
   back: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
+  labels: Labels;
+  requested: number[];
+  edit: () => void;
+  mapInitially?: boolean;
 }) {
   const [receipt, setReceipt] = useState<NightReceipt>();
   const [error, setError] = useState('');
   const [dates, setDates] = useState(false);
   const [price, setPrice] = useState(false);
   const [expired, setExpired] = useState(Date.parse(offer.expiresAt) <= Date.now());
+  const [dayIndex, setDayIndex] = useState(Math.max(0, offer.days.findIndex(day => day.date === offer.hotel?.night)));
+  const [showMap, setShowMap] = useState(!!mapInitially);
+  const title = useRef<HTMLHeadingElement>(null);
   const operation = useRef(crypto.randomUUID());
   const active = useRef(false);
   useEffect(() => {
+    title.current?.focus();
     const timer = setTimeout(() => setExpired(true), Math.max(0, Date.parse(offer.expiresAt) - Date.now()));
     return () => clearTimeout(timer);
   }, [offer.expiresAt]);
@@ -124,17 +165,74 @@ export function NightReview({
       setBusy(false);
     }
   }
+  const day = offer.days[dayIndex];
+  const stops = day ? visits(day) : [];
+  const map = day && routeMap(day, offer.maps?.find(candidate => candidate.date === day.date)?.legs);
   return (
     <section className="sa-review" data-revision={busy || receipt ? 'active' : undefined}>
       <header className="sa-head">
+        <Sparkles />
         <div>
-          <DialogTitle>Review Selected Plan</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1}>Review Selected Plan</DialogTitle>
           <DialogDescription>
             One extra night · {dateLabel(offer.from)} to {dateLabel(offer.newEnd)}
           </DialogDescription>
         </div>
+        <strong className="sa-pill">{receipt ? 'Revision created' : expired ? 'Quote expired' : 'Approval required'}</strong>
       </header>
       <div className="sa-scroll">
+        <div className="sa-summary">
+          <CalendarDays size={19} /> {dateLabel(day?.date)}
+          <BedDouble size={19} /> {offer.hotel?.name ?? day?.destination}
+          <strong>Option 3 · Add one night</strong>
+          <small>Dates and price checked</small>
+        </div>
+        {offer.days.length > 1 && (
+          <nav className="sa-line" aria-label="Revised itinerary dates">
+            {offer.days.map((item, index) => (
+              <Button variant="outline" key={item.date} aria-pressed={index === dayIndex} onClick={() => setDayIndex(index)}>
+                Day {item.day} · {dateLabel(item.date)}
+              </Button>
+            ))}
+          </nav>
+        )}
+        {day && (
+          <div className="sa-split">
+            <section className="sa-card">
+              <h3>Selected Places · {stops.length}</h3>
+              {[false, true].map(isNew => {
+                const places = stops.filter(stop => requested.includes(stop.venueId ?? stop.id!) === isNew);
+                return places.length > 0 && (
+                  <section key={String(isNew)}>
+                    <h4 className={isNew ? 'sa-purple' : 'sa-blue'}>{isNew ? 'Requested to add' : 'Existing in itinerary'} · {places.length}</h4>
+                    {places.map(stop => (
+                      <div className="sa-item" key={stop.id}>
+                        <Photo image={labels.photos[stop.id!] ?? labels.photos[stop.venueId ?? 0]} />
+                        <div><strong>{stop.name}</strong><p>{duration(stop.end - stop.start)}</p></div>
+                      </div>
+                    ))}
+                  </section>
+                );
+              })}
+            </section>
+            <section className="sa-card">
+              <h3>Finalized Timeline</h3>
+              <p>Visits {duration(visitTime(day))} · Drive {duration(day.roadMinutes)} · {day.roadKm.toFixed(2)} km</p>
+              <Timeline day={day} />
+              <Margin day={day} />
+              {map ? (
+                <Button variant="outline" onClick={() => setShowMap(value => !value)}>
+                  {showMap ? 'Hide' : 'Show'} map for Day {day.day}
+                </Button>
+              ) : <p>Map unavailable for this day.</p>}
+              {showMap && map && (
+                <MapBoundary key={day.date}>
+                  <ProposedRouteMap stops={map.stops} roads={map.legs} clock={clock} onRetry={back} expanded />
+                </MapBoundary>
+              )}
+            </section>
+          </div>
+        )}
         <section className="sa-card">
           <h3>What changed</h3>
           <p>
@@ -152,15 +250,6 @@ export function NightReview({
           )}
           <p>Valid until {new Date(offer.expiresAt).toLocaleString()}</p>
         </section>
-        {offer.days.map((d) => (
-          <section className="sa-card" key={d.date}>
-            <h3>
-              {dateLabel(d.date)} · {d.destination}
-            </h3>
-            <Timeline day={d} />
-            <Margin day={d} />
-          </section>
-        ))}
         {!receipt && (
           <fieldset disabled={busy || expired}>
             <label className="sa-line">
@@ -187,7 +276,10 @@ export function NightReview({
           <>
             {expired && <strong>Quote expired</strong>}
             <Button variant="outline" disabled={busy} onClick={back}>
-              Back to options
+              Back to Options
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={edit}>
+              Edit Manually
             </Button>
             <Button
               disabled={busy || !dates || !price || expired}
