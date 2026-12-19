@@ -120,7 +120,6 @@ export function ElasticExactReview({
   review,
   confirm,
   dismiss,
-  declineRetiming,
   busy,
   manual,
   labels,
@@ -135,7 +134,6 @@ export function ElasticExactReview({
   error?: string;
   mapInitially?: boolean;
   close?: () => void;
-  declineRetiming?: () => void;
   review: ElasticReviewResponse;
   confirm: (input: ElasticConfirmInput) => Promise<void>;
   dismiss: () => void;
@@ -352,11 +350,6 @@ export function ElasticExactReview({
         {manual && (
           <Button variant="outline" disabled={busy} onClick={manual}>
             Edit manually
-          </Button>
-        )}
-        {review.legacyRetiming && declineRetiming && (
-          <Button variant="outline" disabled={busy} onClick={declineRetiming}>
-            Keep saved visit time
           </Button>
         )}
         <Button

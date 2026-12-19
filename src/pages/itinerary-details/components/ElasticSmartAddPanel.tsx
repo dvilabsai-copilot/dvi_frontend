@@ -18,7 +18,6 @@ import { elasticSmartAdd } from '@/services/elasticSmartAdd';
 import type {
   ElasticConfirmInput,
   ElasticReviewResponse,
-  ElasticSavedVisit,
 } from '@/services/elasticSmartAddContract';
 import { ELASTIC_PREFERENCES, type ElasticPreference } from '@/services/elasticSmartAddContract';
 import type { SmartWorkflow } from '../hooks/useSmartAdd';
@@ -136,10 +135,6 @@ export function ElasticSmartAddPanel({
       if (!controller.signal.aborted) setReviewing(false);
     }
   }
-  function changeRetiming(visit: ElasticSavedVisit, declined: boolean) {
-    setReview(undefined);
-    editor.edit([{ type: 'decline-retiming', rowId: visit.rowId, routeId: visit.routeId, declined }]);
-  }
   async function confirm(input: ElasticConfirmInput) {
     if (!exact || !workflow.commitElastic || workflow.busy) return;
     setReviewError('');
@@ -250,7 +245,6 @@ export function ElasticSmartAddPanel({
           dismiss={() => returnToOptions()}
           manual={() => returnToOptions(true)}
           confirm={confirm}
-          declineRetiming={exact.legacyRetiming ? () => changeRetiming(exact.legacyRetiming!, true) : undefined}
         />
       )}
       <div className="sa-select" hidden={!!exact || !!night}>
@@ -474,26 +468,6 @@ export function ElasticSmartAddPanel({
                   </Button>
                 </p>
               )}
-              {editor.draft?.declinedRetimings?.map((visit) => {
-                const saved = open.beforeDays
-                  .find((item) => item.routeId === visit.routeId)
-                  ?.controls.find((item) => item.rowId === visit.rowId);
-                return (
-                  saved && (
-                    <div key={visit.rowId} className="flex flex-wrap items-center gap-2 text-sm">
-                      <span>Keeping the saved time for {saved.name}.</span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={blocked || editor.pending}
-                        onClick={() => changeRetiming(visit, false)}
-                      >
-                        Reconsider changing the time
-                      </Button>
-                    </div>
-                  )
-                );
-              })}
               {selectedPreview && (
                 <>
                   {selectedPreview.coverage !== 'complete' && (
@@ -570,11 +544,6 @@ export function ElasticSmartAddPanel({
                         <Button variant="outline" disabled={blocked || editor.pending}
                           onClick={() => editor.edit(o.omitted.map((venueId) => ({ type: 'remove', venueId })))}>
                           Check these requests as a smaller group
-                        </Button>
-                      )}
-                      {i === active && o.legacyRetiming && (
-                        <Button variant="outline" onClick={() => changeRetiming(o.legacyRetiming!, true)}>
-                          Keep saved visit time
                         </Button>
                       )}
                       {i === active && o.timeChanges.some((t) => t.required.length) && (
