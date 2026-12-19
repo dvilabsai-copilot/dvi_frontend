@@ -133,6 +133,7 @@ export function NightReview({
   const [dayIndex, setDayIndex] = useState(Math.max(0, offer.days.findIndex(day => day.date === offer.hotel?.night)));
   const [showMap, setShowMap] = useState(!!mapInitially);
   const title = useRef<HTMLHeadingElement>(null);
+  const mapPanel = useRef<HTMLDivElement>(null);
   const operation = useRef(crypto.randomUUID());
   const active = useRef(false);
   useEffect(() => {
@@ -168,6 +169,9 @@ export function NightReview({
   const day = offer.days[dayIndex];
   const stops = day ? visits(day) : [];
   const map = day && routeMap(day, offer.maps?.find(candidate => candidate.date === day.date)?.legs);
+  useEffect(() => {
+    if (showMap) mapPanel.current?.scrollIntoView?.({ block: 'start' });
+  }, [showMap, day?.date]);
   return (
     <section className="sa-review" data-revision={busy || receipt ? 'active' : undefined}>
       <header className="sa-head">
@@ -226,9 +230,11 @@ export function NightReview({
                 </Button>
               ) : <p>Map unavailable for this day.</p>}
               {showMap && map && (
-                <MapBoundary key={day.date}>
-                  <ProposedRouteMap stops={map.stops} roads={map.legs} clock={clock} onRetry={back} expanded />
-                </MapBoundary>
+                <div ref={mapPanel} data-review-map>
+                  <MapBoundary key={day.date}>
+                    <ProposedRouteMap stops={map.stops} roads={map.legs} clock={clock} onRetry={back} expanded />
+                  </MapBoundary>
+                </div>
               )}
             </section>
           </div>

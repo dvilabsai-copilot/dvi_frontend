@@ -48,6 +48,7 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
   await expect(exact).toBeVisible({ timeout: 12_000 });
   await exact.getByRole('button', { name: 'Show map for Day 1' }).click();
   await expect(exact.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
+  await expect(exact.locator('[data-review-map]')).toBeInViewport();
   await page.screenshot({ path: info.outputPath('exact-map.png'), fullPage: true });
   for (const checkbox of await exact.getByRole('checkbox').all()) await checkbox.check();
   await exact.getByRole('button', { name: 'Apply this plan' }).click();

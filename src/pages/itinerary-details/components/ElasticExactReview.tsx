@@ -116,6 +116,7 @@ export function ElasticExactReview({
   const [index, setIndex] = useState(0);
   const [mapId, setMapId] = useState<number | undefined>(mapInitially ? review.days[0]?.routeId : undefined);
   const title = useRef<HTMLHeadingElement>(null);
+  const mapPanel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     title.current?.focus();
   }, []);
@@ -140,6 +141,9 @@ export function ElasticExactReview({
   };
   const day = review.days[index];
   const map = day && routeMap(day, review.maps?.find(candidate => candidate.routeId === day.routeId)?.legs);
+  useEffect(() => {
+    if (mapId === day?.routeId) mapPanel.current?.scrollIntoView?.({ block: 'start' });
+  }, [mapId, day?.routeId]);
   const places = labels ?? { existing: [], confirmed: [], names: {}, photos: {} };
   const total = review.days.reduce((n, d) => n + visits(d).length, 0);
   return (
@@ -248,15 +252,17 @@ export function ElasticExactReview({
                   <p>Map unavailable for this day.</p>
                 )}
                 {mapId === day.routeId && map && (
-                  <MapBoundary key={mapId}>
-                    <ProposedRouteMap
-                      stops={map.stops}
-                      roads={map.legs}
-                      clock={clock}
-                      onRetry={dismiss}
-                      mapId={'elastic-review-' + day.routeId}
-                    />
-                  </MapBoundary>
+                  <div ref={mapPanel} data-review-map>
+                    <MapBoundary key={mapId}>
+                      <ProposedRouteMap
+                        stops={map.stops}
+                        roads={map.legs}
+                        clock={clock}
+                        onRetry={dismiss}
+                        mapId={'elastic-review-' + day.routeId}
+                      />
+                    </MapBoundary>
+                  </div>
                 )}
               </section>
             </div>
