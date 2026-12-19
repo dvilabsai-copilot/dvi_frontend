@@ -196,7 +196,7 @@ const RequireAuth = () => {
     return <Navigate to="/login" replace state={{ returnTo: voucherPreviewPath(location.pathname) }} />;
   }
 
-  if ((location.pathname === "/" || location.pathname === "/restricted") &&
+  if ((location.pathname === "/") &&
       getAuthenticatedRoleId() === USER_ROLES.OPERATION) {
     return <Navigate to="/operation" replace />;
   }

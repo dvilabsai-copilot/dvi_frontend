@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { USER_ROLES } from "@/constants/systemRoles";
 import { api } from "@/lib/api";
 import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessControl";
@@ -13,6 +13,29 @@ const displayName = (value: unknown) => {
   const name = String(value ?? "").trim();
   return /^(operation|admindvi)$/i.test(name) ? "" : name;
 };
+
+const pendingProfiles = new Map<string, Promise<StaffProfile>>();
+
+function loadOperationProfile(staffId: number): Promise<StaffProfile> {
+  const key = `${localStorage.getItem("accessToken") ?? ""}:${staffId}`;
+  const pending = pendingProfiles.get(key);
+  if (pending) return pending;
+
+  const request: Promise<StaffProfile> = api(`/staff/${staffId}`, {
+    redirectOnForbidden: false,
+  });
+
+  pendingProfiles.set(key, request);
+
+  const cleanup = () => {
+    if (pendingProfiles.get(key) === request) {
+      pendingProfiles.delete(key);
+    }
+  };
+
+  void request.then(cleanup, cleanup);
+  return request;
+}
 
 export function useOperationName(): string {
   const user = getAuthenticatedUser();
@@ -30,7 +53,7 @@ export function useOperationName(): string {
     if (!isOperation || !Number.isSafeInteger(staffId) || staffId <= 0) return;
 
     let active = true;
-    void api(`/staff/${staffId}`, { redirectOnForbidden: false })
+    void loadOperationProfile(staffId)
       .then((result: StaffProfile) => {
         if (
           active &&

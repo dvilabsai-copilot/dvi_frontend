@@ -120,17 +120,6 @@ export function clearToken() {
   localStorage.removeItem("accessToken");
 }
 
-function isOperationSession(): boolean {
-  try {
-    const encoded = getToken().split(".")[1];
-    if (!encoded) return false;
-    const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
-    return Number(payload?.roleID ?? payload?.role) === -11;
-  } catch {
-    return false;
-  }
-}
 
 /** Build full URL. If an absolute URL is passed, use it as-is. */
 function buildUrl(path: string) {
@@ -237,7 +226,7 @@ const conflictMessages = Array.isArray(parsed?.details?.conflicts)
       parsedBody.redirectTo.startsWith("/")
         ? parsedBody.redirectTo
         : "";
-    if (res.status === 403 && auth && redirectOnForbidden && redirectTo && typeof window !== "undefined" && !isOperationSession()) {
+    if (res.status === 403 && auth && redirectOnForbidden && redirectTo && typeof window !== "undefined") {
       window.location.assign(redirectTo);
     }
 

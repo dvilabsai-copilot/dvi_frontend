@@ -86,7 +86,7 @@ function getAgentId() {
 }
 
 function formatCurrency(amount: number) {
-  return `â‚¹ ${Number(amount || 0).toLocaleString("en-IN", {
+  return `₹ ${Number(amount || 0).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
