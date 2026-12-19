@@ -485,17 +485,11 @@ export function ElasticSmartAddPanel({
                       Day {blocker.day} · {dateLabel(blocker.date)} · {blocker.reason}
                     </p>
                   ))}
-                  {selectedPreview.reasons.filter((r) => r.code !== 'NO_FIT').map((r) => (
+                  {selectedPreview.reasons.map((r) => (
                     <p key={r.venueId} className="sa-notice">
                       {name(r.venueId)} · {r.reason}
                     </p>
                   ))}
-                  {selectedPreview.reasons.some((r) => r.code === 'NO_FIT') && !selectedPreview.blockers?.length && (
-                    <p className="sa-notice">
-                      The requested group has no verified route in this scope. Check the opening windows
-                      and saved commitments, try a different day, or review a smaller option.
-                    </p>
-                  )}
                   {options.map((o, i) => (
                     <section
                       className="sa-card sa-option"
