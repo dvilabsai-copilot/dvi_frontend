@@ -10,6 +10,11 @@ function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse)
       return 'Approve Day ' + review.days.find(day => day.routeId === approval.routeId)?.day + ' departure at ' + clock(approval.value);
     case 'LATE_RETURN':
       return 'Approve Day ' + review.days.find(day => day.routeId === approval.routeId)?.day + ' cutoff at ' + clock(approval.value);
+    case 'RETIME_LEGACY': {
+      const move = review.legacyRetiming;
+      return move ? 'Approve moving ' + move.name + ' from ' + clock(move.oldStart) + '–' + clock(move.oldEnd) +
+        ' to ' + clock(move.start) + '–' + clock(move.end) : 'Approve changing the saved visit time';
+    }
     case 'MOVE':
       return 'Approve moving saved visit #' + approval.rowId + ' to Day ' + review.days.find(day => day.routeId === approval.toRouteId)?.day;
     case 'REMOVE':
@@ -36,7 +41,8 @@ function routeMap(day: ElasticReviewResponse['days'][number], review: ElasticRev
 }
 const money = (value: number) => value.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 
-export function ElasticExactReview({ review, confirm, dismiss, busy }: {
+export function ElasticExactReview({ review, confirm, dismiss, declineRetiming, busy }: {
+  declineRetiming?: () => void;
   review: ElasticReviewResponse; confirm: (input: ElasticConfirmInput) => Promise<void>; dismiss: () => void; busy: boolean;
 }) {
   const [accepted, setAccepted] = useState<number[]>([]);
@@ -83,6 +89,9 @@ export function ElasticExactReview({ review, confirm, dismiss, busy }: {
     {expired && <p role="alert" className="text-sm text-red-800">Review expired. Return to the preview to check the current route again.</p>}
     <div className="flex gap-2">
       <Button variant="outline" disabled={busy} onClick={dismiss}>Back to options</Button>
+      {review.legacyRetiming && declineRetiming && <Button variant="outline" disabled={busy} onClick={declineRetiming}>
+        Keep saved visit time
+      </Button>}
       <Button disabled={busy || expired || accepted.length !== review.required.length} onClick={submit}>
         {busy ? 'Saving…' : 'Confirm changes'}
       </Button>

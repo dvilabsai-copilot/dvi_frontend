@@ -26,6 +26,24 @@ it('requires every distinct approval before sending the exact review fingerprint
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ fingerprint: 'fingerprint', version: 4, approvals: review.required }));
 });
 
+it('names the exact saved visit change and makes consent and decline separate actions', () => {
+  const confirm = vi.fn().mockResolvedValue(undefined);
+  const declineRetiming = vi.fn();
+  const retiming = { routeId: 22, rowId: 9, name: 'Kuthira Maliga Palace Museum', oldStart: 568, oldEnd: 628, start: 684, end: 744 };
+  const required = [{ type: 'RETIME_LEGACY' as const, routeId: 22, rowId: 9, start: 684, end: 744 }];
+  render(<ElasticExactReview review={{ ...review, legacyRetiming: retiming, required }}
+    confirm={confirm} declineRetiming={declineRetiming} dismiss={vi.fn()} busy={false} />);
+  const check = screen.getByRole('checkbox', { name: /Approve moving Kuthira Maliga Palace Museum from 09:28–10:28 to 11:24–12:24/ });
+  expect(check).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Confirm changes' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Keep saved visit time' }));
+  expect(declineRetiming).toHaveBeenCalledOnce();
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.click(check);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm changes' }));
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
+});
+
 it('prevents confirmation after expiry', () => {
   render(<ElasticExactReview review={{ ...review, expiresAt: '2000-01-01T00:00:00Z', required: [] }}
     confirm={vi.fn()} dismiss={vi.fn()} busy={false} />);
