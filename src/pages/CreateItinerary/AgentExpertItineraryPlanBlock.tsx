@@ -2117,7 +2117,7 @@ const transportRouting = useTransportTripRouting({
       {hideTravelExpertCabsDetails && (
         <>
 <div className="dvi-trip-type-stack" data-locked={isAgentLocked ? "true" : "false"}>
-<TransportTripTypeControl explicitModesEnabled={import.meta.env.VITE_ENABLE_EXPLICIT_TRANSPORT_MODES !== "false"}
+<TransportTripTypeControl
           value={transportRouting.tripType}
           onChange={transportRouting.changeTripType}
           partnerLocked={isAgentLocked}
