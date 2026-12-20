@@ -107,14 +107,14 @@ export function ElasticSmartAddPanel({
     review?.stateHash === editor.draft?.stateHash
       ? review
       : undefined;
-  function detourButton(venueId: number, reason: string, place: string) {
+  function detourButton(venueId: number, reason: string, place: string, group = false) {
     const routes = selectedPreview?.detourDays?.find(item => item.venueId === venueId)?.routes;
     if (!selectedPreview || !routes?.length) return null;
     return <Button type="button" variant="outline" size="sm" className="sa-option-map"
       aria-label={`Show Map for ${place}`} disabled={previewExpired || editor.pending}
       onClick={event => setRouteMapRequest({
         kind: 'detour', previewId: selectedPreview.previewId, venueId, routes, reason,
-        title: 'Why it doesn’t fit · ' + place, trigger: event.currentTarget,
+        title: (group ? 'Why the group doesn’t fit · ' : 'Why it doesn’t fit · ') + place, trigger: event.currentTarget,
         initialRoute: routes.find(item => item.routeId === visible)?.routeId ?? routes[0].routeId,
       })}>
       <MapIcon size={16} /> Show Map
@@ -593,8 +593,8 @@ export function ElasticSmartAddPanel({
                   ))}
                   {selectedPreview.reasons.map(r => (
                     <div key={r.venueId} className="sa-notice sa-map-notice">
-                      <span>{name(r.venueId)} · {r.reason}</span>
-                      {detourButton(r.venueId, r.reason, name(r.venueId))}
+                      <span>{r.code === 'GROUP_CONFLICT' ? r.reason : name(r.venueId) + ' · ' + r.reason}</span>
+                      {detourButton(r.venueId, r.reason, name(r.venueId), r.code === 'GROUP_CONFLICT')}
                     </div>
                   ))}
                 </>
