@@ -145,3 +145,17 @@ it('offers the map shortcut only for reviewable route cards', async () => {
   expect(screen.queryByRole('button', { name: 'Show Map for Option 2' })).toBeNull();
   expect(elasticSmartAdd.review).not.toHaveBeenCalled();
 });
+
+it('names the saved visit restored by Option 2 and opens a review before any save', async () => {
+  const kept = { id: 12, kind: 'visit', name: 'Museum', departPrevious: 420, arrive: 435, start: 435, end: 470, km: 1 };
+  const commit = showPanel([
+    { ...current, removed: [{ routeId: 22, rowId: 121, venueId: 12, name: 'Museum', source: 'auto', reason: 'Time required' }] },
+    { ...timing, days: [{ ...morning, stops: [kept, ...morning.stops] }] },
+  ]);
+  const option = within(await screen.findByRole('region', { name: /Option 2/ }));
+  expect((await option.findByText('Restored from Option 1:')).parentElement).toHaveTextContent('Museum');
+  fireEvent.click(option.getByRole('button', { name: 'Apply New Timing' }));
+  expect(await screen.findByRole('heading', { name: 'Finalized Timeline' })).toBeVisible();
+  expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'early', expect.anything(), expect.any(AbortSignal));
+  expect(commit).not.toHaveBeenCalled();
+});

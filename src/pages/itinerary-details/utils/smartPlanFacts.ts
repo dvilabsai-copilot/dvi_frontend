@@ -20,10 +20,17 @@ export const duration = (m: number) =>
 export const visits = (d: ElasticPreviewDay) => d.stops.filter((s) => s.id !== null);
 export const visitTime = (d: ElasticPreviewDay) =>
   d.visitMinutes ?? visits(d).reduce((m, s) => m + s.end - s.start, 0);
+export function restoredVisits(current: PlanOption | undefined, timing: PlanOption, labels: Labels) {
+  if (!current || current.status === 'provisional' || timing.status === 'provisional') return [];
+  const stops = new Map(timing.days.flatMap(day => visits(day).map(stop => [stop.venueId ?? stop.id!, stop.name])));
+  return [...new Set([...current.removed.map(stop => stop.venueId), ...current.omitted])]
+    .filter(venueId => stops.has(venueId))
+    .map(venueId => labels.names[venueId] ?? stops.get(venueId)!);
+}
 export const comparisonChoices = [
   { kind: 'CURRENT_HOURS', number: 1, title: 'Current hours' },
   { kind: 'CHANGE_TIME', number: 2, title: 'Change start or return time' },
-  { kind: 'EXTRA_NIGHT', number: 3, title: 'Add one night' },
+  { kind: 'EXTRA_NIGHT', number: 3, title: 'Add 1 Night (Recommended for Leisure)' },
 ] as const;
 
 export function comparisonCards(preview: ElasticPreviewResponse | undefined): ElasticComparisonCard[] {
