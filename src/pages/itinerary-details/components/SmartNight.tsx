@@ -322,8 +322,9 @@ export function NightReview({
             One extra night · {dateLabel(offer.from)} to {dateLabel(offer.newEnd)}
           </DialogDescription>
         </div>
-        <strong className="sa-pill">{expired ? 'Preview expired' : 'Ready to apply'}</strong>
+        <strong className="sa-pill">{error ? 'Apply failed' : expired ? 'Preview expired' : 'Route preview'}</strong>
       </header>
+      {error && <p role="alert" className="mx-4 mt-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-900">{error}</p>}
       <div className="sa-scroll">
         <div className="sa-summary">
           <CalendarDays size={19} /> {dateLabel(day?.date)}
@@ -378,7 +379,6 @@ export function NightReview({
             </section>
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
       </div>
       <footer className="sa-foot">
         {expired && <strong>Preview expired</strong>}

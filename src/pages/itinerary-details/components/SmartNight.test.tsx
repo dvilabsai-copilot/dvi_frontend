@@ -82,3 +82,22 @@ it('keeps the review open through rebuild, selects the saved added day, and refr
   expect(undo).toHaveBeenCalledWith(12, 25, receipt);
   vi.restoreAllMocks();
 });
+
+it('keeps the exact Apply failure visible above the route preview', async () => {
+  const reason = 'Day 2 (2026-12-20) · The new hotel drive needs 35 minutes, but 20 are available.';
+  const request = vi.spyOn(elasticSmartAdd, 'applyNight').mockRejectedValue(new Error(reason));
+  const { useState } = await import('react');
+  function Review() {
+    const [busy, setBusy] = useState(false);
+    return <NightReview plan={12} route={25} offer={offer} proof={proof} quote="QA" busy={busy} setBusy={setBusy}
+      labels={{ names: {}, photos: {}, confirmed: [], existing: [] }} requested={[]} edit={vi.fn()} back={vi.fn()} />;
+  }
+  render(<Dialog open><DialogContent><Review /></DialogContent></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply', exact: true }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(reason);
+  expect(alert.closest('.sa-scroll')).toBeNull();
+  expect(screen.getByText('Apply failed')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Undo revision' })).toBeNull();
+  request.mockRestore();
+});
