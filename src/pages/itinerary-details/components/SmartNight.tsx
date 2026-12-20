@@ -15,15 +15,15 @@ import { SmartAddTimeline } from './SmartAddTimeline';
 type Offer = NightOffer & { fingerprint: string };
 const nightTitle = 'Add 1 Night (Recommended for Leisure)';
 
-function NightChanges({ offer }: { offer: NightOffer }) {
+function NightChanges({ offer, saved = false }: { offer: NightOffer; saved?: boolean }) {
   return <>
-    {!!offer.movedVisits?.length && <ul className="space-y-1 rounded-lg bg-violet-50 p-3 text-sm">
+    {!saved && !!offer.movedVisits?.length && <ul className="space-y-1 rounded-lg bg-violet-50 p-3 text-sm">
       {offer.movedVisits.map(visit => <li key={visit.id}>{visit.name} moves from Day {visit.fromDay} to Day {visit.toDay}.</li>)}
     </ul>}
     {!!offer.pendingAdmissions?.length && <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
       <strong>Admission pending</strong>
       {offer.pendingAdmissions.map(visit => <p key={visit.id}>{visit.name} · {dateLabel(visit.date)}</p>)}
-      <p>Confirm admission before applying the extra night.</p>
+      <p>Confirm admission separately before the visit.</p>
     </div>}
   </>;
 }
@@ -176,7 +176,7 @@ export function NightChoice({
                   setDetailsOpen(false);
                   review(result);
                 }}>View Plan (Timeline &amp; Map)</Button>
-                <Button type="button" disabled={expired || admissionPending} className="sa-primary" onClick={() => {
+                <Button type="button" disabled={expired} className="sa-primary" onClick={() => {
                   setDetailsOpen(false);
                   review(result, true);
                 }}>Apply</Button>
@@ -245,7 +245,7 @@ export function NightReview({
   }
 
   async function submit(action: 'apply' | 'undo' | 'refresh') {
-    if (active.current || busy || (action === 'apply' && (receipt || expired || !offer.routePlan || admissionPending)) ||
+    if (active.current || busy || (action === 'apply' && (receipt || expired || !offer.routePlan)) ||
         (action !== 'apply' && !receipt)) return;
     active.current = true;
     setBusy(true);
@@ -299,6 +299,7 @@ export function NightReview({
           {busy ? <p role="status" className="sa-line p-5"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Rebuilding and refreshing your itinerary…</p> : (
             <>
               {error && <p role="alert">{error}</p>}
+              {!restored && receipt && <NightChanges offer={offer} saved />}
               {savedDay && saved && (
                 <>
                   <nav className="sa-line mb-3" aria-label="Saved itinerary dates">
@@ -401,7 +402,7 @@ export function NightReview({
         {expired && <strong>Preview expired</strong>}
         <Button variant="outline" onClick={back}>Back to Options</Button>
         <Button variant="outline" onClick={edit}>Edit Manually</Button>
-        <Button disabled={expired || !offer.routePlan || admissionPending} className="sa-primary" onClick={() => void submit('apply')}>Apply</Button>
+        <Button disabled={expired || !offer.routePlan} className="sa-primary" onClick={() => void submit('apply')}>Apply</Button>
       </footer>
     </section>
   );
