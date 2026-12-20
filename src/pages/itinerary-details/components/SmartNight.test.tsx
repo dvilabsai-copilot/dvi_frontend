@@ -53,7 +53,7 @@ it('withholds route checks when the quote does not grant an editable draft proof
   expect(screen.queryByRole('button', { name: 'View plan' })).toBeNull();
 });
 
-it('shows moved visits and pending admission while keeping the timeline and map review available', async () => {
+it('shows moved visits and pending admission while allowing planning Apply', async () => {
   const conditional = { ...offer, movedVisits: [{ id: 17, name: 'National Park', fromDay: 1, toDay: 2 }],
     pendingAdmissions: [{ id: 17, name: 'National Park', date: '2026-12-20' }] };
   const check = vi.spyOn(elasticSmartAdd, 'night').mockResolvedValue(conditional);
@@ -62,10 +62,11 @@ it('shows moved visits and pending admission while keeping the timeline and map 
   fireEvent.click(screen.getByRole('button', { name: /^Add 1 Night$/ }));
   const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
   expect(await details.findByText('National Park moves from Day 1 to Day 2.')).toBeVisible();
-  expect(details.getByRole('status')).toHaveTextContent('Confirm admission before applying the extra night.');
-  expect(details.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
-  fireEvent.click(details.getByRole('button', { name: /View Plan/ }));
-  expect(review).toHaveBeenCalledWith(conditional);
+  expect(details.getByRole('status')).toHaveTextContent('Confirm admission separately before the visit.');
+  const apply = details.getByRole('button', { name: 'Apply', exact: true });
+  expect(apply).toBeEnabled();
+  fireEvent.click(apply);
+  expect(review).toHaveBeenCalledWith(conditional, true);
   check.mockRestore();
 });
 
@@ -81,19 +82,22 @@ it('keeps the review open through rebuild, selects the saved added day, and refr
   const { useState } = await import('react');
   function Review() {
     const [busy, setBusy] = useState(false);
-    return <NightReview plan={12} route={25} offer={offer} proof={proof} quote="QA" applyImmediately
+    const conditional = { ...offer, pendingAdmissions: [{ id: 17, name: 'National Park', date: '2026-12-20' }] };
+    return <NightReview plan={12} route={25} offer={conditional} proof={proof} quote="QA" applyImmediately
       busy={busy} setBusy={setBusy} labels={{ names: {}, photos: {}, confirmed: [], existing: [] }}
       requested={[]} edit={vi.fn()} back={vi.fn()} />;
   }
   render(<Dialog open><DialogContent><Review /></DialogContent></Dialog>);
   expect(screen.getByRole('status')).toHaveTextContent('Rebuilding');
   expect(await screen.findByRole('heading', { name: 'Itinerary updated' })).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Admission pending');
   expect(screen.getByRole('button', { name: 'Day 2 · 20 Dec 2026' })).toHaveAttribute('aria-pressed', 'true');
   expect(request).toHaveBeenCalledOnce();
   expect(request).toHaveBeenCalledWith(12, 25, expect.objectContaining({ routePlan }));
   expect(open).toHaveBeenNthCalledWith(1, 13, 42, expect.objectContaining({ mode: 'stay' }), expect.any(AbortSignal));
   fireEvent.click(screen.getByRole('button', { name: 'Undo revision' }));
   expect(await screen.findByRole('heading', { name: 'Previous itinerary restored' })).toBeVisible();
+  expect(screen.queryByText('Admission pending')).toBeNull();
   expect(open).toHaveBeenNthCalledWith(2, 12, 25, expect.objectContaining({ mode: 'stay' }), expect.any(AbortSignal));
   expect(undo).toHaveBeenCalledWith(12, 25, receipt);
   vi.restoreAllMocks();
