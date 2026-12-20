@@ -102,10 +102,15 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
   const popup = await screen.findByRole('dialog', { name: /Why it doesn’t fit/ });
   expect(await within(popup).findByText(/exceeds the gap by 17 min/)).toBeVisible();
   expect(within(popup).getByText(/\+8 min · \+3 km/)).toBeVisible();
-  expect(within(popup).getByRole('figure', { name: 'Saved route and detour map' })).toBeVisible();
+  const figure = within(popup).getByRole('figure', { name: 'Saved route and detour map' });
+  expect(figure).toBeVisible();
+  expect(within(figure).getByText('Photo View Point', { selector: 'svg text', exact: true })).toBeVisible();
+  const requestedStop = within(figure).getByRole('group', { name: 'Requested detour stop' });
+  expect(within(requestedStop).getByText('Photo View Point', { exact: true })).toBeVisible();
   expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
   fireEvent.click(within(popup).getByRole('button', { name: 'Zoom to detour' }));
   expect(within(popup).queryByText('Airport', { exact: true })).toBeNull();
+  expect(within(figure).getByText('Photo View Point', { selector: 'svg text', exact: true })).toBeVisible();
   fireEvent.click(within(popup).getByRole('button', { name: 'Show whole route' }));
   expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
   expect(elasticSmartAdd.detour).toHaveBeenCalledWith(12, 22, 'preview', 22, 10, expect.any(AbortSignal));
