@@ -324,6 +324,12 @@
 .sa-option-map {
   margin-inline-start: auto;
 }
+.sa-map-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .sa-option-number,
 .sa-option-state {
   border-radius: 16px;

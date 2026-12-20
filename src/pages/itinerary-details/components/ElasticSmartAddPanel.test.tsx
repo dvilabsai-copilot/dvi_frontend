@@ -6,7 +6,7 @@ import type { ElasticDraft, ElasticPreviewResponse } from '@/services/elasticSma
 import { ElasticSmartAddPanel } from './ElasticSmartAddPanel';
 
 vi.mock('@/services/elasticSmartAdd', () => ({
-  elasticSmartAdd: { open: vi.fn(), preview: vi.fn(), review: vi.fn() },
+  elasticSmartAdd: { open: vi.fn(), preview: vi.fn(), review: vi.fn(), detour: vi.fn() },
 }));
 
 const draft: ElasticDraft = { id: 'draft', version: 1, stateHash: 'checked', requests: [{ venueId: 10, sequence: 1 }],
@@ -47,11 +47,11 @@ beforeEach(() => {
   }));
 });
 
-function showPanel(options: ElasticPreviewResponse['options']) {
+function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<ElasticPreviewResponse> = {}) {
   vi.mocked(elasticSmartAdd.preview).mockResolvedValue({
     draftId: draft.id, version: draft.version, stateHash: draft.stateHash, mode: 'day', previewId: 'preview',
     source: 'rules', coverage: 'complete', requestedIds: [10], options, recommendedOptionId: 'current',
-    expiresAt: expiresAt(), reasons: [], checks: { states: 2, evaluated: 2, cached: 0 },
+    expiresAt: expiresAt(), reasons: [], checks: { states: 2, evaluated: 2, cached: 0 }, ...extra,
   });
   const commitElastic = vi.fn();
   render(<Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
@@ -59,21 +59,50 @@ function showPanel(options: ElasticPreviewResponse['options']) {
   return commitElastic;
 }
 
-it('opens the clicked card’s map in review even when another option is selected', async () => {
+it('opens the clicked option map in a separate popup and preserves the selected option', async () => {
   const commit = showPanel([current, timing]);
   const first = await screen.findByRole('region', { name: /Option 1/ });
   await within(first).findByRole('button', { name: 'Show Map for Option 1' });
   expect(within(first).getByRole('radio')).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Show Map for Option 2' }));
-  expect(await screen.findByRole('figure', { name: 'Proposed route map' })).toBeVisible();
+  const popup = await screen.findByRole('dialog', { name: /Option 2/ });
+  expect(await within(popup).findByRole('figure', { name: 'Proposed route map' })).toBeVisible();
   expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'early',
     expect.objectContaining({ previewId: 'preview' }), expect.any(AbortSignal));
-  expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
+  expect(within(popup).queryByRole('button', { name: 'Apply this plan' })).toBeNull();
   expect(commit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to options' }));
+  fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
+  expect(within(first).getByRole('radio')).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Review Selected Plan' }));
   expect(await screen.findByRole('button', { name: 'Show map for Day 1' })).toBeVisible();
   expect(screen.queryByRole('figure', { name: 'Proposed route map' })).toBeNull();
+});
+
+it('shows a rejected request’s actual gap and detour, and allows reopening after close', async () => {
+  const reason = 'This visit needs 60 minutes. With fixed visits kept, the longest open gap is 43 minutes before driving or lunch.';
+  vi.mocked(elasticSmartAdd.detour).mockResolvedValue({
+    details: { venueId: 10, routeId: 22, day: 1, date: '2026-12-20', name: 'Photo View Point', reason,
+      visitMinutes: 60, windows: [{ start: 630, end: 780 }], gap: { start: 630, end: 673, minutes: 43, shortfall: 17 },
+      insertion: { from: 'Hotel', to: 'Museum', km: 3, minutes: 8, conflicts: [] } },
+    stops: [], roads: null, pin: { lat: 10.1, lon: 77.1 },
+    detourRoads: [{ km: 3, coordinates: [[77, 10], [77.1, 10.1]] }],
+  });
+  const commit = showPanel([], {
+    reasons: [{ venueId: 10, code: 'NO_FIT', reason }],
+    detourDays: [{ venueId: 10, routes: [{ routeId: 22, day: 1, date: '2026-12-20' }] }],
+  });
+  const open = await screen.findByRole('button', { name: 'Show Map for Photo View Point' });
+  fireEvent.click(open);
+  const popup = await screen.findByRole('dialog', { name: /Why it doesn’t fit/ });
+  expect(await within(popup).findByText(/exceeds the gap by 17 min/)).toBeVisible();
+  expect(within(popup).getByText(/\+8 min · \+3 km/)).toBeVisible();
+  expect(within(popup).getByRole('figure', { name: 'Saved route and detour map' })).toBeVisible();
+  expect(elasticSmartAdd.detour).toHaveBeenCalledWith(12, 22, 'preview', 22, 10, expect.any(AbortSignal));
+  fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
+  expect(screen.queryByRole('dialog', { name: /Why it doesn’t fit/ })).toBeNull();
+  fireEvent.click(open);
+  expect(await screen.findByRole('dialog', { name: /Why it doesn’t fit/ })).toBeVisible();
+  expect(commit).not.toHaveBeenCalled();
 });
 
 it('offers the map shortcut only for reviewable route cards', async () => {

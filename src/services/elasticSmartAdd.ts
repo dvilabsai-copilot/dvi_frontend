@@ -7,6 +7,7 @@ import {
   type ElasticPreviewInput, type ElasticPreviewResponse,
   type ElasticQuickPickInput, type ElasticQuickPickResponse,
   type ElasticConfirmInput, type ElasticReviewInput, type ElasticReviewResponse,
+  type ElasticDetourDetails,
   type NightPreview, type NightConsent, type NightRequest, type NightReceipt,
   type ElasticProofInput, type ElasticUsageResponse,
 } from './elasticSmartAddContract';
@@ -31,6 +32,10 @@ export type ElasticOpen = {
 };
 
 const prefix = (plan: number, route: number) => `itineraries/${plan}/routes/${route}/smart-add/elastic/`;
+export type ElasticDetourMap = {
+  details: ElasticDetourDetails; stops: MapStop[]; roads: (RoadShape | null)[] | null;
+  pin: MapStop['point']; detourRoads: RoadShape[] | null;
+};
 export const elasticSmartAdd = {
   night: (plan: number, route: number, body: NightRequest, signal: AbortSignal): Promise<NightPreview> =>
     api(prefix(plan, route) + 'night', {method:'POST', body, signal}),
@@ -41,6 +46,9 @@ export const elasticSmartAdd = {
   savedMap: (plan: number, route: number, signal: AbortSignal):
     Promise<{ routeId: number; stops: MapStop[]; roads: RoadShape[] | null }> =>
     api(prefix(plan, route) + 'saved-map', { method: 'GET', signal }),
+  detour: (plan: number, route: number, previewId: string, dayRoute: number, venueId: number, signal: AbortSignal):
+    Promise<ElasticDetourMap> =>
+    api(prefix(plan, route) + `previews/${encodeURIComponent(previewId)}/detours/${dayRoute}/${venueId}`, { signal }),
   open: (plan: number, route: number, body: ElasticOpenInput, signal: AbortSignal): Promise<ElasticOpen> =>
     api(prefix(plan, route) + 'open', { method: 'POST', body, signal }),
   events: (plan: number, route: number, draftId: string, body: ElasticEventsInput): Promise<ElasticDraft> =>

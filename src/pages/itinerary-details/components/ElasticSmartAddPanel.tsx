@@ -22,6 +22,7 @@ import type {
 import { ELASTIC_PREFERENCES, type ElasticPreference } from '@/services/elasticSmartAddContract';
 import type { SmartWorkflow } from '../hooks/useSmartAdd';
 import { ElasticQuoteUsage } from './ElasticQuoteUsage';
+import { ElasticRouteMapDialog, type RouteMapRequest } from './ElasticRouteMapDialog';
 function Venue({
   item,
   checked,
@@ -86,6 +87,7 @@ export function ElasticSmartAddPanel({
   const [reviewError, setReviewError] = useState('');
   const [expiredOption, setExpiredOption] = useState<string>();
   const [usage, setUsage] = useState(false);
+  const [routeMapRequest, setRouteMapRequest] = useState<RouteMapRequest>();
   const reviewRead = useRef<AbortController>();
   const selectedPreview = planner.preview;
   const selectedOption = planner.option;
@@ -105,6 +107,19 @@ export function ElasticSmartAddPanel({
     review?.stateHash === editor.draft?.stateHash
       ? review
       : undefined;
+  function detourButton(venueId: number, reason: string, place: string) {
+    const routes = selectedPreview?.detourDays?.find(item => item.venueId === venueId)?.routes;
+    if (!selectedPreview || !routes?.length) return null;
+    return <Button type="button" variant="outline" size="sm" className="sa-option-map"
+      aria-label={`Show Map for ${place}`} disabled={previewExpired || editor.pending}
+      onClick={event => setRouteMapRequest({
+        kind: 'detour', previewId: selectedPreview.previewId, venueId, routes, reason,
+        title: 'Why it doesn’t fit · ' + place, trigger: event.currentTarget,
+        initialRoute: routes.find(item => item.routeId === visible)?.routeId ?? routes[0].routeId,
+      })}>
+      <MapIcon size={16} /> Show Map
+    </Button>;
+  }
   useEffect(() => {
     setReview(undefined);
     setReviewError('');
@@ -282,6 +297,8 @@ export function ElasticSmartAddPanel({
   };
   return (
     <div className="sa-work" data-tab={tab}>
+      {routeMapRequest && <ElasticRouteMapDialog plan={plan} route={route} request={routeMapRequest}
+        dismiss={() => setRouteMapRequest(undefined)} />}
       {night && proof && (
         <NightReview
           plan={plan}
@@ -574,10 +591,11 @@ export function ElasticSmartAddPanel({
                       Day {blocker.day} · {dateLabel(blocker.date)} · {blocker.reason}
                     </p>
                   ))}
-                  {selectedPreview.reasons.map((r) => (
-                    <p key={r.venueId} className="sa-notice">
-                      {name(r.venueId)} · {r.reason}
-                    </p>
+                  {selectedPreview.reasons.map(r => (
+                    <div key={r.venueId} className="sa-notice sa-map-notice">
+                      <span>{name(r.venueId)} · {r.reason}</span>
+                      {detourButton(r.venueId, r.reason, name(r.venueId))}
+                    </div>
                   ))}
                 </>
               )}
@@ -602,13 +620,15 @@ export function ElasticSmartAddPanel({
                       </label>
                       <span className="sa-option-state">{shown && shown.status !== 'provisional' &&
                         shown.optionId === selectedPreview?.recommendedOptionId ? (planner.showingAdvice ? 'AI recommended · ' : 'Recommended · ') : ''}{label}</span>
-                      {shown && shown.status !== 'provisional' && (
+                      {shown && shown.status !== 'provisional' && selectedPreview && (
                         <Button type="button" variant="outline" size="sm" className="sa-option-map"
                           aria-label={`Show Map for Option ${number}`} disabled={!canInspect}
-                          onClick={() => {
-                            selectRoute(shown.optionId);
-                            void inspect(shown, true);
-                          }}>
+                          onClick={event => setRouteMapRequest({
+                            kind: 'option', title: 'Option ' + number + ' · ' + title, optionId: shown.optionId,
+                            proof: { draftId: selectedPreview.draftId, previewId: selectedPreview.previewId,
+                              version: selectedPreview.version, stateHash: selectedPreview.stateHash },
+                            included: shown.included, initialRoute: visible, trigger: event.currentTarget,
+                          })}>
                           <MapIcon size={16} /> Show Map
                         </Button>
                       )}
@@ -624,7 +644,8 @@ export function ElasticSmartAddPanel({
                           <span>Drive {duration(shown.days.reduce((sum, day) => sum + day.roadMinutes, 0))}</span>
                           <span>Visit {duration(shown.days.reduce((sum, day) => sum + visitTime(day), 0))}</span>
                         </div>
-                        <Changes option={shown} labels={labels} />
+                        <Changes option={shown} labels={labels} omissionAction={(venueId, reason, place) =>
+                          selectedPreview?.reasons.some(item => item.venueId === venueId) ? null : detourButton(venueId, reason, place)} />
                         <Gallery option={shown} labels={labels} />
                         {candidates.length > 1 && (
                           <label className="sa-line">
