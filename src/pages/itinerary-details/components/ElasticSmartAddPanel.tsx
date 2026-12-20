@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { StayVenue } from '@/services/smartAdd';
 import { Changes, Gallery, Photo } from './SmartPlan';
-import { comparisonCards, comparisonChoices, dateLabel, duration, status, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
+import { comparisonCards, comparisonChoices, dateLabel, duration, restoredVisits, status, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
 import { Evidence, ManualControls, Tip } from './SmartPlanControls';
 import { NightChoice, NightReview } from './SmartNight';
 import type { NightOffer } from '@/services/elasticSmartAddContract';
@@ -253,6 +253,8 @@ export function ElasticSmartAddPanel({
   const name = (id: number) => names[id] ?? 'Place #' + id;
   const cards = comparisonCards(selectedPreview);
   const options = selectedPreview?.options ?? [];
+  const currentHoursOption = options.find(option => option.optionId === (cards[0].optionIds.includes(selectedOption?.optionId ?? '')
+    ? selectedOption?.optionId : cards[0].preferredOptionId));
   const nightKey = proof && [proof.draftId, proof.stateHash, editor.mode].join('/');
   const nightSelected = !!nightKey && nightSelection === nightKey;
   const availableNight = nightSelected && nightOffer?.key === nightKey &&
@@ -605,6 +607,7 @@ export function ElasticSmartAddPanel({
                 const preferred = candidates.find(option => option.optionId === card.preferredOptionId) ?? candidates[0];
                 const chosen = !nightSelected && candidates.find(option => option.optionId === selectedOption?.optionId);
                 const shown = chosen || preferred;
+                const restored = number === 2 && shown ? restoredVisits(currentHoursOption, shown, labels) : [];
                 const label = !shown ? (!newIds.length ? 'Choose places' : planner.checking ? 'Checking' : card.state === 'unverified' ? 'Unverified' : 'Unavailable')
                   : shown.legacyRetiming ? 'Saved visit time change'
                     : shown.status !== 'provisional' && shown.timeChanges.length ? 'Possible with time change' : status(shown);
@@ -644,6 +647,12 @@ export function ElasticSmartAddPanel({
                           <span>Drive {duration(shown.days.reduce((sum, day) => sum + day.roadMinutes, 0))}</span>
                           <span>Visit {duration(shown.days.reduce((sum, day) => sum + visitTime(day), 0))}</span>
                         </div>
+                        {restored.length > 0 && <p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900">
+                          <strong>Restored from Option 1:</strong> {restored.join(', ')}
+                        </p>}
+                        {number === 2 && shown.timeChanges.length > 0 && currentHoursOption &&
+                          (currentHoursOption.removed.length > 0 || currentHoursOption.omitted.length > 0) &&
+                          restored.length === 0 && <p>This timing change brings back none of the visits left out of Option 1.</p>}
                         <Changes option={shown} labels={labels} omissionAction={(venueId, reason, place) =>
                           selectedPreview?.reasons.some(item => item.venueId === venueId) ? null : detourButton(venueId, reason, place)} />
                         <Gallery option={shown} labels={labels} />
@@ -675,8 +684,14 @@ export function ElasticSmartAddPanel({
                         )}
                       </>
                     )}
-                    {number === 2 && open.manualEditing && timingAllowed && (
-                      <Button variant="outline" disabled={blocked || editor.pending} onClick={editOptions}>Apply New Timing</Button>
+                    {number === 2 && shown && shown.timeChanges.length > 0 && shown.status !== 'provisional' && (
+                      <Button className="sa-primary" disabled={!canInspect || reviewing} onClick={() => {
+                        selectRoute(shown.optionId);
+                        void inspect(shown);
+                      }}>Apply New Timing</Button>
+                    )}
+                    {number === 2 && (!shown || shown.status === 'provisional') && open.manualEditing && timingAllowed && (
+                      <Button variant="outline" disabled={blocked || editor.pending} onClick={editOptions}>Change Timing</Button>
                     )}
                   </section>
                 );
@@ -695,6 +710,7 @@ export function ElasticSmartAddPanel({
                 checkRef={nightCheck}
                 onOffer={offer => setNightOffer(offer && nightKey ? { key: nightKey, offer } : undefined)}
                 review={offer => { setMapInitially(false); setNight(offer); }}
+                labels={labels}
               />
               {current && (
                 <details open={!selected.length && !selectedOption}>
@@ -725,7 +741,7 @@ export function ElasticSmartAddPanel({
                   </Button>
                 )}
                 <Button variant="outline" disabled={!nightProof} onClick={() => nightCheck.current?.click()}>
-                  <BedDouble size={19} /><span>Add one night<small>Check availability and price</small></span><ChevronRight size={16} />
+                  <BedDouble size={19} /><span>Add 1 Night<small>Spread visits across 2 days</small></span><ChevronRight size={16} />
                 </Button>
                 {manual && editor.draft?.declined.map((d) => (
                   <Button
@@ -803,7 +819,7 @@ export function ElasticSmartAddPanel({
             {editor.pending
               ? 'Saving requests…'
               : nightSelected
-                ? 'Option 3 · Add one night'
+                ? 'Option 3 · Add 1 Night'
                 : selectedOption && active >= 0
                 ? 'Option ' +
                   (active + 1) +

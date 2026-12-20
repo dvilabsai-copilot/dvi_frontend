@@ -97,13 +97,15 @@
   gap: 6px;
 }
 .sa-work button.sa-primary,
+.sa-night-dialog button.sa-primary,
 .sa-work button[aria-pressed='true'] {
   color: white;
   background: linear-gradient(174deg, #9043ed, #5c19be);
   border-color: #7126cb;
   box-shadow: 0 2px 5px #56209521;
 }
-.sa-work button.sa-primary:hover {
+.sa-work button.sa-primary:hover,
+.sa-night-dialog button.sa-primary:hover {
   filter: brightness(0.94);
 }
 .sa-foot {

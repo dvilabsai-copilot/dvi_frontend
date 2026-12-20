@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BedDouble, CalendarDays, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
 import type { NightOffer, NightPreview, NightReceipt, NightRequest } from '@/services/elasticSmartAddContract';
 import { Timeline, Margin, Photo } from './SmartPlan';
@@ -12,6 +12,10 @@ import { ProposedRouteMap } from './ProposedRouteMap';
 import { clock } from '../utils/smartAddTime';
 
 type Offer = NightOffer & { fingerprint: string };
+const nightTitle = 'Add 1 Night (Recommended for Leisure)';
+const availability = (hotel: NonNullable<NightOffer['hotel']>) =>
+  `${hotel.name} · ${hotel.rooms} ${hotel.rooms === 1 ? 'room' : 'rooms'} available for ${dateLabel(hotel.night)}`;
+
 export function NightChoice({
   plan,
   route,
@@ -21,6 +25,7 @@ export function NightChoice({
   checkRef,
   onOffer,
   review,
+  labels,
 }: {
   plan: number;
   route: number;
@@ -30,10 +35,12 @@ export function NightChoice({
   checkRef: React.Ref<HTMLButtonElement>;
   onOffer: (offer?: Offer) => void;
   review: (offer: Offer) => void;
+  labels?: Labels;
 }) {
   const [result, setResult] = useState<NightPreview>();
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const request = useRef<AbortController>();
   useEffect(() => () => request.current?.abort(), []);
   const expiry = result && 'fingerprint' in result ? result.expiresAt : undefined;
@@ -42,13 +49,16 @@ export function NightChoice({
     const timer = window.setTimeout(() => setExpired(true), Math.max(0, Date.parse(expiry) - Date.now()));
     return () => window.clearTimeout(timer);
   }, [expiry]);
+  const stayCity = result?.routePlan?.routes.find(row => row.added)?.to;
   async function check() {
     if (!proof || request.current) return;
     select();
+    setDetailsOpen(true);
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
     setExpired(false);
+    setResult(undefined);
     onOffer();
     try {
       const next = await elasticSmartAdd.night(plan, route, proof, controller.signal);
@@ -67,18 +77,23 @@ export function NightChoice({
     }
   }
   return (
-    <section className="sa-card sa-option" aria-label="Option 3 · Add one night" data-level="night" data-active={selected}>
+    <section className="sa-card sa-option" aria-label={'Option 3 · ' + nightTitle} data-level="night" data-active={selected}>
       <label className="sa-option-head">
         <input type="radio" name="route" checked={selected} onChange={select} disabled={!proof} />
         <span className="sa-option-number">Option 3</span>
-        <strong>Add one night</strong>
+        <strong>{nightTitle}</strong>
         <span className="sa-option-state">{expired ? 'Quote expired' : result ? 'reason' in result
           ? 'Unavailable' : 'Availability and price checked' : 'Availability and price pending'}</span>
       </label>
-      {proof && <p>Check a longer stay with updated dates, room availability and charges.</p>}
-      <Button ref={checkRef} disabled={busy || !proof} variant="outline" onClick={() => void check()}>
-        {busy ? 'Checking dates…' : 'Check availability and price'}
-      </Button>
+      <div className="sa-line flex-wrap gap-2 rounded-lg bg-pink-50 p-2">
+        <BedDouble size={18} aria-hidden />
+        <p className="flex-1">For a relaxed experience, add 1 more night
+          {stayCity ? ' at ' + stayCity : ' at your overnight destination'}
+          {' and cover the places over 2 days.'}</p>
+        <Button ref={checkRef} type="button" disabled={busy || !proof} className="sa-primary" onClick={() => void check()}>
+          Add 1 Night
+        </Button>
+      </div>
       {result &&
         !busy &&
         ('reason' in result ? (
@@ -86,16 +101,79 @@ export function NightChoice({
         ) : (
           <>
             {result.hotel && (
-              <p>{result.hotel.name} · {result.hotel.rooms} {result.hotel.rooms === 1 ? 'room' : 'rooms'} verified for {dateLabel(result.hotel.night)}</p>
+              <p>{availability(result.hotel)}</p>
             )}
             <p>
               Return {dateLabel(result.newEnd)} · {result.currency} {result.after} (change {result.delta})
             </p>
-            <Button variant="outline" disabled={expired} onClick={() => review(result)}>
-              View plan
+            <Button variant="outline" onClick={() => setDetailsOpen(true)}>
+              View Plan
             </Button>
           </>
         ))}
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent overlayClassName="z-[1110] bg-black/45"
+          className="sa-night-dialog z-[1111] flex max-h-[94dvh] w-[calc(100%_-_1.25rem)] max-w-5xl flex-col gap-3 rounded-xl p-4 sm:p-5"
+          onCloseAutoFocus={event => {
+            if (checkRef && typeof checkRef !== 'function' && checkRef.current) {
+              event.preventDefault();
+              checkRef.current.focus();
+            }
+          }}>
+          <DialogTitle>Route Details</DialogTitle>
+          <DialogDescription>Option 3 · Preview the route with one additional night.</DialogDescription>
+          <div className="space-y-3 overflow-auto overscroll-contain">
+            {busy && <p role="status">Checking the revised route, room availability and full quote…</p>}
+            {result?.routePlan && (
+              <div className="overflow-x-auto rounded-lg border border-pink-200">
+                <table className="w-full min-w-[36rem] text-left text-sm">
+                  <caption className="bg-pink-50 px-3 py-2 text-left font-semibold">
+                    {result.routePlan.routes.length - 1} nights / {result.routePlan.routes.length} days
+                  </caption>
+                  <thead className="bg-pink-50">
+                    <tr>{['Day', 'Travel date', 'From', 'To', 'Planned visits'].map(heading => (
+                      <th key={heading} scope="col" className="px-3 py-2">{heading}</th>
+                    ))}</tr>
+                  </thead>
+                  <tbody>
+                    {result.routePlan.routes.map(row => {
+                      const day = 'days' in result && result.days.find(item => item.date === row.date);
+                      return <tr key={row.date} className={row.added ? 'border-t bg-violet-50' : 'border-t'}>
+                        <th scope="row" className="whitespace-nowrap px-3 py-2 font-medium">
+                          Day {row.day}{row.added && <span className="ml-2 font-semibold text-violet-700">Added day</span>}
+                        </th>
+                        <td className="whitespace-nowrap px-3 py-2">{dateLabel(row.date)}</td>
+                        <td className="px-3 py-2">{row.from}</td>
+                        <td className="px-3 py-2">{row.to}</td>
+                        <td className="px-3 py-2">{day
+                          ? visits(day).map(stop => labels?.names[stop.venueId ?? stop.id!] ?? stop.name).join(', ') || 'No scheduled visits'
+                          : 'Pending verification'}</td>
+                      </tr>;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {result?.routePlan && <p className="text-sm">Departure {dateLabel(result.routePlan.routes.at(-1)?.date)} · {clock(result.routePlan.departureTime)}</p>}
+            {result?.hotel && <p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900">{availability(result.hotel)}</p>}
+            {result && ('reason' in result
+              ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{result.reason}</p>
+              : <div className="rounded-lg bg-violet-50 p-3">
+                <p className="font-semibold">Quote total {result.currency} {result.before} → {result.after}</p>
+                <p className="text-sm">Change {result.currency} {result.delta}</p>
+              </div>)}
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setDetailsOpen(false)}>Back to Options</Button>
+            {result && 'fingerprint' in result && (
+              <Button type="button" disabled={expired} className="sa-primary" onClick={() => {
+                setDetailsOpen(false);
+                review(result);
+              }}>Review Plan (Timeline &amp; Map)</Button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
@@ -188,7 +266,7 @@ export function NightReview({
         <div className="sa-summary">
           <CalendarDays size={19} /> {dateLabel(day?.date)}
           <BedDouble size={19} /> {offer.hotel?.name ?? day?.destination}
-          <strong>Option 3 · Add one night</strong>
+          <strong>Option 3 · {nightTitle}</strong>
           <small>Dates and price checked</small>
         </div>
         {offer.days.length > 1 && (
@@ -247,7 +325,7 @@ export function NightReview({
           <p>
             Quote total {offer.currency} {offer.before} → {offer.after} · Change {offer.delta}
           </p>
-          {offer.hotel && <p>{offer.hotel.name} · {offer.hotel.rooms} {offer.hotel.rooms === 1 ? 'room' : 'rooms'} verified for {dateLabel(offer.hotel.night)}</p>}
+          {offer.hotel && <p>{availability(offer.hotel)}</p>}
           {offer.components && (
             <p>
               Hotel {offer.currency} {offer.components.before.hotel.toFixed(2)} → {offer.components.after.hotel.toFixed(2)}
