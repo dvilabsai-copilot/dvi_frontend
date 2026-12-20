@@ -54,7 +54,7 @@ function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse,
         clock(approval.value)
       );
     case 'RETIME_LEGACY': {
-      const move = review.legacyRetiming;
+      const move = review.legacyRetimings?.find(item => item.rowId === approval.rowId && item.routeId === approval.routeId) ?? review.legacyRetiming;
       return move
         ? 'Approve moving ' +
             move.name +
@@ -75,9 +75,10 @@ function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse,
         ' to Day ' +
         review.days.find((day) => day.routeId === approval.toRouteId)?.day
       );
-    case 'REMOVE':
-      return 'Approve removing ' +
-        (labels?.names[option?.removed.find(visit => visit.rowId === approval.rowId)?.venueId ?? 0] ?? 'saved visit #' + approval.rowId);
+    case 'REMOVE': {
+      const removal = option?.removed.find(visit => visit.rowId === approval.rowId);
+      return 'Approve removing ' + (removal?.name ?? labels?.names[removal?.venueId ?? 0] ?? 'saved visit #' + approval.rowId);
+    }
     case 'OMIT':
       return 'Approve leaving out ' +
         (review.omissionReasons?.find(entry => entry.venueId === approval.venueId)?.name ?? 'hotspot #' + approval.venueId);
@@ -280,7 +281,7 @@ export function ElasticExactReview({
             </p>
           ))}
           {option && <Changes option={{
-            ...option, legacyRetiming: review.legacyRetiming,
+            ...option, legacyRetiming: review.legacyRetiming, legacyRetimings: review.legacyRetimings,
             omissionReasons: review.omissionReasons ?? option.omissionReasons,
           }} labels={places} />}
           {review.price && (

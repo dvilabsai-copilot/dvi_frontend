@@ -3,7 +3,7 @@ import { Sparkles, X, BedDouble, CalendarDays, Clock3, ChevronRight, PlusCircle,
 import { Button } from '@/components/ui/button';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { StayVenue } from '@/services/smartAdd';
-import { Changes, Gallery, Photo, TimingChanges } from './SmartPlan';
+import { Changes, Gallery, Photo } from './SmartPlan';
 import { comparisonCards, comparisonChoices, dateLabel, duration, status, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
 import { Evidence, ManualControls, Tip } from './SmartPlanControls';
 import { NightChoice, NightReview } from './SmartNight';
@@ -613,7 +613,6 @@ export function ElasticSmartAddPanel({
                           <span>Drive {duration(shown.days.reduce((sum, day) => sum + day.roadMinutes, 0))}</span>
                           <span>Visit {duration(shown.days.reduce((sum, day) => sum + visitTime(day), 0))}</span>
                         </div>
-                        <TimingChanges option={shown} />
                         <Changes option={shown} labels={labels} />
                         <Gallery option={shown} labels={labels} />
                         {candidates.length > 1 && (
