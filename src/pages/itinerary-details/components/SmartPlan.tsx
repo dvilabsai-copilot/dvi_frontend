@@ -41,7 +41,7 @@ export function Margin({ day }: { day: Pick<ElasticPreviewDay, 'arrival' | 'targ
 export function TimingChanges({ option }: { option: PlanOption }) {
   return option.timeChanges.map((t) => (
     <p key={t.routeId} className="sa-notice">
-      {dateLabel(option.days.find((d) => d.routeId === t.routeId)?.date)} · Start {clock(t.oldStart)} →{' '}
+      {dateLabel(option.days.find((d) => d.routeId === t.routeId)?.date)} · Departure {clock(t.oldStart)} →{' '}
       {clock(t.newStart)}
       {t.oldCutoff != null && t.newCutoff != null && t.oldCutoff !== t.newCutoff && (
         <> · Cutoff {clock(t.oldCutoff)} → {clock(t.newCutoff)}</>
