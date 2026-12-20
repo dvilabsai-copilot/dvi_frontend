@@ -121,6 +121,24 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
   expect(commit).not.toHaveBeenCalled();
 });
 
+it('shows the measured conflict for the requested group in the map popup', async () => {
+  const reason = 'No verified route for all requested stops together. Photo View Point is reached 33 min after its latest start.';
+  vi.mocked(elasticSmartAdd.detour).mockResolvedValue({
+    details: { routeId: 22, day: 1, date: '2026-12-20', venueId: 10, name: 'Photo View Point', reason,
+      visitMinutes: 20, windows: [{ start: 480, end: 1020 }],
+      groupDrive: { from: 'Paradesi Synagogue', to: 'Photo View Point', departure: 825, arrival: 1033, minutes: 208, km: 129.2 },
+    },
+    stops: [], roads: null, pin: { lat: 10, lon: 77 },
+    detourRoads: [{ km: 129.2, coordinates: [[76, 9], [77, 10]] }],
+  });
+  showPanel([], { reasons: [{ venueId: 10, code: 'GROUP_CONFLICT', reason }],
+    detourDays: [{ venueId: 10, routes: [{ routeId: 22, day: 1, date: '2026-12-20' }] }] });
+  fireEvent.click(await screen.findByRole('button', { name: 'Show Map for Photo View Point' }));
+  const popup = await screen.findByRole('dialog', { name: /Why the group doesn’t fit/ });
+  expect(await within(popup).findByText(/13:45–17:13 · 208 min with buffers · 129.2 km/)).toBeVisible();
+  expect(within(popup).queryByText('Detour could not be measured.')).toBeNull();
+});
+
 it('offers the map shortcut only for reviewable route cards', async () => {
   showPanel([current, { ...timing, status: 'provisional' }]);
   expect(await screen.findByRole('button', { name: 'Show Map for Option 1' })).toBeEnabled();

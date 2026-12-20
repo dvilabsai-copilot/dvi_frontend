@@ -38,7 +38,10 @@ function DetourEvidence({ result, retry }: { result: ElasticDetourMap; retry: ()
         The visit alone exceeds the gap by {details.gap.shortfall} min before driving or lunch.
       </p>}
     </div>
-    {insertion ? <section className="space-y-2 text-sm" aria-label="Attempted insertion">
+    {details.groupDrive ? <section className="space-y-2 text-sm" aria-label="Measured drive for the requested combination">
+      <p className="font-semibold">{details.groupDrive.from} → {details.groupDrive.to}</p>
+      <p>Drive {clock(details.groupDrive.departure)}–{clock(details.groupDrive.arrival)} · {details.groupDrive.minutes} min with buffers · {details.groupDrive.km} km</p>
+    </section> : insertion ? <section className="space-y-2 text-sm" aria-label="Attempted insertion">
       <p className="font-semibold">{insertion.from} → {details.name} → {insertion.to}</p>
       <p>Measured road difference for this insertion {signed(insertion.minutes)} min · {signed(insertion.km)} km</p>
       {insertion.visit && <p>Visit in this insertion {clock(insertion.visit.start)}–{clock(insertion.visit.end)}</p>}
