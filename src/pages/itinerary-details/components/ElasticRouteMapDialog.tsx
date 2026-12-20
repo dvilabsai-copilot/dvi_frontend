@@ -23,6 +23,10 @@ function signed(value: number) {
 function DetourEvidence({ result, retry }: { result: ElasticDetourMap; retry: () => void }) {
   const { details, stops, roads, pin, detourRoads } = result;
   const insertion = details.insertion;
+  const [zoomed, setZoomed] = useState(false);
+  const edge = insertion && detourRoads?.length ? stops.findIndex((stop, index) =>
+    stop.name === insertion.from && stops[index + 1]?.name === insertion.to) : -1;
+  const focused = zoomed && edge >= 0;
   return <>
     <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
       <p className="font-semibold">{details.reason}</p>
@@ -37,15 +41,19 @@ function DetourEvidence({ result, retry }: { result: ElasticDetourMap; retry: ()
     {insertion ? <section className="space-y-2 text-sm" aria-label="Attempted insertion">
       <p className="font-semibold">{insertion.from} → {details.name} → {insertion.to}</p>
       <p>Measured road difference for this insertion {signed(insertion.minutes)} min · {signed(insertion.km)} km</p>
-      {insertion.visit && <p>Visit in the saved-order simulation {clock(insertion.visit.start)}–{clock(insertion.visit.end)}</p>}
+      {insertion.visit && <p>Visit in this insertion {clock(insertion.visit.start)}–{clock(insertion.visit.end)}</p>}
       {insertion.conflicts.length > 0 && <ul className="list-disc space-y-1 pl-5 text-red-800">
         {insertion.conflicts.map((item, index) => <li key={index}>
-          {item.name} · {clock(item.start)}–{clock(item.end)} · {item.reason}
+          {item.name} · {item.reason}
         </li>)}
       </ul>}
     </section> : <p className="text-sm">Detour could not be measured.</p>}
+    {edge >= 0 && <Button size="sm" variant="outline" aria-pressed={focused} onClick={() => setZoomed(value => !value)}>
+      {focused ? 'Show whole route' : 'Zoom to detour'}
+    </Button>}
     {(stops.length > 0 || pin) ? <ProposedRouteMap
-      saved expanded stops={stops} roads={roads} mapId={'elastic-detour-' + details.routeId}
+      saved expanded stops={focused ? stops.slice(edge, edge + 2) : stops}
+      roads={focused ? roads?.slice(edge, edge + 1) ?? null : roads} mapId={'elastic-detour-' + details.routeId}
       detour={{ name: details.name, point: pin, roads: detourRoads }} clock={clock} onRetry={retry}
     /> : <p className="text-sm">Map coordinates are unavailable for this day.</p>}
   </>;
@@ -116,7 +124,7 @@ export function ElasticRouteMapDialog({ plan, route, request, dismiss }: {
         </p>}
         {request.kind === 'detour' && !currentDetour && <p className="text-sm text-amber-900">{request.reason}</p>}
         {error ? <p role="alert">{error} <Button variant="link" onClick={retryMap}>Retry map</Button></p> :
-          currentDetour ? <DetourEvidence result={currentDetour} retry={retryMap} /> :
+          currentDetour ? <DetourEvidence key={currentDetour.details.routeId} result={currentDetour} retry={retryMap} /> :
           review ? map && day && request.kind === 'option' ?
             <ProposedRouteMap expanded stops={map.stops} roads={map.legs} mapId={'elastic-option-map-' + day.routeId}
               selectedIds={day.stops.flatMap(stop => stop.id != null && request.included.includes(stop.venueId ?? stop.id) ? [stop.id] : [])}
