@@ -91,6 +91,7 @@ it("shows saved evidence once instead of repeating the generated markdown as dec
     source: "inherited", version: null, runId: null, history: [], rejected: [],
     selected: ["Gandhi Museum", "Palace"].map((name, i) => ({
       name, id: i+1, locked: false, reason: "", source: "retained", score: null, originalReasonMissing: true,
+      admissionPending: i === 0,
       details: ["Priority " + (i+2)], fit: i === 0 ? "Fits the afternoon window." : undefined,
     })),
     metrics: { km: 21.2, driveMinutes: 60, waitingMinutes: 10, arrival: 1125, marginMinutes: 75 },
@@ -98,6 +99,7 @@ it("shows saved evidence once instead of repeating the generated markdown as dec
   render(<SourcePreviewDialog open setOpen={vi.fn()} heading="Learn" loading={false} error={null}
     markdown="Gandhi Museum" map={{ quoteId: "QA", day: 1, versions: [], selection }} />);
   expect(await screen.findByText("Gandhi Museum")).toBeVisible();
+  expect(screen.getByText("Admission pending").closest("li")).toHaveTextContent("Gandhi Museum");
   expect(screen.getByText(/original selection reasons/)).toBeVisible();
   expect(screen.getByText("Priority 2")).toBeVisible();
   expect(screen.getByText("Fits the afternoon window.")).toBeVisible();

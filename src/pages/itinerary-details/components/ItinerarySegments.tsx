@@ -2,6 +2,7 @@
 import { useLocation as useDviPremiumLocation } from "react-router-dom";
 import React from "react";
 import { HouseboatJourneyNotice } from "./HouseboatJourneyNotice";
+import { AdmissionPendingNotice } from "./AdmissionPendingNotice";
 import { AlertTriangle, Bell, Building2, Car, Clock, Coffee, Edit, MapPin, Plus, Ticket, Timer, Trash2, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -521,6 +522,7 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                             </div>
 
                           {/* Keep manual hotspot state visible after reload; reserve timing warning for conflicts. */}
+                            {segment.admissionPending === true && <AdmissionPendingNotice />}
                             {(segment.planOwnWay || segment.isManual || segment.smartAddManual) && (
                               <div className="flex items-center gap-3 mb-3">
                                 <div className="bg-red-500 rounded-full p-2">

@@ -4,6 +4,7 @@ import { isImpersonationBrowserSession } from "@/lib/api";
 import { ItineraryService, type LearnMapContext, type LearnSelection } from "@/services/itinerary";
 import { MapVersion } from "./LearnRouteMap";
 import { RouteSummary, RouteSwitch, type RouteView } from "./RouteSummary";
+import { AdmissionPendingNotice } from "./AdmissionPendingNotice";
 
 export function LearnSelectedRoute({ context, selection: saved }: { context: LearnMapContext; selection: LearnSelection }) {
   const [view, setView] = useState<RouteView>("after");
@@ -96,6 +97,7 @@ export function LearnSelectedRoute({ context, selection: saved }: { context: Lea
         {selection.selected.map((stop, i) => <li key={stop.id + "/" + i} className="flex gap-3 p-3">
           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-violet-100 text-xs font-semibold text-violet-900">{i+1}</span>
           <div><strong>{stop.name}</strong>{stop.locked && " · Protected"}
+            {stop.admissionPending && <AdmissionPendingNotice />}
             {stop.score != null && <span className="ml-2 text-xs text-slate-500">Score {stop.score}</span>}
             {!!stop.reason && <p className="mt-1 text-slate-700">{stop.reason}</p>}
             {!!stop.details?.length && <p className="mt-1 text-xs leading-5 text-slate-600">{stop.details.join(" · ")}</p>}
