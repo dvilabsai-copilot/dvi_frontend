@@ -276,7 +276,7 @@ export function ElasticSmartAddPanel({
     else if (checkedNight && 'reason' in checkedNight) extraNight = { state: 'unavailable', reason: checkedNight.reason };
     else extraNight = { state: 'pending' };
   }
-  const nightProof = !blocked && !editor.pending && open?.manualEditing && workflow.elasticUsage && pendingIds.length ? proof : undefined;
+  const nightProof = !blocked && !editor.pending && open?.manualEditing && workflow.elasticUsage ? proof : undefined;
   const active = cards.findIndex(card => card.optionIds.includes(selectedOption?.optionId ?? ''));
   const canInspect = !!workflow.commitElastic && !blocked && !reviewing && !editor.pending && !previewExpired;
   const canReview = !!selectedOption && selectedOption.status !== 'provisional' && canInspect && !nightSelected;

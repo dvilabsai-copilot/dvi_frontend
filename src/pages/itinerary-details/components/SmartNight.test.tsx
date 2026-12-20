@@ -53,6 +53,22 @@ it('withholds route checks when the quote does not grant an editable draft proof
   expect(screen.queryByRole('button', { name: 'View plan' })).toBeNull();
 });
 
+it('shows moved visits and pending admission while keeping the timeline and map review available', async () => {
+  const conditional = { ...offer, movedVisits: [{ id: 17, name: 'National Park', fromDay: 1, toDay: 2 }],
+    pendingAdmissions: [{ id: 17, name: 'National Park', date: '2026-12-20' }] };
+  const check = vi.spyOn(elasticSmartAdd, 'night').mockResolvedValue(conditional);
+  const review = vi.fn();
+  render(<NightChoice {...props} review={review} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Add 1 Night$/ }));
+  const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
+  expect(await details.findByText('National Park moves from Day 1 to Day 2.')).toBeVisible();
+  expect(details.getByRole('status')).toHaveTextContent('Confirm admission before applying the extra night.');
+  expect(details.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  fireEvent.click(details.getByRole('button', { name: /View Plan/ }));
+  expect(review).toHaveBeenCalledWith(conditional);
+  check.mockRestore();
+});
+
 it('keeps the review open through rebuild, selects the saved added day, and refreshes again after Undo', async () => {
   const receipt = { child: 13, quote: 'QA-V1', operationId: 'operation', addedRoute: 42 };
   const savedDay = { routeId: 42, day: 2, date: '2026-12-20', pickup: 'Hill Town', destination: 'Hill Town',

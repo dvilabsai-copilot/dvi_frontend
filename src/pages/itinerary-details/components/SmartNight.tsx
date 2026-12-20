@@ -15,6 +15,19 @@ import { SmartAddTimeline } from './SmartAddTimeline';
 type Offer = NightOffer & { fingerprint: string };
 const nightTitle = 'Add 1 Night (Recommended for Leisure)';
 
+function NightChanges({ offer }: { offer: NightOffer }) {
+  return <>
+    {!!offer.movedVisits?.length && <ul className="space-y-1 rounded-lg bg-violet-50 p-3 text-sm">
+      {offer.movedVisits.map(visit => <li key={visit.id}>{visit.name} moves from Day {visit.fromDay} to Day {visit.toDay}.</li>)}
+    </ul>}
+    {!!offer.pendingAdmissions?.length && <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+      <strong>Admission pending</strong>
+      {offer.pendingAdmissions.map(visit => <p key={visit.id}>{visit.name} · {dateLabel(visit.date)}</p>)}
+      <p>Confirm admission before applying the extra night.</p>
+    </div>}
+  </>;
+}
+
 export function NightChoice({
   plan,
   route,
@@ -49,6 +62,7 @@ export function NightChoice({
     return () => window.clearTimeout(timer);
   }, [expiry]);
   const stayCity = result?.routePlan?.routes.find(row => row.added)?.to;
+  const admissionPending = !!(result && 'fingerprint' in result && result.pendingAdmissions?.length);
   async function check() {
     if (!proof || request.current) return;
     select();
@@ -85,7 +99,7 @@ export function NightChoice({
         <span className="sa-option-number">Option 3</span>
         <strong>{nightTitle}</strong>
         <span className="sa-option-state">{expired ? 'Quote expired' : result ? 'reason' in result
-          ? 'Unavailable' : 'Routes verified' : 'Preview available'}</span>
+          ? 'Unavailable' : admissionPending ? 'Admission pending' : 'Routes verified' : 'Preview available'}</span>
       </label>
       <div className="sa-line flex-wrap gap-2 rounded-lg bg-pink-50 p-2">
         <BedDouble size={18} aria-hidden />
@@ -151,6 +165,7 @@ export function NightChoice({
               </div>
             )}
             {result?.routePlan && <p className="text-sm">Departure {dateLabel(result.routePlan.routes.at(-1)?.date)} · {clock(result.routePlan.departureTime)}</p>}
+            {result && 'fingerprint' in result && <NightChanges offer={result} />}
             {result && 'reason' in result && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{result.reason}</p>}
           </div>
           <div className="flex flex-wrap justify-end gap-2">
@@ -161,7 +176,7 @@ export function NightChoice({
                   setDetailsOpen(false);
                   review(result);
                 }}>View Plan (Timeline &amp; Map)</Button>
-                <Button type="button" disabled={expired} className="sa-primary" onClick={() => {
+                <Button type="button" disabled={expired || admissionPending} className="sa-primary" onClick={() => {
                   setDetailsOpen(false);
                   review(result, true);
                 }}>Apply</Button>
@@ -214,6 +229,7 @@ export function NightReview({
   const mapPanel = useRef<HTMLDivElement>(null);
   const operation = useRef(crypto.randomUUID());
   const active = useRef(false);
+  const admissionPending = !!offer.pendingAdmissions?.length;
   useEffect(() => {
     title.current?.focus();
     const timer = setTimeout(() => setExpired(true), Math.max(0, Date.parse(offer.expiresAt) - Date.now()));
@@ -229,7 +245,7 @@ export function NightReview({
   }
 
   async function submit(action: 'apply' | 'undo' | 'refresh') {
-    if (active.current || busy || (action === 'apply' && (receipt || expired || !offer.routePlan)) ||
+    if (active.current || busy || (action === 'apply' && (receipt || expired || !offer.routePlan || admissionPending)) ||
         (action !== 'apply' && !receipt)) return;
     active.current = true;
     setBusy(true);
@@ -329,8 +345,9 @@ export function NightReview({
         <div className="sa-summary">
           <CalendarDays size={19} /> {dateLabel(day?.date)}
           <strong>Option 3 · {nightTitle}</strong>
-          <small>Routes verified</small>
+          <small>{admissionPending ? 'Timing fits · Admission pending' : 'Routes verified'}</small>
         </div>
+        <NightChanges offer={offer} />
         {offer.days.length > 1 && (
           <nav className="sa-line" aria-label="Revised itinerary dates">
             {offer.days.map((item, index) => (
@@ -384,7 +401,7 @@ export function NightReview({
         {expired && <strong>Preview expired</strong>}
         <Button variant="outline" onClick={back}>Back to Options</Button>
         <Button variant="outline" onClick={edit}>Edit Manually</Button>
-        <Button disabled={expired || !offer.routePlan} className="sa-primary" onClick={() => void submit('apply')}>Apply</Button>
+        <Button disabled={expired || !offer.routePlan || admissionPending} className="sa-primary" onClick={() => void submit('apply')}>Apply</Button>
       </footer>
     </section>
   );

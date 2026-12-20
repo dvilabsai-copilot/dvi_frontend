@@ -166,6 +166,7 @@ export function Evidence({
   saved?: StayDay;
 }) {
   const verifiedNight = extraNight?.state === 'verified' ? extraNight : undefined;
+  const admissionPending = !!verifiedNight?.offer.pendingAdmissions?.length;
   const checkedOption = !extraNight && option && option.status !== 'provisional' && !checking ? option : undefined;
   const days = verifiedNight ? verifiedNight.offer.days.slice(-2) : checkedOption?.days;
   const nightVisits = new Set(verifiedNight?.offer.days.flatMap(day => visits(day).map(stop => stop.venueId ?? stop.id)));
@@ -193,7 +194,7 @@ export function Evidence({
         </svg>
         <div>
           <strong>
-            {extraNight ? extraNightStatus[extraNight.state]
+            {extraNight ? admissionPending ? 'Timing fits · Admission pending' : extraNightStatus[extraNight.state]
               : checking
               ? 'Still checking'
               : !preview
