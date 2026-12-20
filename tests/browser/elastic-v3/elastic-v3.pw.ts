@@ -19,6 +19,8 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
   await page.goto('/tests/browser/elastic-v3/elastic-v3.html?plan=' + fixture.plan + '&route=' + fixture.routes[0]);
   await page.getByRole('button', { name: 'AI Smart Add' }).focus();
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: / only$/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Whole stay' }).click();
   await expect(page.getByText(/12 remaining/)).toBeVisible();
   await page.getByRole('button', { name: / only$/ }).click();
   await expect(page.getByText(/16 remaining/)).toBeVisible();
@@ -46,6 +48,7 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
   await expect(exact).toBeVisible({ timeout: 12_000 });
   await exact.getByRole('button', { name: 'Show map for Day 1' }).click();
   await expect(exact.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
+  await expect(exact.locator('[data-review-map]')).toBeInViewport();
   await page.screenshot({ path: info.outputPath('exact-map.png'), fullPage: true });
   for (const checkbox of await exact.getByRole('checkbox').all()) await checkbox.check();
   await exact.getByRole('button', { name: 'Apply this plan' }).click();
@@ -208,6 +211,7 @@ test('T23 T25 T27 T33 real itinerary page opens one planner and reviews ordered 
   }}));
   await page.goto('/tests/browser/elastic-v3/itinerary.html?quote='+fixture.quote);
   await page.getByRole('button',{name:'AI Smart Add',exact:true}).first().click({timeout:20000});
+  await page.getByRole('button', { name: 'Whole stay' }).click();
   await expect(page.getByText(/12 remaining/)).toBeVisible();
   await expect(page.getByText(/Classic Smart Add|Smart Add V2/)).toHaveCount(0);
   const options = page.getByRole('button',{name:'Options',exact:true});
@@ -223,12 +227,19 @@ test('T23 T25 T27 T33 real itinerary page opens one planner and reviews ordered 
   const places = page.getByRole('button',{name:'Places',exact:true});
   if(await places.isVisible()) await places.click();
   await expect(page.getByText(/16 remaining/)).toBeVisible();
-  await page.getByRole('button',{name:'Check first 5 together'}).click();
+  const [quickPick] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/quick-pick')),
+    page.getByRole('button',{name:'Pick 5',exact:true}).click(),
+  ]);
+  expect(quickPick.ok()).toBeTruthy();
+  const picked = await quickPick.json();
+  expect(picked.venueIds).toHaveLength(5);
   if(await options.isVisible()) await options.click();
+  await expect(page.getByRole('region', { name: /^Option \d ·/ })).toHaveCount(3);
   const review = page.getByRole('button',{name:'Review selected plan'});
   await expect(review).toBeEnabled({timeout:20000});
   await expect(page.getByRole('region',{name:'Requested hotspots'}).getByRole('listitem')).toHaveCount(5);
-  const sizes = info.project.name==='local-mobile' ? [[390,844]] : [[1536,1024],[1366,768],[980,850],[1600,900]];
+  const sizes = info.project.name==='local-mobile' ? [[390,844]] : [[1536,1024],[1366,936],[1366,768],[1024,768],[1600,900]];
   const capture = async (step:string)=>{
     for(const [width,height] of sizes){
       await page.setViewportSize({width,height});

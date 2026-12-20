@@ -1,4 +1,4 @@
-import type { ElasticPreviewDay, ElasticPreviewResponse } from '@/services/elasticSmartAddContract';
+import type { ElasticComparisonCard, ElasticPreviewDay, ElasticPreviewResponse } from '@/services/elasticSmartAddContract';
 export type PlanOption = ElasticPreviewResponse['options'][number];
 export type Labels = {
   names: Record<number, string>;
@@ -20,6 +20,29 @@ export const duration = (m: number) =>
 export const visits = (d: ElasticPreviewDay) => d.stops.filter((s) => s.id !== null);
 export const visitTime = (d: ElasticPreviewDay) =>
   d.visitMinutes ?? visits(d).reduce((m, s) => m + s.end - s.start, 0);
+export const comparisonChoices = [
+  { kind: 'CURRENT_HOURS', number: 1, title: 'Current hours' },
+  { kind: 'CHANGE_TIME', number: 2, title: 'Change start or return time' },
+  { kind: 'EXTRA_NIGHT', number: 3, title: 'Add one night' },
+] as const;
+
+export function comparisonCards(preview: ElasticPreviewResponse | undefined): ElasticComparisonCard[] {
+  return comparisonChoices.map(({ kind }) => {
+    const card = preview?.comparisonCards?.find(candidate => candidate.kind === kind);
+    if (card) return card;
+    if (kind === 'EXTRA_NIGHT') return { kind, state: 'requires_check', optionIds: [] };
+    // Older v3 deployments and in-flight snapshots still carry the exact option facts.
+    const matches = preview?.options.filter(option =>
+      Boolean(option.timeChanges.length || option.legacyRetiming) === (kind === 'CHANGE_TIME')) ?? [];
+    const available = matches.filter(option => option.status !== 'provisional');
+    return {
+      kind,
+      state: available.length ? 'available' : preview?.coverage === 'complete' && !matches.length ? 'unavailable' : 'unverified',
+      optionIds: matches.map(option => option.optionId),
+      preferredOptionId: (available.find(option => option.optionId === preview?.recommendedOptionId) ?? available[0])?.optionId,
+    };
+  });
+}
 export function source(id: number, labels: Labels, option?: PlanOption) {
   if (option?.moves.some((m) => m.venueId === id)) return 'Moved';
   if (labels.confirmed.includes(id)) return 'Confirmed';

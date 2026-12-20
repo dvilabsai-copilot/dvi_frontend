@@ -92,12 +92,12 @@ export function Gallery({ option, labels }: { option: PlanOption; labels: Labels
     <>
       {option.days.map((day) => (
         <section key={day.routeId}>
-          <div className="sa-line">
+          {option.days.length > 1 && <div className="sa-line">
             <strong>{dateLabel(day.date) ?? 'Day ' + day.day}</strong>
             <span>
               {day.roadKm.toFixed(1)} km · Drive {duration(day.roadMinutes)} · Visits {duration(visitTime(day))}
             </span>
-          </div>
+          </div>}
           <ol className="sa-strip" tabIndex={0} aria-label={'Day ' + day.day + ' route'}>
             {visits(day).map((s, index) => {
               const id = s.venueId ?? s.id!;
