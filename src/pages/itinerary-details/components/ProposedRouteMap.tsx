@@ -18,8 +18,11 @@ function usable(point: Point | null): point is Point {
 }
 
 // Project nearby places at the same scale along both axes, with north at the top.
-function plot(stops: MapStop[], roads: (RoadShape | null)[]) {
+type DetourOverlay = { name: string; point: Point | null; roads: RoadShape[] | null };
+
+function plot(stops: MapStop[], roads: (RoadShape | null)[], detour?: DetourOverlay) {
   const points = stops.map(stop => stop.point).filter(usable);
+  if (detour && usable(detour.point)) points.push(detour.point);
   if (!points.length) return { pins: [], legs: [] };
   const long = (lon: number) => ((lon - points[0].lon + 540) % 360) - 180;
   let west = 0, east = 0, south = points[0].lat, north = south;
@@ -29,6 +32,7 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[]) {
   };
   points.forEach(p => bound(p.lon, p.lat));
   roads.forEach(leg => leg?.coordinates.forEach(([lon, lat]) => bound(lon, lat)));
+  detour?.roads?.forEach(leg => leg.coordinates.forEach(([lon, lat]) => bound(lon, lat)));
   const midLat = (north + south) / 2;
   const lonScale = Math.cos(midLat * Math.PI / 180);
   const scale = Math.min(380 / Math.max(0.00001, (east - west) * lonScale), 212 / Math.max(0.00001, north - south));
@@ -51,11 +55,14 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[]) {
     pins.push(pin);
     return { x, y, pin };
   });
-  return { pins: markers, legs };
+  const detourPaths = detour?.roads?.map(road => road.coordinates.map(([lon, lat]) => project(lon, lat)));
+  const detourPin = detour && usable(detour.point) ? project(detour.point.lon, detour.point.lat) : undefined;
+  return { pins: markers, legs, detourPaths, detourPin };
 }
 
-export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedIds, clock, saved = false, overLimit = false, expanded = false, mapId }: {
+export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedIds, clock, saved = false, overLimit = false, expanded = false, mapId, detour }: {
   mapId?: string;
+  detour?: DetourOverlay;
   overLimit?: boolean;
   expanded?: boolean;
   stops: MapStop[]; roads?: (RoadShape | null)[] | null; onRetry: () => void; selectedId?: number; selectedIds?: number[]; saved?: boolean; clock: (minutes: number) => string;
@@ -63,7 +70,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
   const time = (value: number | null) => value == null ? '—' : clock(value);
   const highlighted = (stop: MapStop) => saved ? stop.manual === true : selectedIds ? selectedIds.includes(stop.hotspotId ?? 0) : stop.hotspotId === selectedId;
   const accent = overLimit ? '#b91c1c' : '#047857';
-  const { pins: points, legs } = plot(stops, roads ?? []);
+  const { pins: points, legs, detourPaths, detourPin } = plot(stops, roads ?? [], detour);
   let visit = 0;
   const labels = stops.map(stop => {
     if (stop.kind === 'start') return 'S';
@@ -75,11 +82,11 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
   const callouts = points.map((pin, i) => ({ pin, i })).filter(item => item.pin);
   const sides = [callouts.filter(item => item.pin!.pin.x < 260), callouts.filter(item => item.pin!.pin.x >= 260)];
   const figureId = mapId ?? (saved ? 'learn-route-map' : 'fit-route-map');
-  return <figure id={figureId} aria-label={saved ? 'Saved route map' : 'Proposed route map'} className="rounded-xl border bg-white">
-    <figcaption className="px-4 pt-3 text-sm font-semibold">{stops[0].name} → {stops[stops.length - 1].name}</figcaption>
+  return <figure id={figureId} aria-label={detour ? 'Saved route and detour map' : saved ? 'Saved route map' : 'Proposed route map'} className="rounded-xl border bg-white">
+    <figcaption className="px-4 pt-3 text-sm font-semibold">{stops.length ? stops[0].name + ' → ' + stops[stops.length - 1].name : detour?.name}</figcaption>
     <div className={"grid items-start gap-3 p-3 " + (expanded ? "lg:grid-cols-[minmax(0,1fr)_minmax(14rem,29%)]" : "lg:grid-cols-[3fr_2fr]")}>
       <div className="min-w-0 rounded-lg bg-slate-50">
-        {points.length > 0 && <svg viewBox="0 0 520 300" className={"block w-full rounded-t-lg bg-white" +
+        {(points.length > 0 || detourPin) && <svg viewBox="0 0 520 300" className={"block w-full rounded-t-lg bg-white" +
           (expanded ? " h-auto lg:max-h-[clamp(12rem,calc(96dvh_-_31rem),30rem)]" : "")} role="img" aria-label="Numbered stops at their route coordinates">
           <defs><pattern id={figureId + '-grid'} width="20" height="20" patternUnits="userSpaceOnUse">
             <path d="M20 0H0V20" fill="none" stroke="#e2e8f0" strokeWidth="0.8" />
@@ -93,6 +100,11 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
               points={path.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}
               fill="none" stroke={color} strokeDasharray={roads?.[i]?.estimated ? "5 4" : undefined} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />;
           })}
+          {detourPaths?.map((path, index) => (
+            <polyline key={index} aria-label={`Attempted detour leg ${index + 1}`}
+              points={path.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}
+              fill="none" stroke="#b91c1c" strokeDasharray="6 4" strokeWidth="4" strokeLinecap="round" />
+          ))}
           {legs.map((path, i) => {
             if (!path?.length) return null;
             const middle = Math.floor(path.length / 2), p = path[middle], before = path[middle - 1];
@@ -129,12 +141,18 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
               </text>;
             });
           })}
+          {detourPin && <g aria-label={detour?.name}>
+            <title>{detour?.name}</title>
+            <circle cx={detourPin.x} cy={detourPin.y} r="9" stroke="white" strokeWidth="2" fill="#b91c1c" />
+            <text x={detourPin.x} y={detourPin.y + 3.5} textAnchor="middle" fill="white" fontSize="10" fontWeight="bold">!</text>
+          </g>}
         </svg>}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-600">
+          {detour && <span className="font-medium text-red-800">{detourPin && `● ${detour.name} · `}{detourPaths?.length ? 'Red dashes show the attempted detour' : 'Detour road geometry unavailable'}</span>}
           {roads === undefined ? <span role="status">Loading driving route…</span> : !roads?.some(Boolean) ?
             <><span>Road geometry unavailable for this route.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
             <>{saved && roads.some(road => !road) && <span className="text-amber-800">Partial map · missing road segments are left blank.</span>}
-              <span>{roads.some(road => road?.estimated) ? "Dashed roads show current estimates · OSRM" : "Driving route · OSRM"}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
+              <span>{detour ? 'Saved route · OSRM' : roads.some(road => road?.estimated) ? "Dashed roads show current estimates · OSRM" : "Driving route · OSRM"}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
         </div>
       </div>
       <ol aria-label="Map stops in route order" className="space-y-1">

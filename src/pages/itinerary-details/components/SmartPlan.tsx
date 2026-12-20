@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowRight, Car, Landmark, MapPin } from 'lucide-react';
 import { hotspotService } from '@/services/hotspotService';
 import type { ElasticPreviewDay } from '@/services/elasticSmartAddContract';
@@ -51,7 +51,9 @@ export function TimingChanges({ option }: { option: PlanOption }) {
     </p>
   ));
 }
-export function Changes({ option, labels }: { option: PlanOption; labels: Labels }) {
+export function Changes({ option, labels, omissionAction }: { option: PlanOption; labels: Labels;
+  omissionAction?: (venueId: number, reason: string, name: string) => ReactNode;
+}) {
   const name = (id: number) => labels.names[id] ?? 'Place #' + id;
   const retimings = option.legacyRetimings ?? (option.legacyRetiming ? [option.legacyRetiming] : []);
   return (
@@ -81,9 +83,10 @@ export function Changes({ option, labels }: { option: PlanOption; labels: Labels
         </p>
       )}
       {option.omissionReasons?.map(({ venueId, reason }) => (
-        <p key={venueId} className="sa-notice">
-          {name(venueId)} · {reason}
-        </p>
+        <div key={venueId} className="sa-notice sa-map-notice">
+          <span>{name(venueId)} · {reason}</span>
+          {omissionAction?.(venueId, reason, name(venueId))}
+        </div>
       ))}
     </>
   );
