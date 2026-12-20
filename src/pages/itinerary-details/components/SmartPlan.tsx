@@ -53,15 +53,15 @@ export function TimingChanges({ option }: { option: PlanOption }) {
 }
 export function Changes({ option, labels }: { option: PlanOption; labels: Labels }) {
   const name = (id: number) => labels.names[id] ?? 'Place #' + id;
-  const move = option.legacyRetiming;
+  const retimings = option.legacyRetimings ?? (option.legacyRetiming ? [option.legacyRetiming] : []);
   return (
     <>
-      {move && (
-        <p className="sa-notice">
+      {retimings.map((move) => (
+        <p className="sa-notice" key={move.rowId}>
           Move {move.name} from {clock(move.oldStart)}–{clock(move.oldEnd)} to {clock(move.start)}–
-          {clock(move.end)} on the same day.
+          {clock(move.end)} on the same day.{move.reason && ' ' + move.reason}
         </p>
-      )}
+      ))}
       <TimingChanges option={option} />
       {option.moves.map((m) => (
         <p key={m.rowId}>
@@ -70,7 +70,8 @@ export function Changes({ option, labels }: { option: PlanOption; labels: Labels
       ))}
       {option.removed.map((r) => (
         <p className="sa-notice" key={r.rowId}>
-          Remove {name(r.venueId)} · {r.reason}
+          Remove {r.name ?? name(r.venueId)}
+          {r.oldStart != null && r.oldEnd != null && ` (${clock(r.oldStart)}–${clock(r.oldEnd)})`} · {r.reason}
         </p>
       ))}
       {!!option.omitted.length && (
@@ -101,7 +102,9 @@ export function Gallery({ option, labels }: { option: PlanOption; labels: Labels
           <ol className="sa-strip" tabIndex={0} aria-label={'Day ' + day.day + ' route'}>
             {visits(day).map((s, index) => {
               const id = s.venueId ?? s.id!;
-              const badge = option.legacyRetiming?.name === s.name ? 'Retimed' : source(id, labels, option);
+              const retimed = option.legacyRetiming?.name === s.name ||
+                option.legacyRetimings?.some(move => move.routeId === day.routeId && move.name === s.name);
+              const badge = retimed ? 'Retimed' : source(id, labels, option);
               const next = day.stops[day.stops.indexOf(s) + 1];
               return (
                 <li key={id}>

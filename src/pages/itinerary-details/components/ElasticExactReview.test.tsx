@@ -53,6 +53,37 @@ it('prevents confirmation after expiry', () => {
   expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
 });
 
+it('names each legacy move and removal and requires each approval', () => {
+  const confirm = vi.fn().mockResolvedValue(undefined);
+  const legacyRetimings = [
+    { routeId: 22, rowId: 9, name: 'Viripara Waterfalls', oldStart: 671, oldEnd: 761, start: 684, end: 774 },
+    { routeId: 22, rowId: 10, name: 'Pothamedu View Point', oldStart: 993, oldEnd: 1053, start: 863, end: 923 },
+  ];
+  const removed = [
+    { venueId: 31, rowId: 11, routeId: 22, source: 'legacy' as const, name: 'Glass Bridge Munnar', reason: 'Admission needs confirmation.' },
+    { venueId: 32, rowId: 12, routeId: 22, source: 'legacy' as const, name: 'Lakkam Waterfalls', reason: 'Preserves the arrival margin.' },
+  ];
+  const required: ElasticReviewResponse['required'] = [
+    { type: 'EARLY_START', routeId: 22, value: 420 },
+    ...legacyRetimings.map(({ routeId, rowId, start, end }) => ({ type: 'RETIME_LEGACY' as const, routeId, rowId, start, end })),
+    ...removed.map(({ rowId }) => ({ type: 'REMOVE' as const, rowId })),
+  ];
+  render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, legacyRetimings, required }}
+    option={{ optionId: 'option', status: 'needs_consent', days: review.days, included: [14], omitted: [],
+      timeChanges: [], removed, moves: [], evidenceCodes: [] }}
+    confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+  expect(screen.getByText(/Move Pothamedu View Point from 16:33–17:33 to 14:23–15:23/)).toBeVisible();
+  expect(screen.getByText(/Remove Lakkam Waterfalls · Preserves the arrival margin/)).toBeVisible();
+  const labels = [/Day 2 departure at 07:00/, /moving Viripara/, /moving Pothamedu/, /removing Glass Bridge/, /removing Lakkam/];
+  const checks = labels.map(name => screen.getByRole('checkbox', { name }));
+  const button = screen.getByRole('button', { name: 'Apply this plan' });
+  checks.slice(0, -1).forEach(check => fireEvent.click(check));
+  expect(button).toBeDisabled();
+  fireEvent.click(checks.at(-1)!);
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
+});
+
 it('shows the priced vehicle total with parking already included', () => {
   render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, price: {
     entryBefore: 0, entryAfter: 35, parkingBefore: 10, parkingAfter: 30, vehicleBefore: 3300, vehicleAfter: 3645,
