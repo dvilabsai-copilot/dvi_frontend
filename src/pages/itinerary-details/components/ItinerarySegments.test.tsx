@@ -6,7 +6,7 @@ import { ItinerarySegments } from './ItinerarySegments';
 it('marks saved Smart Add and legacy manual visits while leaving retained visits unmarked', () => {
   const visits = [
     { name: 'Sree Padmanabhaswamy Temple', smartAddManual: true },
-    { name: 'Kuthira Maliga Palace Museum', smartAddManual: false },
+    { name: 'Kuthira Maliga Palace Museum', smartAddManual: false, admissionPending: true },
     { name: 'Legacy manual visit', planOwnWay: true },
   ].map(visit => ({ ...visit, type: 'attraction', image: null }));
   render(<MemoryRouter><ItinerarySegments context={{
@@ -19,4 +19,6 @@ it('marks saved Smart Add and legacy manual visits while leaving retained visits
   expect(card('Sree Padmanabhaswamy Temple')).toHaveTextContent(label);
   expect(card('Legacy manual visit')).toHaveTextContent(label);
   expect(card('Kuthira Maliga Palace Museum')).not.toHaveTextContent(label);
+  expect(card('Kuthira Maliga Palace Museum')).toHaveTextContent('Admission pending');
+  expect(card('Legacy manual visit')).not.toHaveTextContent('Admission pending');
 });
