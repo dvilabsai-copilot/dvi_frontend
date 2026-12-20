@@ -84,8 +84,14 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
     details: { venueId: 10, routeId: 22, day: 1, date: '2026-12-20', name: 'Photo View Point', reason,
       visitMinutes: 60, windows: [{ start: 630, end: 780 }], gap: { start: 630, end: 673, minutes: 43, shortfall: 17 },
       insertion: { from: 'Hotel', to: 'Museum', km: 3, minutes: 8, conflicts: [] } },
-    stops: [], roads: null, pin: { lat: 10.1, lon: 77.1 },
-    detourRoads: [{ km: 3, coordinates: [[77, 10], [77.1, 10.1]] }],
+    stops: [
+      { name: 'Airport', kind: 'start', hotspotId: null, point: { lat: 11, lon: 77 }, start: 480, end: 480, incoming: null },
+      { name: 'Hotel', kind: 'visit', hotspotId: 1, point: { lat: 10, lon: 77 }, start: 540, end: 550, incoming: null },
+      { name: 'Museum', kind: 'end', hotspotId: null, point: { lat: 10, lon: 77.1 }, start: 690, end: 690, incoming: null },
+    ],
+    roads: [{ km: 20, coordinates: [[77, 11], [77, 10]] }, { km: 2, coordinates: [[77, 10], [77.1, 10]] }],
+    pin: { lat: 10.1, lon: 77.1 },
+    detourRoads: [{ km: 3, coordinates: [[77, 10], [77.1, 10.1]] }, { km: 2, coordinates: [[77.1, 10.1], [77.1, 10]] }],
   });
   const commit = showPanel([], {
     reasons: [{ venueId: 10, code: 'NO_FIT', reason }],
@@ -97,6 +103,11 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
   expect(await within(popup).findByText(/exceeds the gap by 17 min/)).toBeVisible();
   expect(within(popup).getByText(/\+8 min · \+3 km/)).toBeVisible();
   expect(within(popup).getByRole('figure', { name: 'Saved route and detour map' })).toBeVisible();
+  expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
+  fireEvent.click(within(popup).getByRole('button', { name: 'Zoom to detour' }));
+  expect(within(popup).queryByText('Airport', { exact: true })).toBeNull();
+  fireEvent.click(within(popup).getByRole('button', { name: 'Show whole route' }));
+  expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
   expect(elasticSmartAdd.detour).toHaveBeenCalledWith(12, 22, 'preview', 22, 10, expect.any(AbortSignal));
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(screen.queryByRole('dialog', { name: /Why it doesn’t fit/ })).toBeNull();
