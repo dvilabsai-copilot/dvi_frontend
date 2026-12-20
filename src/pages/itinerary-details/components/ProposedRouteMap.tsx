@@ -41,7 +41,7 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[], detour?: DetourOver
   });
   const legs = roads.map(leg => leg?.coordinates.map(([lon, lat]) => project(lon, lat)));
   const pins: { x: number; y: number }[] = [];
-  const markers = stops.map(({ point }) => {
+  const marker = (point: Point | null) => {
     if (!usable(point)) return null;
     const { x, y } = project(point.lon, point.lat);
     // Keep nearby or co-located labels readable and tether each label to its true coordinate.
@@ -54,9 +54,10 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[], detour?: DetourOver
     }
     pins.push(pin);
     return { x, y, pin };
-  });
+  };
+  const markers = stops.map(({ point }) => marker(point));
   const detourPaths = detour?.roads?.map(road => road.coordinates.map(([lon, lat]) => project(lon, lat)));
-  const detourPin = detour && usable(detour.point) ? project(detour.point.lon, detour.point.lat) : undefined;
+  const detourPin = detour ? marker(detour.point) : null;
   return { pins: markers, legs, detourPaths, detourPin };
 }
 
@@ -82,12 +83,14 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
   const callouts = points.map((pin, i) => ({ pin, i })).filter(item => item.pin);
   const sides = [callouts.filter(item => item.pin!.pin.x < 260), callouts.filter(item => item.pin!.pin.x >= 260)];
   const figureId = mapId ?? (saved ? 'learn-route-map' : 'fit-route-map');
+  const detourLabel = detour && (detour.name.length > 38 ? detour.name.slice(0, 37).trimEnd() + '…' : detour.name);
   return <figure id={figureId} aria-label={detour ? 'Saved route and detour map' : saved ? 'Saved route map' : 'Proposed route map'} className="rounded-xl border bg-white">
     <figcaption className="px-4 pt-3 text-sm font-semibold">{stops.length ? stops[0].name + ' → ' + stops[stops.length - 1].name : detour?.name}</figcaption>
     <div className={"grid items-start gap-3 p-3 " + (expanded ? "lg:grid-cols-[minmax(0,1fr)_minmax(14rem,29%)]" : "lg:grid-cols-[3fr_2fr]")}>
       <div className="min-w-0 rounded-lg bg-slate-50">
         {(points.length > 0 || detourPin) && <svg viewBox="0 0 520 300" className={"block w-full rounded-t-lg bg-white" +
-          (expanded ? " h-auto lg:max-h-[clamp(12rem,calc(96dvh_-_31rem),30rem)]" : "")} role="img" aria-label="Numbered stops at their route coordinates">
+          (expanded ? " h-auto lg:max-h-[clamp(12rem,calc(96dvh_-_31rem),30rem)]" : "")} role="img"
+          aria-label={detour && detourPin ? 'Road map with ' + detour.name + ' marked as the requested detour stop' : 'Numbered stops at their route coordinates'}>
           <defs><pattern id={figureId + '-grid'} width="20" height="20" patternUnits="userSpaceOnUse">
             <path d="M20 0H0V20" fill="none" stroke="#e2e8f0" strokeWidth="0.8" />
           </pattern></defs>
@@ -141,39 +144,53 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
               </text>;
             });
           })}
-          {detourPin && <g aria-label={detour?.name}>
-            <title>{detour?.name}</title>
-            <circle cx={detourPin.x} cy={detourPin.y} r="9" stroke="white" strokeWidth="2" fill="#b91c1c" />
-            <text x={detourPin.x} y={detourPin.y + 3.5} textAnchor="middle" fill="white" fontSize="10" fontWeight="bold">!</text>
+          {detourPin && detour && <g>
+            <title>{detour.name}</title>
+            <line x1={detourPin.x} y1={detourPin.y} x2={detourPin.pin.x} y2={detourPin.pin.y} stroke="#b91c1c" strokeWidth="1.5" />
+            <circle cx={detourPin.x} cy={detourPin.y} r="2" fill="#b91c1c" />
+            <circle cx={detourPin.pin.x} cy={detourPin.pin.y} r="10" stroke="white" strokeWidth="2" fill="#b91c1c" />
+            <text x={detourPin.pin.x} y={detourPin.pin.y + 3.5} textAnchor="middle" fill="white" fontSize="10" fontWeight="bold">!</text>
+            <text x={detourPin.pin.x + (detourPin.pin.x < 260 ? 14 : -14)} y={detourPin.pin.y - 5}
+              textAnchor={detourPin.pin.x < 260 ? 'start' : 'end'} fill="#991b1b" fontSize="11" fontWeight="bold"
+              stroke="white" strokeWidth="4" paintOrder="stroke">{detourLabel}</text>
           </g>}
         </svg>}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-600">
-          {detour && <span className="font-medium text-red-800">{detourPin && `● ${detour.name} · `}{detourPaths?.length ? 'Red dashes show the attempted detour' : 'Detour road geometry unavailable'}</span>}
+          {detour && <span className="font-medium text-red-800">{detourPaths?.length ? 'Red dashes show the attempted detour' : 'Detour road geometry unavailable'}</span>}
           {roads === undefined ? <span role="status">Loading driving route…</span> : !roads?.some(Boolean) ?
             <><span>Road geometry unavailable for this route.</span><button type="button" className="underline" onClick={onRetry}>Retry map</button></> :
             <>{saved && roads.some(road => !road) && <span className="text-amber-800">Partial map · missing road segments are left blank.</span>}
               <span>{detour ? 'Saved route · OSRM' : roads.some(road => road?.estimated) ? "Dashed roads show current estimates · OSRM" : "Driving route · OSRM"}</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap contributors</a></>}
         </div>
       </div>
-      <ol aria-label="Map stops in route order" className="space-y-1">
-        {stops.map((stop, i) => {
-          const inserted = highlighted(stop);
-          const road = roads?.[i - 1];
-          const highlight = overLimit ? 'border border-red-500 bg-red-50' : 'border border-emerald-500 bg-emerald-50';
-          return <li key={i} className={`flex gap-2 rounded-md px-2 py-1.5 text-sm ${inserted ? highlight : ''}`}>
-            <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
-              style={{ backgroundColor: inserted ? accent : '#403773' }}>{labels[i]}</span>
-            <div><p className="font-semibold">{stop.name}  {inserted && <span className={overLimit ? 'text-xs text-red-800' : 'text-xs text-emerald-800'}>{saved ? 'Manual' : overLimit ? 'Proposed · Over limit' : 'Inserted'}</span>}</p>
-              <p className="tabular-nums">{time(stop.start)}{stop.end !== stop.start && '–' + time(stop.end)}</p>
-              {stop.incoming && <p className="text-xs text-slate-600">Drive {time(stop.incoming.start)}–{time(stop.incoming.end)}{stop.incoming.km != null && ` · ${stop.incoming.km} km`}</p>}
-              {saved && i > 0 && !road && <p className="text-xs text-slate-600">Road geometry unavailable for this saved leg</p>}
-              {road && stop.incoming && road.km !== stop.incoming.km &&
-                <p className="text-xs text-slate-600">{road.estimated ? "Current road estimate" : "Mapped road"} · {road.km} km</p>}
-              {!usable(stop.point) && <p className="text-xs text-slate-600">Coordinates unavailable</p>}
-            </div>
-          </li>;
-        })}
-      </ol>
+      <div className="space-y-2">
+        {detour && <div aria-label="Requested detour stop" role="group" className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-950">
+          <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-700 text-xs font-semibold text-white">!</span>
+          <div className="min-w-0">
+            <p className="font-semibold">{detour.name}</p>
+            <p className="text-xs">{detourPin ? 'Requested detour stop' : 'Map pin unavailable'}</p>
+          </div>
+        </div>}
+        <ol aria-label="Map stops in route order" className="space-y-1">
+          {stops.map((stop, i) => {
+            const inserted = highlighted(stop);
+            const road = roads?.[i - 1];
+            const highlight = overLimit ? 'border border-red-500 bg-red-50' : 'border border-emerald-500 bg-emerald-50';
+            return <li key={i} className={`flex gap-2 rounded-md px-2 py-1.5 text-sm ${inserted ? highlight : ''}`}>
+              <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                style={{ backgroundColor: inserted ? accent : '#403773' }}>{labels[i]}</span>
+              <div><p className="font-semibold">{stop.name}  {inserted && <span className={overLimit ? 'text-xs text-red-800' : 'text-xs text-emerald-800'}>{saved ? 'Manual' : overLimit ? 'Proposed · Over limit' : 'Inserted'}</span>}</p>
+                <p className="tabular-nums">{time(stop.start)}{stop.end !== stop.start && '–' + time(stop.end)}</p>
+                {stop.incoming && <p className="text-xs text-slate-600">Drive {time(stop.incoming.start)}–{time(stop.incoming.end)}{stop.incoming.km != null && ` · ${stop.incoming.km} km`}</p>}
+                {saved && i > 0 && !road && <p className="text-xs text-slate-600">Road geometry unavailable for this saved leg</p>}
+                {road && stop.incoming && road.km !== stop.incoming.km &&
+                  <p className="text-xs text-slate-600">{road.estimated ? "Current road estimate" : "Mapped road"} · {road.km} km</p>}
+                {!usable(stop.point) && <p className="text-xs text-slate-600">Coordinates unavailable</p>}
+              </div>
+            </li>;
+          })}
+        </ol>
+      </div>
     </div>
   </figure>;
 }
