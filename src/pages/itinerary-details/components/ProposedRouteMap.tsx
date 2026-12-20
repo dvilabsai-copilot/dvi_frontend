@@ -2,7 +2,7 @@ type Point = { lat: number; lon: number };
 export type RoadShape = { coordinates: [number, number][]; km: number; estimated?: boolean };
 const legColors = ['#7c3aed', '#2563eb', '#0e7490', '#059669', '#d35400', '#475569'];
 export type MapStop = {
-  kind: 'start' | 'via' | 'visit' | 'fixed' | 'end';
+  kind: 'start' | 'via' | 'visit' | 'fixed' | 'lunch' | 'end';
   name: string;
   point: Point | null;
   hotspotId: number | null;
@@ -77,6 +77,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
     if (stop.kind === 'start') return 'S';
     if (stop.kind === 'end') return 'E';
     if (stop.kind === 'via') return 'V';
+    if (stop.kind === 'lunch') return 'L';
     return String(++visit);
   });
   // Use the side margins for callouts so close city-centre stops can have distinct labels.

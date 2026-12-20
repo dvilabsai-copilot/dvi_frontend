@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowRight, Car, Landmark, MapPin } from 'lucide-react';
+import { ArrowRight, Car, Landmark, MapPin, Utensils } from 'lucide-react';
 import { hotspotService } from '@/services/hotspotService';
 import type { ElasticPreviewDay } from '@/services/elasticSmartAddContract';
 import { clock } from '../utils/smartAddTime';
@@ -103,17 +103,19 @@ export function Gallery({ option, labels }: { option: PlanOption; labels: Labels
             </span>
           </div>}
           <ol className="sa-strip" tabIndex={0} aria-label={'Day ' + day.day + ' route'}>
-            {visits(day).map((s, index) => {
-              const id = s.venueId ?? s.id!;
+            {day.stops.filter(s => s.id !== null || s.kind === 'lunch').map((s) => {
+              const id = s.venueId ?? s.id;
+              const lunch = s.kind === 'lunch';
               const retimed = option.legacyRetiming?.name === s.name ||
                 option.legacyRetimings?.some(move => move.routeId === day.routeId && move.name === s.name);
-              const badge = retimed ? 'Retimed' : source(id, labels, option);
+              const badge = id === null ? 'Lunch break' : retimed ? 'Retimed' : source(id, labels, option);
               const next = day.stops[day.stops.indexOf(s) + 1];
               return (
-                <li key={id}>
+                <li key={id ?? 'lunch'}>
                   <div>
-                    <Photo image={labels.photos[s.id!] ?? labels.photos[id]} />
-                    <b>{index + 1}</b>
+                    {lunch ? <span className="sa-photo"><Utensils aria-hidden size={22} /></span> :
+                      <Photo image={labels.photos[s.id!] ?? labels.photos[id!]} />}
+                    {!lunch && <b>{visits(day).indexOf(s) + 1}</b>}
                     <strong>{s.name}</strong>
                     <span>
                       {clock(s.start)}–{clock(s.end)}

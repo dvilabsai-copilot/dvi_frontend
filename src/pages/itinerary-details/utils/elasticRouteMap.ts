@@ -17,7 +17,7 @@ export function routeMap(day: ElasticReviewResponse['days'][number], legs?: NonN
     },
   ];
   for (const [index, item] of day.stops.entries()) {
-    const kind = item.kind === 'end' || item.kind === 'fixed' || item.kind === 'via' ? item.kind : 'visit';
+    const kind = item.kind === 'end' || item.kind === 'fixed' || item.kind === 'via' || item.kind === 'lunch' ? item.kind : 'visit';
     stops.push({
       kind,
       name: item.name,
