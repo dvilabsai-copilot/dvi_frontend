@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { BedDouble, CalendarDays, Sparkles } from 'lucide-react';
+import { BedDouble, CalendarDays, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { elasticSmartAdd } from '@/services/elasticSmartAdd';
+import { elasticSmartAdd, type ElasticOpen } from '@/services/elasticSmartAdd';
 import type { NightOffer, NightPreview, NightReceipt, NightRequest } from '@/services/elasticSmartAddContract';
 import { Timeline, Margin, Photo } from './SmartPlan';
 import { dateLabel, duration, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
@@ -10,11 +10,10 @@ import { MapBoundary } from './ElasticExactReview';
 import { routeMap } from '../utils/elasticRouteMap';
 import { ProposedRouteMap } from './ProposedRouteMap';
 import { clock } from '../utils/smartAddTime';
+import { SmartAddTimeline } from './SmartAddTimeline';
 
 type Offer = NightOffer & { fingerprint: string };
 const nightTitle = 'Add 1 Night (Recommended for Leisure)';
-const availability = (hotel: NonNullable<NightOffer['hotel']>) =>
-  `${hotel.name} · ${hotel.rooms} ${hotel.rooms === 1 ? 'room' : 'rooms'} available for ${dateLabel(hotel.night)}`;
 
 export function NightChoice({
   plan,
@@ -34,7 +33,7 @@ export function NightChoice({
   select: () => void;
   checkRef: React.Ref<HTMLButtonElement>;
   onResult: (result: NightPreview | 'checking') => void;
-  review: (offer: Offer) => void;
+  review: (offer: Offer, apply?: boolean) => void;
   labels?: Labels;
 }) {
   const [result, setResult] = useState<NightPreview>();
@@ -69,7 +68,7 @@ export function NightChoice({
     } catch {
       if (!controller.signal.aborted) {
         const failure = {
-          reason: 'Could not confirm access and rates for the revised dates. Refresh the quote and retry.',
+          reason: 'Could not verify the revised routes. Refresh the quote and try again.',
         };
         setResult(failure);
         onResult(failure);
@@ -86,7 +85,7 @@ export function NightChoice({
         <span className="sa-option-number">Option 3</span>
         <strong>{nightTitle}</strong>
         <span className="sa-option-state">{expired ? 'Quote expired' : result ? 'reason' in result
-          ? 'Unavailable' : 'Availability and price checked' : 'Availability and price pending'}</span>
+          ? 'Unavailable' : 'Routes verified' : 'Preview available'}</span>
       </label>
       <div className="sa-line flex-wrap gap-2 rounded-lg bg-pink-50 p-2">
         <BedDouble size={18} aria-hidden />
@@ -103,12 +102,6 @@ export function NightChoice({
           <p role="status">Needs a revised quote · {result.reason}</p>
         ) : (
           <>
-            {result.hotel && (
-              <p>{availability(result.hotel)}</p>
-            )}
-            <p>
-              Return {dateLabel(result.newEnd)} · {result.currency} {result.after} (change {result.delta})
-            </p>
             <Button variant="outline" onClick={() => setDetailsOpen(true)}>
               View Plan
             </Button>
@@ -126,7 +119,7 @@ export function NightChoice({
           <DialogTitle>Route Details</DialogTitle>
           <DialogDescription>Option 3 · Preview the route with one additional night.</DialogDescription>
           <div className="space-y-3 overflow-auto overscroll-contain">
-            {busy && <p role="status">Checking the revised route, room availability and full quote…</p>}
+            {busy && <p role="status">Checking the revised routes…</p>}
             {result?.routePlan && (
               <div className="overflow-x-auto rounded-lg border border-pink-200">
                 <table className="w-full min-w-[36rem] text-left text-sm">
@@ -158,21 +151,21 @@ export function NightChoice({
               </div>
             )}
             {result?.routePlan && <p className="text-sm">Departure {dateLabel(result.routePlan.routes.at(-1)?.date)} · {clock(result.routePlan.departureTime)}</p>}
-            {result?.hotel && <p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900">{availability(result.hotel)}</p>}
-            {result && ('reason' in result
-              ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{result.reason}</p>
-              : <div className="rounded-lg bg-violet-50 p-3">
-                <p className="font-semibold">Quote total {result.currency} {result.before} → {result.after}</p>
-                <p className="text-sm">Change {result.currency} {result.delta}</p>
-              </div>)}
+            {result && 'reason' in result && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{result.reason}</p>}
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setDetailsOpen(false)}>Back to Options</Button>
-            {result && 'fingerprint' in result && (
-              <Button type="button" disabled={expired} className="sa-primary" onClick={() => {
-                setDetailsOpen(false);
-                review(result);
-              }}>Review Plan (Timeline &amp; Map)</Button>
+            {result && 'fingerprint' in result && result.routePlan && (
+              <>
+                <Button type="button" variant="outline" onClick={() => {
+                  setDetailsOpen(false);
+                  review(result);
+                }}>View Plan (Timeline &amp; Map)</Button>
+                <Button type="button" disabled={expired} className="sa-primary" onClick={() => {
+                  setDetailsOpen(false);
+                  review(result, true);
+                }}>Apply</Button>
+              </>
             )}
           </div>
         </DialogContent>
@@ -186,6 +179,8 @@ export function NightReview({
   route,
   proof,
   offer,
+  quote,
+  applyImmediately,
   back,
   busy,
   setBusy,
@@ -198,6 +193,8 @@ export function NightReview({
   route: number;
   proof: NightRequest;
   offer: Offer;
+  quote?: string;
+  applyImmediately?: boolean;
   back: () => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
@@ -208,10 +205,10 @@ export function NightReview({
 }) {
   const [receipt, setReceipt] = useState<NightReceipt>();
   const [error, setError] = useState('');
-  const [dates, setDates] = useState(false);
-  const [price, setPrice] = useState(false);
+  const [saved, setSaved] = useState<ElasticOpen>();
+  const [restored, setRestored] = useState(false);
   const [expired, setExpired] = useState(Date.parse(offer.expiresAt) <= Date.now());
-  const [dayIndex, setDayIndex] = useState(Math.max(0, offer.days.findIndex(day => day.date === offer.hotel?.night)));
+  const [dayIndex, setDayIndex] = useState(Math.max(0, offer.days.findIndex(day => day.date === offer.oldEnd)));
   const [showMap, setShowMap] = useState(!!mapInitially);
   const title = useRef<HTMLHeadingElement>(null);
   const mapPanel = useRef<HTMLDivElement>(null);
@@ -222,37 +219,99 @@ export function NightReview({
     const timer = setTimeout(() => setExpired(true), Math.max(0, Date.parse(offer.expiresAt) - Date.now()));
     return () => clearTimeout(timer);
   }, [offer.expiresAt]);
-  async function submit() {
-    if (active.current || busy || (!receipt && (!dates || !price || expired))) return;
+  async function readSaved(next: NightReceipt, undo: boolean) {
+    const data = await elasticSmartAdd.open(undo ? plan : next.child, undo ? route : next.addedRoute,
+      { mode: 'stay', search: '', offset: 0 }, AbortSignal.timeout(20000));
+    const index = data.beforeDays.findIndex(day => day.routeId === (undo ? route : next.addedRoute));
+    if (index < 0) throw new Error('The saved itinerary could not be loaded. Refresh the saved routes.');
+    setSaved(data);
+    setDayIndex(index);
+  }
+
+  async function submit(action: 'apply' | 'undo' | 'refresh') {
+    if (active.current || busy || (action === 'apply' && (receipt || expired || !offer.routePlan)) ||
+        (action !== 'apply' && !receipt)) return;
     active.current = true;
     setBusy(true);
     setError('');
     try {
-      if (receipt) {
-        await elasticSmartAdd.undoNight(plan, route, receipt);
-        window.location.reload();
-      } else
-        setReceipt(
-          await elasticSmartAdd.applyNight(plan, route, {
-            ...proof,
-            confirmed: true,
-            operationId: operation.current,
-            fingerprint: offer.fingerprint,
-          }),
-        );
-    } catch {
-      setError('Could not verify the revision. Refresh the quote and check revision history before retrying.');
+      if (action === 'apply') {
+        const next = await elasticSmartAdd.applyNight(plan, route, {
+          ...proof, confirmed: true, operationId: operation.current, fingerprint: offer.fingerprint,
+          routePlan: offer.routePlan!,
+        });
+        setReceipt(next);
+        await readSaved(next, false);
+      } else if (action === 'undo') {
+        await elasticSmartAdd.undoNight(plan, route, receipt!);
+        setRestored(true);
+        setSaved(undefined);
+        await readSaved(receipt!, true);
+      } else {
+        await readSaved(receipt!, restored);
+      }
+    } catch (error) {
+      setError(error instanceof Error && error.message ? error.message : 'The itinerary could not be refreshed. Try again.');
     } finally {
       active.current = false;
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (applyImmediately) void submit('apply');
+  }, [applyImmediately]);
   const day = offer.days[dayIndex];
   const stops = day ? visits(day) : [];
   const map = day && routeMap(day, offer.maps?.find(candidate => candidate.date === day.date)?.legs);
   useEffect(() => {
     if (showMap) mapPanel.current?.scrollIntoView?.({ block: 'start' });
   }, [showMap, day?.date]);
+  const savedDay = saved?.beforeDays[dayIndex];
+  if (receipt || busy) {
+    const destination = restored ? quote : receipt?.quote;
+    return (
+      <section className="sa-review" data-revision="active">
+        <header className="sa-head">
+          <Sparkles />
+          <div>
+            <DialogTitle>{busy ? 'Rebuilding your itinerary…' : restored ? 'Previous itinerary restored' : 'Itinerary updated'}</DialogTitle>
+            <DialogDescription>Option 3 · Saved routes</DialogDescription>
+          </div>
+        </header>
+        <div className="sa-scroll" aria-busy={busy}>
+          {busy ? <p role="status" className="sa-line p-5"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Rebuilding and refreshing your itinerary…</p> : (
+            <>
+              {error && <p role="alert">{error}</p>}
+              {savedDay && saved && (
+                <>
+                  <nav className="sa-line mb-3" aria-label="Saved itinerary dates">
+                    {saved.beforeDays.map((item, index) => (
+                      <Button variant="outline" key={item.routeId} aria-pressed={index === dayIndex} onClick={() => setDayIndex(index)}>
+                        Day {item.day} · {dateLabel(item.date)}
+                      </Button>
+                    ))}
+                  </nav>
+                  <SmartAddTimeline key={savedDay.routeId} dayNumber={savedDay.day} before={savedDay} review={null}
+                    savedMap={{ plan: restored ? plan : receipt!.child, route: savedDay.routeId }}
+                    reload={() => void submit('refresh')} showCosts={false} />
+                </>
+              )}
+            </>
+          )}
+        </div>
+        {!busy && (
+          <footer className="sa-foot">
+            {!saved && <Button variant="outline" onClick={() => void submit('refresh')}>Refresh saved routes</Button>}
+            {!restored && <Button variant="outline" onClick={() => void submit('undo')}>Undo revision</Button>}
+            {destination ? <Button asChild><a href={'/itinerary-details/' + encodeURIComponent(destination)}>Done</a></Button>
+              : <Button onClick={back}>Done</Button>}
+          </footer>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="sa-review" data-revision={busy || receipt ? 'active' : undefined}>
       <header className="sa-head">
@@ -263,14 +322,13 @@ export function NightReview({
             One extra night · {dateLabel(offer.from)} to {dateLabel(offer.newEnd)}
           </DialogDescription>
         </div>
-        <strong className="sa-pill">{receipt ? 'Revision created' : expired ? 'Quote expired' : 'Approval required'}</strong>
+        <strong className="sa-pill">{expired ? 'Preview expired' : 'Ready to apply'}</strong>
       </header>
       <div className="sa-scroll">
         <div className="sa-summary">
           <CalendarDays size={19} /> {dateLabel(day?.date)}
-          <BedDouble size={19} /> {offer.hotel?.name ?? day?.destination}
           <strong>Option 3 · {nightTitle}</strong>
-          <small>Dates and price checked</small>
+          <small>Routes verified</small>
         </div>
         {offer.days.length > 1 && (
           <nav className="sa-line" aria-label="Revised itinerary dates">
@@ -320,63 +378,13 @@ export function NightReview({
             </section>
           </div>
         )}
-        <section className="sa-card">
-          <h3>What changed</h3>
-          <p>
-            Return {dateLabel(offer.oldEnd)} → {dateLabel(offer.newEnd)} · {offer.nights} nights
-          </p>
-          <p>
-            Quote total {offer.currency} {offer.before} → {offer.after} · Change {offer.delta}
-          </p>
-          {offer.hotel && <p>{availability(offer.hotel)}</p>}
-          {offer.components && (
-            <p>
-              Hotel {offer.currency} {offer.components.before.hotel.toFixed(2)} → {offer.components.after.hotel.toFixed(2)}
-              {' · '}Transport {offer.currency} {offer.components.before.vehicle.toFixed(2)} → {offer.components.after.vehicle.toFixed(2)}
-            </p>
-          )}
-          <p>Valid until {new Date(offer.expiresAt).toLocaleString()}</p>
-        </section>
-        {!receipt && (
-          <fieldset disabled={busy || expired}>
-            <label className="sa-line">
-              <input type="checkbox" checked={dates} onChange={(e) => setDates(e.target.checked)} />
-              Approve this itinerary and revised dates
-            </label>
-            <label className="sa-line">
-              <input type="checkbox" checked={price} onChange={(e) => setPrice(e.target.checked)} />
-              Approve {offer.currency} {offer.after} for this revision
-            </label>
-          </fieldset>
-        )}
         {error && <p role="alert">{error}</p>}
       </div>
       <footer className="sa-foot">
-        {receipt ? (
-          <>
-            <Button variant="outline" disabled={busy} onClick={() => void submit()}>
-              Undo revision
-            </Button>
-            <a href={'/itinerary-details/' + encodeURIComponent(receipt.quote)}>Open {receipt.quote}</a>
-          </>
-        ) : (
-          <>
-            {expired && <strong>Quote expired</strong>}
-            <Button variant="outline" disabled={busy} onClick={back}>
-              Back to Options
-            </Button>
-            <Button variant="outline" disabled={busy} onClick={edit}>
-              Edit Manually
-            </Button>
-            <Button
-              disabled={busy || !dates || !price || expired}
-              className="sa-primary"
-              onClick={() => void submit()}
-            >
-              Apply this plan
-            </Button>
-          </>
-        )}
+        {expired && <strong>Preview expired</strong>}
+        <Button variant="outline" onClick={back}>Back to Options</Button>
+        <Button variant="outline" onClick={edit}>Edit Manually</Button>
+        <Button disabled={expired || !offer.routePlan} className="sa-primary" onClick={() => void submit('apply')}>Apply</Button>
       </footer>
     </section>
   );

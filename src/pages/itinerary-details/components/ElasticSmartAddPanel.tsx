@@ -183,6 +183,7 @@ export function ElasticSmartAddPanel({
   }, [open]);
   const blocked = editor.loading || editor.discarding || workflow.busy || !!editor.error;
   const [night, setNight] = useState<NightOffer & { fingerprint: string }>();
+  const [applyNightImmediately, setApplyNightImmediately] = useState(false);
   const [nightSelection, setNightSelection] = useState<string>();
   const [nightResult, setNightResult] = useState<{ key: string; result: NightPreview | 'checking' }>();
   const [expiredNight, setExpiredNight] = useState<string>();
@@ -317,6 +318,8 @@ export function ElasticSmartAddPanel({
           route={route}
           proof={proof}
           offer={night}
+          quote={workflow.quote}
+          applyImmediately={applyNightImmediately}
           busy={savingNight}
           setBusy={setSavingNight}
           back={() => setNight(undefined)}
@@ -721,7 +724,11 @@ export function ElasticSmartAddPanel({
                 onResult={result => {
                   if (nightKey) setNightResult({ key: nightKey, result });
                 }}
-                review={offer => { setMapInitially(false); setNight(offer); }}
+                review={(offer, apply) => {
+                  setApplyNightImmediately(Boolean(apply));
+                  setMapInitially(false);
+                  setNight(offer);
+                }}
                 labels={labels}
               />
               {current && (
@@ -849,7 +856,7 @@ export function ElasticSmartAddPanel({
             variant="ghost"
             disabled={!canReview && !(nightProof && availableNight?.maps?.length)}
             onClick={() => {
-              if (nightProof && availableNight?.maps?.length) { setMapInitially(true); setNight(availableNight); return; }
+              if (nightProof && availableNight?.maps?.length) { setApplyNightImmediately(false); setMapInitially(true); setNight(availableNight); return; }
               void inspect(selectedOption, true);
             }}
           >
@@ -878,7 +885,7 @@ export function ElasticSmartAddPanel({
             className="sa-primary"
             disabled={!canReview && !(nightProof && availableNight)}
             onClick={() => {
-              if (nightProof && availableNight) { setMapInitially(false); setNight(availableNight); return; }
+              if (nightProof && availableNight) { setApplyNightImmediately(false); setMapInitially(false); setNight(availableNight); return; }
               void inspect();
             }}
           >
