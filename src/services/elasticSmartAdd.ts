@@ -8,9 +8,10 @@ import {
   type ElasticQuickPickInput, type ElasticQuickPickResponse,
   type ElasticConfirmInput, type ElasticReviewInput, type ElasticReviewResponse,
   type ElasticDetourDetails,
-  type NightPreview, type NightConsent, type NightRequest, type NightReceipt,
+  type NightPreview, type NightConsent, type NightRequest, type NightReceipt, type NightRoutePlan,
   type ElasticProofInput, type ElasticUsageResponse,
 } from './elasticSmartAddContract';
+import { ItineraryService } from './itinerary';
 
 export type ElasticOpen = {
   version: typeof ELASTIC_CONTRACT_VERSION;
@@ -39,8 +40,8 @@ export type ElasticDetourMap = {
 export const elasticSmartAdd = {
   night: (plan: number, route: number, body: NightRequest, signal: AbortSignal): Promise<NightPreview> =>
     api(prefix(plan, route) + 'night', {method:'POST', body, signal}),
-  applyNight: (plan: number, route: number, body: NightConsent): Promise<NightReceipt> =>
-    api(prefix(plan, route) + 'night', {method:'POST', body}),
+  applyNight: (plan: number, route: number, body: NightConsent & { routePlan: NightRoutePlan }): Promise<NightReceipt> =>
+    ItineraryService.create({ smartAddExtraNight: { ...body, planId: plan, routeId: route } }),
   undoNight: (plan: number, route: number, receipt: NightReceipt) =>
     api(prefix(plan, route) + 'night/' + receipt.child + '/' + receipt.operationId + '/undo', {method:'POST', body:{confirmed:true}}),
   savedMap: (plan: number, route: number, signal: AbortSignal):

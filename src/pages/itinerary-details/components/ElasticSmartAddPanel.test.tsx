@@ -89,20 +89,25 @@ it('shows the verified extra-night route in the sidebar even when the current-ho
   expect(await within(sidebar).findByText('No route found')).toBeVisible();
   const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
   fireEvent.click(extraNight.getByRole('radio'));
-  expect(within(sidebar).getByText('Check room availability and price')).toBeVisible();
+  expect(within(sidebar).getByText('Preview revised routes')).toBeVisible();
   fireEvent.click(extraNight.getByRole('button', { name: 'Add 1 Night', exact: true }));
   const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
   expect(within(sidebar).getByText('Checking the extra-night route')).toBeInTheDocument();
   finish({
-    fingerprint: 'verified', currency: 'INR', from: '2026-12-20', oldEnd: '2026-12-21',
-    newEnd: '2026-12-22', nights: 2, before: '10000.00', after: '12500.00', delta: '2500.00',
+    fingerprint: 'verified', from: '2026-12-20', oldEnd: '2026-12-21',
+    newEnd: '2026-12-22', nights: 2,
+    routePlan: { departureTime: 1260, routes: [
+      { day: 1, date: '2026-12-20', from: 'Cochin Airport', to: 'Munnar' },
+      { day: 2, date: '2026-12-21', from: 'Munnar', to: 'Munnar', added: true },
+      { day: 3, date: '2026-12-22', from: 'Munnar', to: 'Cochin Airport' },
+    ] },
     expiresAt: expiresAt(), days: [
       { ...today, date: '2026-12-20', routeId: 21, stops: today.stops.slice(-1) },
       { ...today, day: 2, date: '2026-12-21', pickup: 'Munnar Hotel', destination: 'Munnar Hotel', stops: today.stops.slice(-1) },
       { ...today, day: 3, date: '2026-12-22', pickup: 'Munnar Hotel', destination: 'Cochin Airport', arrival: 895 },
     ],
   });
-  await details.findByRole('button', { name: 'Review Plan (Timeline & Map)' });
+  await details.findByRole('button', { name: 'View Plan (Timeline & Map)' });
   expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeInTheDocument();
   fireEvent.click(details.getByRole('button', { name: 'Back to Options' }));
   expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeVisible();

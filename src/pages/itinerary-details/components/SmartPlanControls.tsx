@@ -146,7 +146,7 @@ export type ExtraNightEvidence =
 
 const extraNightStatus: Record<ExtraNightEvidence['state'], string> = {
   verified: 'Verified route · Needs your approval',
-  pending: 'Check room availability and price',
+  pending: 'Preview revised routes',
   checking: 'Checking the extra-night route',
   unavailable: 'Option 3 unavailable',
   expired: 'Option 3 quote expired',
