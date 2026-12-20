@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { TimePickerPopover } from "@/components/itinerary/TimePickerPopover";
 import { formatHeaderDate } from "../utils/timeline.utils";
 import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay";
+import { getLaterFirstDrive } from "../utils/dayFirstDrive";
 import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
 import { AutomaticHotspotPreview } from "./AutomaticHotspotPreview";
 import { DailyOptimization } from "./DailyOptimization";
@@ -62,6 +63,7 @@ const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
   );
 
 const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
+  const firstDrive = getLaterFirstDrive(day);
 
   return (
 <div
@@ -106,13 +108,14 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
                 type="button"
                 className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
               >
+                {firstDrive && <span className="mr-1 text-xs font-medium text-[#625a70]">Day start</span>}
                 {day.startTime}
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
               <TimePickerPopover
                 value={day.startTime}
-                label="Start Time"
+                label="Day Start Time"
                 onSave={async (newTime) => {
                   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
                   await handleUpdateRouteTimesDirect(
@@ -158,6 +161,12 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
               />
             </PopoverContent>
                 </Popover>
+
+          {firstDrive && (
+            <span className="whitespace-nowrap border-l border-[#e5dfe6] pl-2 text-xs text-[#625a70]">
+              First drive <strong className="text-[#242133]">{firstDrive}</strong>
+            </span>
+          )}
 
           <FinalDepartureTimeControl
             day={day}

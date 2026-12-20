@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { TimePickerPopover } from "@/components/itinerary/TimePickerPopover";
 import { formatHeaderDate } from "../utils/timeline.utils";
 import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay";
+import { getLaterFirstDrive } from "../utils/dayFirstDrive";
 import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
 
 export interface ItineraryDayHeaderProps { context: Record<string, any>; }
@@ -71,6 +72,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     0,
   );
   const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
+  const firstDrive = getLaterFirstDrive(day);
   const location = useLocation();
   const premiumLatest = location.pathname.toLowerCase().startsWith("/itinerary-details/") &&
     (new URLSearchParams(location.search).get("dviFrom") ?? "latest") === "latest" && !itinerary?.isConfirmed;
@@ -133,13 +135,14 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
                 type="button"
                 className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
               >
+                {firstDrive && <span className="mr-1 text-xs font-medium text-[#625a70]">Day start</span>}
                 {day.startTime}
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
               <TimePickerPopover
                 value={day.startTime}
-                label="Start Time"
+                label="Day Start Time"
                 onSave={async (newTime) => {
                   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
                   await handleUpdateRouteTimesDirect(
@@ -184,6 +187,12 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
               />
             </PopoverContent>
              </Popover>
+
+          {firstDrive && (
+            <span className="whitespace-nowrap border-l border-[#e5dfe6] pl-2 text-xs text-[#625a70]">
+              First drive <strong className="text-[#242133]">{firstDrive}</strong>
+            </span>
+          )}
 
           <FinalDepartureTimeControl
             day={day}
