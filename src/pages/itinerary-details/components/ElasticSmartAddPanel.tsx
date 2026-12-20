@@ -5,9 +5,9 @@ import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { StayVenue } from '@/services/smartAdd';
 import { Changes, Gallery, Photo } from './SmartPlan';
 import { comparisonCards, comparisonChoices, dateLabel, duration, restoredVisits, status, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
-import { Evidence, ManualControls, Tip } from './SmartPlanControls';
+import { Evidence, ManualControls, Tip, type ExtraNightEvidence } from './SmartPlanControls';
 import { NightChoice, NightReview } from './SmartNight';
-import type { NightOffer } from '@/services/elasticSmartAddContract';
+import type { NightOffer, NightPreview } from '@/services/elasticSmartAddContract';
 import './smart-plan.css';
 import { useElasticSmartAdd } from '../hooks/useElasticSmartAdd';
 import { clock } from '../utils/smartAddTime';
@@ -184,7 +184,7 @@ export function ElasticSmartAddPanel({
   const blocked = editor.loading || editor.discarding || workflow.busy || !!editor.error;
   const [night, setNight] = useState<NightOffer & { fingerprint: string }>();
   const [nightSelection, setNightSelection] = useState<string>();
-  const [nightOffer, setNightOffer] = useState<{ key: string; offer: NightOffer & { fingerprint: string } }>();
+  const [nightResult, setNightResult] = useState<{ key: string; result: NightPreview | 'checking' }>();
   const [expiredNight, setExpiredNight] = useState<string>();
   const nightCheck = useRef<HTMLButtonElement>(null);
   const [savingNight, setSavingNight] = useState(false);
@@ -255,16 +255,26 @@ export function ElasticSmartAddPanel({
   const options = selectedPreview?.options ?? [];
   const currentHoursOption = options.find(option => option.optionId === (cards[0].optionIds.includes(selectedOption?.optionId ?? '')
     ? selectedOption?.optionId : cards[0].preferredOptionId));
-  const nightKey = proof && [proof.draftId, proof.stateHash, editor.mode].join('/');
+  const nightKey = proof && [proof.draftId, proof.version, proof.stateHash, editor.mode].join('/');
   const nightSelected = !!nightKey && nightSelection === nightKey;
-  const availableNight = nightSelected && nightOffer?.key === nightKey &&
-    nightOffer?.offer.fingerprint !== expiredNight ? nightOffer?.offer : undefined;
+  const checkedNight = nightResult?.key === nightKey ? nightResult?.result : undefined;
+  const nightOffer = checkedNight && checkedNight !== 'checking' && 'fingerprint' in checkedNight ? checkedNight : undefined;
+  const availableNight = nightSelected && nightOffer && nightOffer.fingerprint !== expiredNight &&
+    Date.parse(nightOffer.expiresAt) > Date.now() ? nightOffer : undefined;
   useEffect(() => {
     if (!nightOffer) return;
-    const timer = window.setTimeout(() => setExpiredNight(nightOffer.offer.fingerprint),
-      Math.max(0, Date.parse(nightOffer.offer.expiresAt) - Date.now()));
+    const timer = window.setTimeout(() => setExpiredNight(nightOffer.fingerprint),
+      Math.max(0, Date.parse(nightOffer.expiresAt) - Date.now()));
     return () => window.clearTimeout(timer);
   }, [nightOffer]);
+  let extraNight: ExtraNightEvidence | undefined;
+  if (nightSelected) {
+    if (availableNight) extraNight = { state: 'verified', offer: availableNight, requestedIds: pendingIds };
+    else if (nightOffer) extraNight = { state: 'expired' };
+    else if (checkedNight === 'checking') extraNight = { state: 'checking' };
+    else if (checkedNight && 'reason' in checkedNight) extraNight = { state: 'unavailable', reason: checkedNight.reason };
+    else extraNight = { state: 'pending' };
+  }
   const nightProof = !blocked && !editor.pending && open?.manualEditing && workflow.elasticUsage && pendingIds.length ? proof : undefined;
   const active = cards.findIndex(card => card.optionIds.includes(selectedOption?.optionId ?? ''));
   const canInspect = !!workflow.commitElastic && !blocked && !reviewing && !editor.pending && !previewExpired;
@@ -708,7 +718,9 @@ export function ElasticSmartAddPanel({
                   setNightSelection(nightKey);
                 }}
                 checkRef={nightCheck}
-                onOffer={offer => setNightOffer(offer && nightKey ? { key: nightKey, offer } : undefined)}
+                onResult={result => {
+                  if (nightKey) setNightResult({ key: nightKey, result });
+                }}
                 review={offer => { setMapInitially(false); setNight(offer); }}
                 labels={labels}
               />
@@ -726,9 +738,10 @@ export function ElasticSmartAddPanel({
                 </details>
               )}
             </main>
-            <aside className="sa-right">
+            <aside className="sa-right" aria-label="Route feasibility and changes">
               <Evidence
-                option={nightSelected ? undefined : selectedOption}
+                option={selectedOption}
+                extraNight={extraNight}
                 preview={selectedPreview}
                 checking={planner.checking}
                 saved={current}

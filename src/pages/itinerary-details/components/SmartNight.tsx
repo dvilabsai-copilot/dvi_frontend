@@ -23,7 +23,7 @@ export function NightChoice({
   selected,
   select,
   checkRef,
-  onOffer,
+  onResult,
   review,
   labels,
 }: {
@@ -33,7 +33,7 @@ export function NightChoice({
   selected: boolean;
   select: () => void;
   checkRef: React.Ref<HTMLButtonElement>;
-  onOffer: (offer?: Offer) => void;
+  onResult: (result: NightPreview | 'checking') => void;
   review: (offer: Offer) => void;
   labels?: Labels;
 }) {
@@ -59,18 +59,21 @@ export function NightChoice({
     setBusy(true);
     setExpired(false);
     setResult(undefined);
-    onOffer();
+    onResult('checking');
     try {
       const next = await elasticSmartAdd.night(plan, route, proof, controller.signal);
       if (!controller.signal.aborted) {
         setResult(next);
-        if ('fingerprint' in next) onOffer(next);
+        onResult(next);
       }
     } catch {
-      if (!controller.signal.aborted)
-        setResult({
+      if (!controller.signal.aborted) {
+        const failure = {
           reason: 'Could not confirm access and rates for the revised dates. Refresh the quote and retry.',
-        });
+        };
+        setResult(failure);
+        onResult(failure);
+      }
     } finally {
       if (request.current === controller) request.current = undefined;
       if (!controller.signal.aborted) setBusy(false);
