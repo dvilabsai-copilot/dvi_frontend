@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Lightbulb, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { StayDay } from '@/services/smartAdd';
-import type { ElasticAction, ElasticDraft, ElasticPreviewResponse } from '@/services/elasticSmartAddContract';
+import type { ElasticAction, ElasticDraft, ElasticPreviewResponse, NightOffer } from '@/services/elasticSmartAddContract';
 import { clock } from '../utils/smartAddTime';
 import { Margin } from './SmartPlan';
-import { dateLabel, status, type PlanOption, duration, type Labels } from '../utils/smartPlanFacts';
+import { dateLabel, status, type PlanOption, duration, visitTime, visits, type Labels } from '../utils/smartPlanFacts';
 
 type Editor = { draft: ElasticDraft; days: StayDay[]; edit: (actions: ElasticAction[]) => void };
 export function ManualControls({ draft, days, labels, edit, hoursOnly = false, visibleIds }: Editor & {
@@ -139,21 +139,42 @@ function Hours({ day, draft, edit }: Omit<Editor, 'days'> & { day: StayDay }) {
   );
 }
 
+export type ExtraNightEvidence =
+  | { state: 'verified'; offer: NightOffer; requestedIds: number[] }
+  | { state: 'unavailable'; reason: string }
+  | { state: 'pending' | 'checking' | 'expired' };
+
+const extraNightStatus: Record<ExtraNightEvidence['state'], string> = {
+  verified: 'Verified route · Needs your approval',
+  pending: 'Check room availability and price',
+  checking: 'Checking the extra-night route',
+  unavailable: 'Option 3 unavailable',
+  expired: 'Option 3 quote expired',
+};
+
 export function Evidence({
   option,
+  extraNight,
   preview,
   checking,
   saved,
 }: {
   option?: PlanOption;
+  extraNight?: ExtraNightEvidence;
   preview?: ElasticPreviewResponse;
   checking: boolean;
   saved?: StayDay;
 }) {
-  const count = option && option.included.length + option.omitted.length;
-  const checked = option && option.status !== 'provisional' && !checking;
-  const percent = checked && count ? Math.round((option.included.length * 100) / count) : null;
-  const warnings = [...new Set([...(saved?.warnings ?? []), ...(option?.days.flatMap(day => day.warnings ?? []) ?? [])])];
+  const verifiedNight = extraNight?.state === 'verified' ? extraNight : undefined;
+  const checkedOption = !extraNight && option && option.status !== 'provisional' && !checking ? option : undefined;
+  const days = verifiedNight ? verifiedNight.offer.days.slice(-2) : checkedOption?.days;
+  const nightVisits = new Set(verifiedNight?.offer.days.flatMap(day => visits(day).map(stop => stop.venueId ?? stop.id)));
+  const included = verifiedNight ? verifiedNight.requestedIds.filter(id => nightVisits.has(id)).length
+    : checkedOption?.included.length ?? 0;
+  const count = verifiedNight?.requestedIds.length ?? (checkedOption ? included + checkedOption.omitted.length : 0);
+  const percent = count ? Math.round(included * 100 / count) : null;
+  const warnings = [...new Set(extraNight ? days?.flatMap(day => day.warnings ?? []) ?? []
+    : [...(saved?.warnings ?? []), ...(option?.days.flatMap(day => day.warnings ?? []) ?? [])])];
   return (
     <section className="sa-card">
       <h3><Sparkles size={19} /> Feasibility Check</h3>
@@ -172,7 +193,8 @@ export function Evidence({
         </svg>
         <div>
           <strong>
-            {checking
+            {extraNight ? extraNightStatus[extraNight.state]
+              : checking
               ? 'Still checking'
               : !preview
                 ? 'Choose places'
@@ -180,17 +202,19 @@ export function Evidence({
                   ? 'No route found'
                   : status(option)}
           </strong>
-          <p>Requests included{percent != null && ' · ' + option?.included.length + ' of ' + count}</p>
+          <p>Requests included{percent != null && ' · ' + included + ' of ' + count}</p>
         </div>
       </div>
-      {checked && (
+      {extraNight?.state === 'unavailable' && <p role="status">{extraNight.reason}</p>}
+      {days && (
         <>
           <h4>Key Checks</h4>
-          {option.days.map((d) => (
-            <div key={d.routeId} className="sa-check">
+          {days.map((d) => (
+            <div key={d.date ?? d.routeId} className="sa-check">
               <strong>
                 {dateLabel(d.date)} · Arrival {clock(d.arrival)}
               </strong>
+              {verifiedNight && d.pickup && d.destination && <p>{d.pickup} → {d.destination}</p>}
               <Margin day={d} />
               <p>
                 <Check />
@@ -199,7 +223,7 @@ export function Evidence({
               <p>
                 <Check />
                 Visits ·{' '}
-                {duration(d.visitMinutes ?? d.stops.reduce((n, s) => n + (s.id ? s.end - s.start : 0), 0))}
+                {duration(visitTime(d))}
               </p>
               {d.lunch && d.start <= d.lunch.start && d.arrival >= d.lunch.end && (
                 <p>
@@ -212,7 +236,7 @@ export function Evidence({
           ))}
         </>
       )}
-      {!option && saved?.arrival != null && (
+      {!extraNight && !option && saved?.arrival != null && (
         <>
           <strong>Saved arrival {clock(saved.arrival)}</strong>
           <Margin day={{ arrival: saved.arrival, target: saved.target, cutoff: saved.deadline }} />

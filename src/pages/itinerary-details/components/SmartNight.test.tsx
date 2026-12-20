@@ -4,7 +4,7 @@ import { elasticSmartAdd } from '@/services/elasticSmartAdd';
 import { NightChoice } from './SmartNight';
 
 const proof = { draftId: 'draft', version: 2, stateHash: 'hash' };
-const props = { plan: 12, route: 25, proof, selected: false, select: vi.fn(), checkRef: { current: null }, onOffer: vi.fn() };
+const props = { plan: 12, route: 25, proof, selected: false, select: vi.fn(), checkRef: { current: null }, onResult: vi.fn() };
 const routePlan = { departureTime: 1260, routes: [
   { day: 1, date: '2026-12-19', from: 'Airport', to: 'Hill Town' },
   { day: 2, date: '2026-12-20', from: 'Hill Town', to: 'Hill Town', added: true as const },

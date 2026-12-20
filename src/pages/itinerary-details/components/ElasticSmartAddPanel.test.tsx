@@ -2,11 +2,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
-import type { ElasticDraft, ElasticPreviewResponse } from '@/services/elasticSmartAddContract';
+import type { ElasticDraft, ElasticPreviewResponse, NightPreview } from '@/services/elasticSmartAddContract';
 import { ElasticSmartAddPanel } from './ElasticSmartAddPanel';
 
 vi.mock('@/services/elasticSmartAdd', () => ({
-  elasticSmartAdd: { open: vi.fn(), preview: vi.fn(), review: vi.fn(), detour: vi.fn() },
+  elasticSmartAdd: { open: vi.fn(), preview: vi.fn(), review: vi.fn(), detour: vi.fn(), night: vi.fn() },
 }));
 
 const draft: ElasticDraft = { id: 'draft', version: 1, stateHash: 'checked', requests: [{ venueId: 10, sequence: 1 }],
@@ -29,14 +29,16 @@ const timing: typeof current = { ...current, optionId: 'early', status: 'needs_c
 ] };
 const expiresAt = () => new Date(Date.now() + 60_000).toISOString();
 
+const opened = () => ({
+  version: 3 as const, draft, mode: 'day' as const, beforeDays: [], counts: { remaining: 1, selectable: 1, requested: 1 },
+  catalogue: [], requestedVenues: [{ id: 10, name: 'Photo View Point' }], warnings: [], paging: { total: 1, offset: 0, limit: 25 },
+  selectionLimit: 5, expiresAt: expiresAt(),
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
-  vi.mocked(elasticSmartAdd.open).mockResolvedValue({
-    version: 3, draft, mode: 'day', beforeDays: [], counts: { remaining: 1, selectable: 1, requested: 1 },
-    catalogue: [], requestedVenues: [{ id: 10, name: 'Photo View Point' }], warnings: [], paging: { total: 1, offset: 0, limit: 25 },
-    selectionLimit: 5, expiresAt: expiresAt(),
-  });
+  vi.mocked(elasticSmartAdd.open).mockResolvedValue(opened());
   vi.mocked(elasticSmartAdd.review).mockImplementation(async (_plan, _route, optionId, proof) => ({
     ...proof, optionId, fingerprint: 'proof', reviewId: optionId, expiresAt: expiresAt(),
     required: [{ type: 'EARLY_START', routeId: 22, value: 420 }], days: optionId === 'early' ? [morning] : [today],
@@ -55,7 +57,7 @@ function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<El
   });
   const commitElastic = vi.fn();
   render(<Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
-    workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic }} /></DialogContent></Dialog>);
+    workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic, elasticUsage: true }} /></DialogContent></Dialog>);
   return commitElastic;
 }
 
@@ -76,6 +78,58 @@ it('opens the clicked option map in a separate popup and preserves the selected 
   fireEvent.click(screen.getByRole('button', { name: 'Review Selected Plan' }));
   expect(await screen.findByRole('button', { name: 'Show map for Day 1' })).toBeVisible();
   expect(screen.queryByRole('figure', { name: 'Proposed route map' })).toBeNull();
+});
+
+it('shows the verified extra-night route in the sidebar even when the current-hours preview found no route', async () => {
+  vi.mocked(elasticSmartAdd.open).mockResolvedValueOnce({ ...opened(), manualEditing: true });
+  let finish!: (result: NightPreview) => void;
+  vi.mocked(elasticSmartAdd.night).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const commit = showPanel([]);
+  const sidebar = await screen.findByRole('complementary', { name: 'Route feasibility and changes' });
+  expect(await within(sidebar).findByText('No route found')).toBeVisible();
+  const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
+  fireEvent.click(extraNight.getByRole('radio'));
+  expect(within(sidebar).getByText('Check room availability and price')).toBeVisible();
+  fireEvent.click(extraNight.getByRole('button', { name: 'Add 1 Night', exact: true }));
+  const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
+  expect(within(sidebar).getByText('Checking the extra-night route')).toBeInTheDocument();
+  finish({
+    fingerprint: 'verified', currency: 'INR', from: '2026-12-20', oldEnd: '2026-12-21',
+    newEnd: '2026-12-22', nights: 2, before: '10000.00', after: '12500.00', delta: '2500.00',
+    expiresAt: expiresAt(), days: [
+      { ...today, date: '2026-12-20', routeId: 21, stops: today.stops.slice(-1) },
+      { ...today, day: 2, date: '2026-12-21', pickup: 'Munnar Hotel', destination: 'Munnar Hotel', stops: today.stops.slice(-1) },
+      { ...today, day: 3, date: '2026-12-22', pickup: 'Munnar Hotel', destination: 'Cochin Airport', arrival: 895 },
+    ],
+  });
+  await details.findByRole('button', { name: 'Review Plan (Timeline & Map)' });
+  expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeInTheDocument();
+  fireEvent.click(details.getByRole('button', { name: 'Back to Options' }));
+  expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeVisible();
+  expect(within(sidebar).getByText('Requests included · 1 of 1')).toBeVisible();
+  expect(within(sidebar).getByText('Munnar Hotel → Munnar Hotel')).toBeVisible();
+  expect(within(sidebar).getByText('Munnar Hotel → Cochin Airport')).toBeVisible();
+  expect(within(sidebar).getByText('22 Dec 2026 · Arrival 14:55')).toBeVisible();
+  expect(within(sidebar).queryByText('No route found')).toBeNull();
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it('shows the extra-night check failure without losing the ordinary route evidence when returning to Option 1', async () => {
+  vi.mocked(elasticSmartAdd.open).mockResolvedValueOnce({ ...opened(), manualEditing: true });
+  vi.mocked(elasticSmartAdd.night).mockResolvedValueOnce({ reason: 'The selected room is unavailable.' });
+  showPanel([current]);
+  const sidebar = await screen.findByRole('complementary', { name: 'Route feasibility and changes' });
+  expect(await within(sidebar).findByText('Feasible')).toBeVisible();
+  const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
+  fireEvent.click(extraNight.getByRole('button', { name: 'Add 1 Night', exact: true }));
+  const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
+  await details.findByText('The selected room is unavailable.');
+  fireEvent.click(details.getByRole('button', { name: 'Back to Options' }));
+  expect(within(sidebar).getByText('Option 3 unavailable')).toBeVisible();
+  expect(within(sidebar).getByText('The selected room is unavailable.')).toBeVisible();
+  expect(within(sidebar).queryByText('Feasible')).toBeNull();
+  fireEvent.click(within(screen.getByRole('region', { name: /Option 1/ })).getByRole('radio'));
+  expect(within(sidebar).getByText('Feasible')).toBeVisible();
 });
 
 it('shows a rejected request’s actual gap and detour, and allows reopening after close', async () => {
