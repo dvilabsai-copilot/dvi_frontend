@@ -110,14 +110,15 @@ export function ElasticSmartAddPanel({
     setReviewError('');
     setReviewing(false);
     return () => reviewRead.current?.abort();
-  }, [selectedPreview?.previewId, selectedOption?.optionId]);
-  async function inspect() {
-    if (!selectedPreview || !selectedOption || selectedOption.status === 'provisional' || reviewing || previewExpired) return;
+  }, [selectedPreview?.previewId]);
+  async function inspect(option = selectedOption, showMap = false) {
+    if (!selectedPreview || !option || option.status === 'provisional' || !canInspect) return;
     const { draftId, version, stateHash, previewId } = selectedPreview;
-    const optionId = selectedOption.optionId;
+    const { optionId } = option;
     const controller = new AbortController();
     reviewRead.current?.abort();
     reviewRead.current = controller;
+    setMapInitially(showMap);
     setReviewing(true);
     setReviewError('');
     try {
@@ -249,13 +250,17 @@ export function ElasticSmartAddPanel({
   }, [nightOffer]);
   const nightProof = !blocked && !editor.pending && open?.manualEditing && workflow.elasticUsage && pendingIds.length ? proof : undefined;
   const active = cards.findIndex(card => card.optionIds.includes(selectedOption?.optionId ?? ''));
-  const canReview =
-    !!selectedOption &&
-    selectedOption.status !== 'provisional' &&
-    !!workflow.commitElastic &&
-    !blocked &&
-    !reviewing &&
-    !editor.pending && !nightSelected && !previewExpired;
+  const canInspect = !!workflow.commitElastic && !blocked && !reviewing && !editor.pending && !previewExpired;
+  const canReview = !!selectedOption && selectedOption.status !== 'provisional' && canInspect && !nightSelected;
+  const selectRoute = (id: string) => {
+    setNightSelection(undefined);
+    if (id === selectedOption?.optionId) return;
+    reviewRead.current?.abort();
+    setReview(undefined);
+    setReviewError('');
+    setReviewing(false);
+    planner.choose(id);
+  };
   const timingAllowed = !!current?.bounds && (current.bounds.earliest < current.start ||
     (current.bounds.latestStart ?? current.start) > current.start || current.bounds.latest > current.deadline);
   const returnToOptions = (edit = false) => {
@@ -582,10 +587,6 @@ export function ElasticSmartAddPanel({
                 const preferred = candidates.find(option => option.optionId === card.preferredOptionId) ?? candidates[0];
                 const chosen = !nightSelected && candidates.find(option => option.optionId === selectedOption?.optionId);
                 const shown = chosen || preferred;
-                const select = (id: string) => {
-                  setNightSelection(undefined);
-                  planner.choose(id);
-                };
                 const label = !shown ? (!newIds.length ? 'Choose places' : planner.checking ? 'Checking' : card.state === 'unverified' ? 'Unverified' : 'Unavailable')
                   : shown.legacyRetiming ? 'Saved visit time change'
                     : shown.status !== 'provisional' && shown.timeChanges.length ? 'Possible with time change' : status(shown);
@@ -595,12 +596,22 @@ export function ElasticSmartAddPanel({
                     <div className="sa-option-head">
                       <label className="sa-line">
                         <input type="radio" name="route" checked={Boolean(chosen)} disabled={!preferred || editor.pending || blocked}
-                          onChange={() => preferred && select(preferred.optionId)} />
+                          onChange={() => preferred && selectRoute(preferred.optionId)} />
                         <span className="sa-option-number">Option {number}</span>
                         <strong>{title}</strong>
                       </label>
                       <span className="sa-option-state">{shown && shown.status !== 'provisional' &&
                         shown.optionId === selectedPreview?.recommendedOptionId ? (planner.showingAdvice ? 'AI recommended · ' : 'Recommended · ') : ''}{label}</span>
+                      {shown && shown.status !== 'provisional' && (
+                        <Button type="button" variant="outline" size="sm" className="sa-option-map"
+                          aria-label={`Show Map for Option ${number}`} disabled={!canInspect}
+                          onClick={() => {
+                            selectRoute(shown.optionId);
+                            void inspect(shown, true);
+                          }}>
+                          <MapIcon size={16} /> Show Map
+                        </Button>
+                      )}
                     </div>
                     {!shown ? (newIds.length > 0 && (
                       <p>{planner.checking ? 'Checking travel and opening hours…' :
@@ -618,7 +629,7 @@ export function ElasticSmartAddPanel({
                         {candidates.length > 1 && (
                           <label className="sa-line">
                             Other routes for this option
-                            <select disabled={blocked || editor.pending} value={shown.optionId} onChange={event => select(event.target.value)}>
+                            <select disabled={blocked || editor.pending} value={shown.optionId} onChange={event => selectRoute(event.target.value)}>
                               {candidates.map((candidate, i) => (
                                 <option key={candidate.optionId} value={candidate.optionId}>
                                   Route {i + 1} · {candidate.included.length} included · {candidate.legacyRetiming ? 'Saved visit time change' : status(candidate)}
@@ -655,7 +666,11 @@ export function ElasticSmartAddPanel({
                 route={route}
                 proof={nightProof || undefined}
                 selected={nightSelected}
-                select={() => setNightSelection(nightKey)}
+                select={() => {
+                  reviewRead.current?.abort();
+                  setReviewing(false);
+                  setNightSelection(nightKey);
+                }}
                 checkRef={nightCheck}
                 onOffer={offer => setNightOffer(offer && nightKey ? { key: nightKey, offer } : undefined)}
                 review={offer => { setMapInitially(false); setNight(offer); }}
@@ -784,9 +799,8 @@ export function ElasticSmartAddPanel({
             variant="ghost"
             disabled={!canReview && !(nightProof && availableNight?.maps?.length)}
             onClick={() => {
-              setMapInitially(true);
-              if (nightProof && availableNight?.maps?.length) { setNight(availableNight); return; }
-              void inspect();
+              if (nightProof && availableNight?.maps?.length) { setMapInitially(true); setNight(availableNight); return; }
+              void inspect(selectedOption, true);
             }}
           >
             <MapIcon size={16} /> View Full Plan (Timeline &amp; Map)
@@ -814,8 +828,7 @@ export function ElasticSmartAddPanel({
             className="sa-primary"
             disabled={!canReview && !(nightProof && availableNight)}
             onClick={() => {
-              setMapInitially(false);
-              if (nightProof && availableNight) { setNight(availableNight); return; }
+              if (nightProof && availableNight) { setMapInitially(false); setNight(availableNight); return; }
               void inspect();
             }}
           >

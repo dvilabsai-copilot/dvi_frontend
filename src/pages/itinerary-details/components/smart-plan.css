@@ -321,6 +321,9 @@
 .sa-option-head {
   margin-bottom: 7px;
 }
+.sa-option-map {
+  margin-inline-start: auto;
+}
 .sa-option-number,
 .sa-option-state {
   border-radius: 16px;
