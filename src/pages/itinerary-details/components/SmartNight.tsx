@@ -4,7 +4,7 @@ import { ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { elasticSmartAdd, type ElasticOpen } from '@/services/elasticSmartAdd';
-import type { NightOffer, NightPreview, NightReceipt, NightRequest } from '@/services/elasticSmartAddContract';
+import type { NightOffer, NightPreview, NightPriceComparison, NightReceipt, NightRequest } from '@/services/elasticSmartAddContract';
 import { Timeline, Margin, Photo } from './SmartPlan';
 import { dateLabel, duration, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
 import { MapBoundary } from './ElasticExactReview';
@@ -203,6 +203,35 @@ export function NightChoice({
   );
 }
 
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+
+function ExtraNightCosts({ pricing }: { pricing: NightPriceComparison }) {
+  const { hotel, vehicle } = pricing;
+  const rows = [
+    ...(hotel?.before != null ? [{ name: 'Hotels · same package', before: hotel.before, after: hotel.after }] : []),
+    ...(vehicle ? [{ name: 'Vehicle', ...vehicle }] : []),
+  ];
+  return <section aria-label="Extra-night cost" className="sa-card my-3 space-y-2">
+    <h3>Extra-night cost</h3>
+    {hotel && <p>{dateLabel(hotel.addedNight.date)} · {hotel.addedNight.name} · <strong>{inr.format(hotel.addedNight.amount)}</strong> for the added night.</p>}
+    {!!rows.length && <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead><tr>
+          <th scope="col">Charge</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th>
+        </tr></thead>
+        <tbody>{rows.map(row => <tr key={row.name} className="border-t">
+          <th scope="row" className="py-2 font-medium">{row.name}</th>
+          <td>{inr.format(row.before)}</td><td>{inr.format(row.after)}</td><td>{inr.format(row.after - row.before)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {hotel?.before != null && vehicle && <p className="font-semibold">Hotel and vehicle change · {inr.format(
+      hotel.after - hotel.before + vehicle.after - vehicle.before
+    )}</p>}
+    {hotel && hotel.before == null && <p className="text-sm">The previous itinerary has no verified rates for this same hotel package.</p>}
+  </section>;
+}
+
 export function NightReview({
   plan,
   route,
@@ -323,8 +352,9 @@ export function NightReview({
               {error && <p role="alert">{error}</p>}
               {!restored && receipt && <>
                 <NightChanges offer={{ ...offer, pendingAdmissions: receipt.pendingAdmissions ?? offer.pendingAdmissions }} saved />
+                {receipt.priceComparison && <ExtraNightCosts pricing={receipt.priceComparison} />}
                 {receipt.overallCost && <p className="sa-line px-3 py-2 font-semibold">Saved quote total · {
-                  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(receipt.overallCost))
+                  inr.format(Number(receipt.overallCost))
                 }</p>}
               </>}
               {savedDay && saved && (
