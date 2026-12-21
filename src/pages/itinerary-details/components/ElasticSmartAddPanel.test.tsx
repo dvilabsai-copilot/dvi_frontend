@@ -61,6 +61,23 @@ function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<El
   return commitElastic;
 }
 
+it('shows inserted and restored hotspots alongside the removed visit before Apply', async () => {
+  showPanel([{
+    ...current, status: 'needs_consent', restored: [11], evidenceCodes: ['REPLACEMENT_HISTORY'],
+    removed: [{ venueId: 12, rowId: 120, routeId: 22, source: 'manual', name: 'Alagar Koyil',
+      reason: 'Reverses the earlier replacement to make room for the requested visit.' }],
+    days: [{ ...today, stops: [
+      { ...today.stops[0], name: 'Thiruparankundram Murugan Temple' },
+      { ...today.stops[0], id: 11, name: 'Meenakshi Amman Temple', start: 531, end: 545 },
+      today.stops[1],
+    ] }],
+  }]);
+  const option = within(await screen.findByRole('region', { name: /Option 1/ }));
+  expect(await option.findByText(/Remove Alagar Koyil/)).toBeVisible();
+  expect(option.getByText(/Insert Thiruparankundram Murugan Temple/)).toBeVisible();
+  expect(option.getByText(/Restore Meenakshi Amman Temple/)).toBeVisible();
+});
+
 it('opens the clicked option map in a separate popup and preserves the selected option', async () => {
   const commit = showPanel([current, timing]);
   const first = await screen.findByRole('region', { name: /Option 1/ });

@@ -76,6 +76,18 @@ export function Changes({ option, labels, omissionAction }: { option: PlanOption
           {r.oldStart != null && r.oldEnd != null && ` (${clock(r.oldStart)}–${clock(r.oldEnd)})`} · {r.reason}
         </p>
       ))}
+      {option.evidenceCodes.includes('REPLACEMENT_HISTORY') && option.days.flatMap(day => day.stops.flatMap(stop => {
+        const id = stop.venueId ?? stop.id;
+        if (id === null) return [];
+        const restored = option.restored?.includes(id);
+        if (!restored && (!option.included.includes(id) || labels.existing.includes(id))) return [];
+        return [<p className="sa-notice" key={id}>
+          {restored ? 'Restore' : 'Insert'} {stop.name} · Day {day.day} · {clock(stop.start)}–{clock(stop.end)}
+        </p>];
+      }))}
+      {option.restorationOmissions?.map(stop => (
+        <p className="sa-notice" key={stop.venueId}>Couldn’t restore {stop.name} · {stop.reason}</p>
+      ))}
       {!!option.omitted.length && (
         <p className="sa-notice">
           {option.evidenceCodes.includes('FIFO') ? 'Oldest eligible request proposed for removal' : 'Left out'} ·{' '}
