@@ -15,7 +15,6 @@ import { SmartAddTimeline } from './SmartAddTimeline';
 
 type Offer = NightOffer & { fingerprint: string };
 const nightTitle = 'Add 1 Night (Recommended for Leisure)';
-const routePreviewStatus = 'Route preview · Hotel checks on Apply';
 type NightConflict = { group: number | null; day?: number; date?: string; message: string };
 
 function nightApplyBlock(error: unknown) {
@@ -111,7 +110,7 @@ export function NightChoice({
         <span className="sa-option-number">Option 3</span>
         <strong>{nightTitle}</strong>
         <span className="sa-option-state">{expired ? 'Quote expired' : result ? 'reason' in result
-          ? 'Unavailable' : admissionPending ? 'Admission pending' : routePreviewStatus : 'Preview available'}</span>
+          ? 'Unavailable' : admissionPending ? 'Admission pending' : 'Routes verified' : 'Preview available'}</span>
       </label>
       <div className="sa-line flex-wrap gap-2 rounded-lg bg-pink-50 p-2">
         <BedDouble size={18} aria-hidden />
@@ -380,7 +379,7 @@ export function NightReview({
         <div className="sa-summary">
           <CalendarDays size={19} /> {dateLabel(day?.date)}
           <strong>Option 3 · {nightTitle}</strong>
-          <small>{applyBlock ? 'Hotel route check failed' : admissionPending ? 'Admission pending' : routePreviewStatus}</small>
+          <small>{applyBlock ? 'Hotel route check failed' : admissionPending ? 'Timing fits · Admission pending' : 'Routes verified'}</small>
         </div>
         <NightChanges offer={offer} />
         {offer.days.length > 1 && (

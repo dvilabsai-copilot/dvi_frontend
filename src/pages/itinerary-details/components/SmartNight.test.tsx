@@ -136,11 +136,11 @@ it('shows each failed hotel option and disallows an identical Apply retry', asyn
       labels={{ names: {}, photos: {}, confirmed: [], existing: [] }} requested={[]} edit={vi.fn()} back={vi.fn()} />;
   }
   render(<Dialog open><DialogContent><Review /></DialogContent></Dialog>);
-  fireEvent.click(screen.getByRole('button', { name: 'Apply', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply$/ }));
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Hotel option 2 · Arrival misses the saved visit.');
   expect(alert).toHaveTextContent('Hotel option 4 · Pickup misses the opening window.');
   expect(screen.getByText('Hotel route check failed')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Apply$/ })).toBeDisabled();
   request.mockRestore();
 });
