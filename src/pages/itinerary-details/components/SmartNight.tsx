@@ -36,6 +36,9 @@ function NightChanges({ offer, saved = false }: { offer: NightOffer; saved?: boo
       {offer.pendingAdmissions.map(visit => <p key={visit.date + '/' + visit.id}>{visit.name} · {dateLabel(visit.date)}</p>)}
       <p>Confirm admission separately before the visit.</p>
     </div>}
+    {!saved && offer.departurePickupFloor !== undefined && (
+      <p className="text-sm">If the rebuilt hotel changes driving time, Apply may move airport-day pickup as early as {clock(offer.departurePickupFloor)} to keep the required airport arrival margin.</p>
+    )}
   </>;
 }
 
