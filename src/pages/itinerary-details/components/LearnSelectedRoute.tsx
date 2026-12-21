@@ -27,7 +27,7 @@ export function LearnSelectedRoute({ context, selection: saved }: { context: Lea
     legacy;
   const total = new Set(selection.selected.map(stop => stop.id)).size + selection.rejected.length;
   const replayed = selection.selected.some(stop => stop.replayed);
-  const missing = selection.selected.filter(stop => stop.originalReasonMissing && !stop.replayed).length;
+  const missing = selection.selected.filter(stop => stop.originalReasonMissing && !stop.replayed && !stop.nightDecision).length;
   const prior = selection.history[0]?.changed ? selection.history[0] : null;
   const url = `itineraries/hotspot-scenario-md/${encodeURIComponent(context.quoteId)}/map/${context.day}`;
   return <div className="space-y-4">
@@ -53,6 +53,7 @@ export function LearnSelectedRoute({ context, selection: saved }: { context: Lea
         <h3 className="font-semibold">Decision history · Day {context.day}</h3>
         <span className="text-slate-600">{unknown ? total + " selected" : <> {total} {total === 1 ? "hotspot" : "hotspots"} · {total - selection.rejected.length} selected · {selection.rejected.length} not selected</>}</span>
       </header>
+      {selection.nightRouteDecision && <p className="rounded-lg bg-violet-50 px-3 py-2">{selection.nightRouteDecision}</p>}
       {selection.skipCheckAt && <p className="rounded-lg bg-violet-50 px-3 py-2 text-violet-950">
         <strong>Saved route check</strong> · {new Date(selection.skipCheckAt).toLocaleString("en-IN", {
           timeZone:"Asia/Kolkata", dateStyle:"medium", timeStyle:"short" })} IST.
@@ -98,6 +99,7 @@ export function LearnSelectedRoute({ context, selection: saved }: { context: Lea
           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-violet-100 text-xs font-semibold text-violet-900">{i+1}</span>
           <div><strong>{stop.name}</strong>{stop.locked && " · Protected"}
             {stop.admissionPending && <AdmissionPendingNotice />}
+            {stop.nightDecision && <p className="mt-1 text-slate-700">{stop.nightDecision}</p>}
             {stop.score != null && <span className="ml-2 text-xs text-slate-500">Score {stop.score}</span>}
             {!!stop.reason && <p className="mt-1 text-slate-700">{stop.reason}</p>}
             {!!stop.details?.length && <p className="mt-1 text-xs leading-5 text-slate-600">{stop.details.join(" · ")}</p>}

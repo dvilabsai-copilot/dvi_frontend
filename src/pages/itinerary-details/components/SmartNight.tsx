@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BedDouble, CalendarDays, Loader2, Sparkles } from 'lucide-react';
+import { ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { elasticSmartAdd, type ElasticOpen } from '@/services/elasticSmartAdd';
@@ -14,6 +15,16 @@ import { SmartAddTimeline } from './SmartAddTimeline';
 
 type Offer = NightOffer & { fingerprint: string };
 const nightTitle = 'Add 1 Night (Recommended for Leisure)';
+type NightConflict = { group: number | null; day?: number; date?: string; message: string };
+
+function nightApplyBlock(error: unknown) {
+  if (!(error instanceof ApiError)) return;
+  const payload = error.payload as { code?: string; message?: string; details?: { conflicts?: NightConflict[] } } | null;
+  if (payload?.code === 'SMART_ADD_NIGHT_HOTEL_ROUTE' && Array.isArray(payload.details?.conflicts)) {
+    return { message: payload.message || 'The hotel options could not be fitted into the revised itinerary.',
+      conflicts: payload.details.conflicts };
+  }
+}
 
 function NightChanges({ offer, saved = false }: { offer: NightOffer; saved?: boolean }) {
   return <>
@@ -22,7 +33,7 @@ function NightChanges({ offer, saved = false }: { offer: NightOffer; saved?: boo
     </ul>}
     {!!offer.pendingAdmissions?.length && <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
       <strong>Admission pending</strong>
-      {offer.pendingAdmissions.map(visit => <p key={visit.id}>{visit.name} · {dateLabel(visit.date)}</p>)}
+      {offer.pendingAdmissions.map(visit => <p key={visit.date + '/' + visit.id}>{visit.name} · {dateLabel(visit.date)}</p>)}
       <p>Confirm admission separately before the visit.</p>
     </div>}
   </>;
@@ -220,6 +231,7 @@ export function NightReview({
 }) {
   const [receipt, setReceipt] = useState<NightReceipt>();
   const [error, setError] = useState('');
+  const [applyBlock, setApplyBlock] = useState<ReturnType<typeof nightApplyBlock>>();
   const [saved, setSaved] = useState<ElasticOpen>();
   const [restored, setRestored] = useState(false);
   const [expired, setExpired] = useState(Date.parse(offer.expiresAt) <= Date.now());
@@ -245,7 +257,7 @@ export function NightReview({
   }
 
   async function submit(action: 'apply' | 'undo' | 'refresh') {
-    if (active.current || busy || (action === 'apply' && (receipt || expired || !offer.routePlan)) ||
+    if (active.current || busy || (action === 'apply' && (receipt || expired || applyBlock || !offer.routePlan)) ||
         (action !== 'apply' && !receipt)) return;
     active.current = true;
     setBusy(true);
@@ -267,7 +279,14 @@ export function NightReview({
         await readSaved(receipt!, restored);
       }
     } catch (error) {
-      setError(error instanceof Error && error.message ? error.message : 'The itinerary could not be refreshed. Try again.');
+      const block = action === 'apply' ? nightApplyBlock(error) : undefined;
+      setError(block?.message || (error instanceof Error && error.message ? error.message : 'The itinerary could not be refreshed. Try again.'));
+      setApplyBlock(block);
+      if (block) {
+        const first = block.conflicts[0];
+        const index = offer.days.findIndex(day => first?.date ? day.date === first.date : day.day === first?.day);
+        if (index >= 0) setDayIndex(index);
+      }
     } finally {
       active.current = false;
       setBusy(false);
@@ -299,7 +318,12 @@ export function NightReview({
           {busy ? <p role="status" className="sa-line p-5"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Rebuilding and refreshing your itinerary…</p> : (
             <>
               {error && <p role="alert">{error}</p>}
-              {!restored && receipt && <NightChanges offer={offer} saved />}
+              {!restored && receipt && <>
+                <NightChanges offer={{ ...offer, pendingAdmissions: receipt.pendingAdmissions ?? offer.pendingAdmissions }} saved />
+                {receipt.overallCost && <p className="sa-line px-3 py-2 font-semibold">Saved quote total · {
+                  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(receipt.overallCost))
+                }</p>}
+              </>}
               {savedDay && saved && (
                 <>
                   <nav className="sa-line mb-3" aria-label="Saved itinerary dates">
@@ -341,12 +365,21 @@ export function NightReview({
         </div>
         <strong className="sa-pill">{error ? 'Apply failed' : expired ? 'Preview expired' : 'Route preview'}</strong>
       </header>
-      {error && <p role="alert" className="mx-4 mt-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-900">{error}</p>}
+      {error && <div role="alert" className="mx-4 mt-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-900">
+        <p>{error}</p>
+        {!!applyBlock?.conflicts.length && <>
+          <ul className="mt-1 list-inside list-disc">
+            {applyBlock.conflicts.map((conflict, index) =>
+              <li key={index}>{conflict.group != null && `Hotel option ${conflict.group} · `}{conflict.message}</li>)}
+          </ul>
+          <p className="mt-2">Return to Options to check a fresh preview after changing the saved timing or hotel.</p>
+        </>}
+      </div>}
       <div className="sa-scroll">
         <div className="sa-summary">
           <CalendarDays size={19} /> {dateLabel(day?.date)}
           <strong>Option 3 · {nightTitle}</strong>
-          <small>{admissionPending ? 'Timing fits · Admission pending' : 'Routes verified'}</small>
+          <small>{applyBlock ? 'Hotel route check failed' : admissionPending ? 'Timing fits · Admission pending' : 'Routes verified'}</small>
         </div>
         <NightChanges offer={offer} />
         {offer.days.length > 1 && (
@@ -402,7 +435,7 @@ export function NightReview({
         {expired && <strong>Preview expired</strong>}
         <Button variant="outline" onClick={back}>Back to Options</Button>
         <Button variant="outline" onClick={edit}>Edit Manually</Button>
-        <Button disabled={expired || !offer.routePlan} className="sa-primary" onClick={() => void submit('apply')}>Apply</Button>
+        <Button disabled={expired || !!applyBlock || !offer.routePlan} className="sa-primary" onClick={() => void submit('apply')}>Apply</Button>
       </footer>
     </section>
   );

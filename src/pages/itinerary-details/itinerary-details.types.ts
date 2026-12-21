@@ -862,6 +862,7 @@ export type ItineraryDetailsResponse = {
   selectedHotelGroupType?: number | null;
   quoteRevision?: {
     historical: boolean;
+    extraNightUndo?: import('@/services/elasticSmartAddContract').NightUndoReceipt;
     entries: Array<{
       quoteId: string;
       number: number;
