@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
+import { ApiError } from '@/lib/api';
 import { NightChoice, NightReview } from './SmartNight';
 import type { ElasticOpen } from '@/services/elasticSmartAdd';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -119,5 +120,27 @@ it('keeps the exact Apply failure visible above the route preview', async () => 
   expect(alert.closest('.sa-scroll')).toBeNull();
   expect(screen.getByText('Apply failed')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Undo revision' })).toBeNull();
+  request.mockRestore();
+});
+
+it('shows each failed hotel option and disallows an identical Apply retry', async () => {
+  const request = vi.spyOn(elasticSmartAdd, 'applyNight').mockRejectedValue(new ApiError('Route check failed.', 409, {
+    code: 'SMART_ADD_NIGHT_HOTEL_ROUTE', message: 'The revised hotel routes could not be fitted.',
+    details: { conflicts: [{ group: 2, date: '2026-12-19', day: 1, message: 'Arrival misses the saved visit.' },
+      { group: 4, date: '2026-12-20', day: 2, message: 'Pickup misses the opening window.' }] },
+  }));
+  const { useState } = await import('react');
+  function Review() {
+    const [busy, setBusy] = useState(false);
+    return <NightReview plan={12} route={25} offer={offer} proof={proof} quote="QA" busy={busy} setBusy={setBusy}
+      labels={{ names: {}, photos: {}, confirmed: [], existing: [] }} requested={[]} edit={vi.fn()} back={vi.fn()} />;
+  }
+  render(<Dialog open><DialogContent><Review /></DialogContent></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply', exact: true }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Hotel option 2 · Arrival misses the saved visit.');
+  expect(alert).toHaveTextContent('Hotel option 4 · Pickup misses the opening window.');
+  expect(screen.getByText('Hotel route check failed')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
   request.mockRestore();
 });
