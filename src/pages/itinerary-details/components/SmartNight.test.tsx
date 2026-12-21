@@ -72,7 +72,12 @@ it('shows moved visits and pending admission while allowing planning Apply', asy
 });
 
 it('keeps the review open through rebuild, selects the saved added day, and refreshes again after Undo', async () => {
-  const receipt = { child: 13, quote: 'QA-V1', operationId: 'operation', addedRoute: 42 };
+  const receipt = { child: 13, quote: 'QA-V1', operationId: 'operation', addedRoute: 42, overallCost: '92284.00',
+    priceComparison: {
+      hotel: { before: 65088.49, after: 73516.74, addedNight: { date: '2026-12-20', name: 'Pagoda Resorts', amount: 8428.23 } },
+      vehicle: { before: 16214.5, after: 18767.05 },
+    },
+  };
   const savedDay = { routeId: 42, day: 2, date: '2026-12-20', pickup: 'Hill Town', destination: 'Hill Town',
     target: 1180, deadline: 1200, margin: 20, arrival: 900, timeline: [], warnings: [] };
   const request = vi.spyOn(elasticSmartAdd, 'applyNight').mockResolvedValue(receipt);
@@ -92,6 +97,11 @@ it('keeps the review open through rebuild, selects the saved added day, and refr
   expect(screen.getByRole('status')).toHaveTextContent('Rebuilding');
   expect(await screen.findByRole('heading', { name: 'Itinerary updated' })).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('Admission pending');
+  const costs = within(screen.getByRole('region', { name: 'Extra-night cost' }));
+  expect(costs.getByText(/Pagoda Resorts/)).toHaveTextContent('₹8,428.23');
+  expect(costs.getByRole('row', { name: /Hotels.*same package/ })).toHaveTextContent('₹8,428.25');
+  expect(costs.getByRole('row', { name: /Vehicle/ })).toHaveTextContent('₹2,552.55');
+  expect(costs.getByText(/Hotel and vehicle change/)).toHaveTextContent('₹10,980.80');
   expect(screen.getByRole('button', { name: 'Day 2 · 20 Dec 2026' })).toHaveAttribute('aria-pressed', 'true');
   expect(request).toHaveBeenCalledOnce();
   expect(request).toHaveBeenCalledWith(12, 25, expect.objectContaining({ routePlan }));
@@ -99,6 +109,7 @@ it('keeps the review open through rebuild, selects the saved added day, and refr
   fireEvent.click(screen.getByRole('button', { name: 'Undo revision' }));
   expect(await screen.findByRole('heading', { name: 'Previous itinerary restored' })).toBeVisible();
   expect(screen.queryByText('Admission pending')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Extra-night cost' })).toBeNull();
   expect(open).toHaveBeenNthCalledWith(2, 12, 25, expect.objectContaining({ mode: 'stay' }), expect.any(AbortSignal));
   expect(undo).toHaveBeenCalledWith(12, 25, receipt);
   vi.restoreAllMocks();
