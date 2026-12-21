@@ -33,8 +33,8 @@ function TimePickerStub({ value, onChange, disabled }: {
   return <input aria-label="Timings" value={value} disabled={disabled} onChange={e => onChange(e.target.value)} />;
 }
 
-function Harness({ hidden = true, isEdit = false, initialHours = hours(), loading = false }: {
-  hidden?: boolean; isEdit?: boolean; initialHours?: Days; loading?: boolean;
+function Harness({ hidden = true, isEdit = false, initialHours = hours(), loading = false, canEditDisclaimer = true }: {
+  hidden?: boolean; isEdit?: boolean; initialHours?: Days; loading?: boolean; canEditDisclaimer?: boolean;
 }) {
   const [form, setForm] = useState<any>({
     name: '', type: null, priority: 0, description: '', landmark: '', address: '',
@@ -63,7 +63,7 @@ function Harness({ hidden = true, isEdit = false, initialHours = hours(), loadin
     setSpecialDateForm: vi.fn(), handleSaveSpecialDate: vi.fn(), handleCancelSpecialDate: vi.fn(),
     handleSubmit: vi.fn((e: FormEvent) => e.preventDefault()),
     timingSaving: false, saveOpeningHoursOnly: vi.fn(),
-    hideAdminAccountsHotspotFields: hidden,
+    hideAdminAccountsHotspotFields: hidden, canEditDisclaimer,
   };
   return <>
     <HotspotFormView context={context} />
@@ -72,10 +72,10 @@ function Harness({ hidden = true, isEdit = false, initialHours = hours(), loadin
 }
 
 function mount({ path = '/hotspots/new', hidden = true, isEdit = false,
-  initialHours = hours(), loading = false }:
-  { path?: string; hidden?: boolean; isEdit?: boolean; initialHours?: Days; loading?: boolean } = {}) {
+  initialHours = hours(), loading = false, canEditDisclaimer = true }:
+  { path?: string; hidden?: boolean; isEdit?: boolean; initialHours?: Days; loading?: boolean; canEditDisclaimer?: boolean } = {}) {
   return render(<MemoryRouter initialEntries={[path]}>
-    <Harness hidden={hidden} isEdit={isEdit} initialHours={initialHours} loading={loading} />
+    <Harness hidden={hidden} isEdit={isEdit} initialHours={initialHours} loading={loading} canEditDisclaimer={canEditDisclaimer} />
   </MemoryRouter>);
 }
 
@@ -92,6 +92,21 @@ beforeEach(() => {
 afterEach(() => { document.getElementById('dvi-hotspot-add-header-slot')?.remove(); });
 
 describe('Hotspot Add Form: header, role isolation, Monday All Days', () => {
+  it.each([false, true])('shows an optional disclaimer for admin on Add/Edit (edit=%s)', (isEdit) => {
+    mount({ path: isEdit ? '/hotspots/123/edit' : '/hotspots/new', isEdit });
+    const field = screen.getByLabelText('Hotspot Disclaimer (Optional)');
+    expect(field).not.toBeRequired();
+    expect(field).toHaveValue('');
+    fireEvent.change(field, { target: { value: 'Remove footwear' } });
+    expect(currentState()).toMatchObject({ disclaimer: 'Remove footwear' });
+    fireEvent.change(field, { target: { value: '' } });
+    expect(currentState()).toMatchObject({ disclaimer: '' });
+  });
+  it('does not expose the disclaimer editor to other roles', () => {
+    mount({ canEditDisclaimer: false });
+    expect(screen.queryByLabelText('Hotspot Disclaimer (Optional)')).not.toBeInTheDocument();
+  });
+
   it('associates all five portal inputs with the real form and keeps native required validation', async () => {
     mount();
     const form = document.getElementById('dvi-hotspot-add-form') as HTMLFormElement;

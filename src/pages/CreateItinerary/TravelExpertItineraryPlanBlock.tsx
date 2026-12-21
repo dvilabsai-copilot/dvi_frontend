@@ -32,6 +32,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -800,6 +801,10 @@ const handleConfirmTransportEarlyArrival = () => {
   setIsTransportEarlyArrivalDialogOpen(false);
 };
 
+const centeredCabsCalendar = pageMode === "create-itinerary" && itineraryPreference === "vehicle";
+const TripDatesRoot = centeredCabsCalendar ? Dialog : Popover;
+const TripDatesTrigger = centeredCabsCalendar ? DialogTrigger : PopoverTrigger;
+const TripDatesContent = centeredCabsCalendar ? DialogContent : PopoverContent;
 const isTravelExpertCabsDatePicker = Boolean(travelExpertCabs || pageMode === "smart-booking" || (isTravelExpertPartnerField && itineraryPreference === "both"));
 const {
   isTripDatesOpen,
@@ -1448,7 +1453,7 @@ const transportRouting = useTransportTripRouting({
  } data-dvi-te-tours-tight={showTravelExpertToursCounters ? "true" : undefined}
     className="border border-[#efdef8] rounded-lg bg-white shadow-none" data-dvi-te-tours-style={showTravelExpertToursCounters ? "true" : undefined}>
       {/* DVI_FLOATING_TRIP_DURATION_V3 */}
-      {pageMode === "create-itinerary" && (<TripDurationBalloons arrivalDate={tripStartDate} departureDate={tripEndDate} />)}
+      {pageMode === "create-itinerary" && !isTravelExpertHotelMode && (<TripDurationBalloons arrivalDate={tripStartDate} departureDate={tripEndDate} />)}
 
 
         {/* DVI_TE_TOURS_STRIP_ONLY_V3: Hide original duplicate inputs only on Tours. */}
@@ -2637,11 +2642,11 @@ compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} optio
       data-field="tripEndDate"
     >
       <Label className="text-sm block mb-1">Trip Dates <span className="dvi-required-star">*</span></Label>
-<Popover
+<TripDatesRoot
    open={isTripDatesOpen}
    onOpenChange={handleTripDatesOpenChange}
 >
-  <PopoverTrigger asChild>
+  <TripDatesTrigger asChild>
     <Button
       variant="outline"
       className={`w-full justify-start h-9 text-left font-normal ${
@@ -2659,30 +2664,33 @@ compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} optio
         "DD/MM/YYYY"
       )}
     </Button>
-  </PopoverTrigger>
+  </TripDatesTrigger>
 
-<PopoverContent
-  data-dvi-trip-dates="true"
-  data-dvi-te-cabs-calendar={isTravelExpertCabsDatePicker ? "true" : undefined}
-  side="bottom"
-  align="end"
-  sideOffset={4}
-  avoidCollisions={true}
-  collisionPadding={8}
-  className="
-    z-[9999]
-    w-auto
-    max-w-[calc(100vw-1rem)]
-    overflow-y-auto
-    overflow-x-hidden
-    p-0
-    bg-white
-    border
-    border-[#e5d7f6]
-    rounded-xl
-    shadow-xl
-  "
+<TripDatesContent
+  {...(centeredCabsCalendar ? {
+    overlayClassName: "z-[9998] bg-slate-950/50",
+    className: "z-[9999] w-[min(660px,calc(100vw-20px))] max-w-[calc(100vw-20px)] sm:max-w-[660px] max-h-[calc(100dvh-20px)] gap-0 overflow-y-auto rounded-xl border border-[#dbeafe] bg-white p-3 shadow-2xl",
+  } : {
+    "data-dvi-trip-dates": "true",
+    "data-dvi-te-cabs-calendar": isTravelExpertCabsDatePicker ? "true" : undefined,
+    side: "bottom" as const, align: "end" as const, sideOffset: 4,
+    avoidCollisions: true, collisionPadding: 8,
+    className: "z-[9999] w-auto max-w-[calc(100vw-1rem)] overflow-y-auto overflow-x-hidden p-0 bg-white border border-[#e5d7f6] rounded-xl shadow-xl",
+  })}
 >
+{centeredCabsCalendar && <DialogTitle className="sr-only">Select trip dates</DialogTitle>}
+
+{centeredCabsCalendar ? (
+  <div className="border-b border-slate-100 px-2 pb-3 pt-2">
+    <div className="pr-6 text-sm font-semibold text-[#44375f]">Select trip dates</div>
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#7139b2]" aria-live="polite">
+      <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1">Arrival: {previewArrivalDateLabel}</span>
+      <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1">Departure: {previewDepartureDateLabel}</span>
+      <span className="rounded-full bg-[#f3ebff] px-2.5 py-1">{previewNoOfNights} Nights</span>
+      <span className="rounded-full bg-[#f3ebff] px-2.5 py-1">{tripStartDateObj ? previewNoOfDays : 0} Days</span>
+    </div>
+  </div>
+) : (
  <div className="dvi-trip-date-header border-b border-[#efe7fb] bg-white px-3 py-3">
   <div className="mb-2 text-sm font-medium text-[#4a4260]">
     {tripStartDateObj && !tripEndDateObj ? "Select departure date" : "Select trip dates"}
@@ -2702,6 +2710,8 @@ compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} optio
     </div>
   </div>
 </div>
+
+)}
 
    <Calendar
   mode="range"
@@ -2868,8 +2878,8 @@ day:
        Confirm Dates
      </Button>
    </div>
-   </PopoverContent>
-</Popover>
+   </TripDatesContent>
+</TripDatesRoot>
 
       {(validationErrors?.tripStartDate || validationErrors?.tripEndDate) && (
         <p className="mt-1 text-xs text-red-500">

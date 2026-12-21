@@ -10,7 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { AgentAPI } from "@/services/agentService";
 import type { AgentListRow } from "@/types/agent";
-import { api } from "@/lib/api";
+import { api, isImpersonationBrowserSession } from "@/lib/api";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import { LoginAsUserButton } from "@/components/auth/LoginAsUserButton";
 
 import {
@@ -107,6 +109,7 @@ const isAdmin =
   getAuthenticatedRole() ===
   1;
 
+const showWallet = getAuthenticatedRoleId() === USER_ROLES.ADMIN && !isImpersonationBrowserSession();
 const [rows, setRows] =
   useState<AgentListRow[]>([]);
 
@@ -167,7 +170,7 @@ const [search, setSearch] =
       setLoading(true);
 
       // 1) Get table rows (uses AgentAPI.list which prefers /agents/full)
-      const data = await AgentAPI.list();
+      const data = await (showWallet ? AgentAPI.listWithWallet() : AgentAPI.list());
       setRows(data);
       setFiltered(data);
 
@@ -177,11 +180,15 @@ const [search, setSearch] =
       }
       setLoginEnabled(map);
     } catch (err: any) {
+      if (showWallet) {
+        setRows(previous => previous.map(row => ({ ...row, walletBalance: null })));
+        setFiltered(previous => previous.map(row => ({ ...row, walletBalance: null })));
+      }
       toast.error(err?.message || "Failed to load agents");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showWallet]);
 
   useEffect(() => {
     void load();
@@ -541,17 +548,18 @@ return (
                 <TableHead>STATE</TableHead>
                 <TableHead>NATIONALITY</TableHead>
                 <TableHead>SUBSCRIPTION TITLE</TableHead>
+                {showWallet && <TableHead className="text-right whitespace-nowrap">Wallet Bal.</TableHead>}
                 <TableHead>ACCOUNT LOGIN</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={11}>Loading…</TableCell>
+                  <TableCell colSpan={showWallet ? 12 : 11}>Loading…</TableCell>
                 </TableRow>
               ) : paginated.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={11}>No agents found</TableCell>
+                  <TableCell colSpan={showWallet ? 12 : 11}>No agents found</TableCell>
                 </TableRow>
               ) : (
                 paginated.map((r, idx) => {
@@ -629,6 +637,14 @@ return (
                       <TableCell>{show(r.state)}</TableCell>
                       <TableCell>{show(r.nationality)}</TableCell>
                       <TableCell>{show(r.subscriptionType)}</TableCell>
+
+                      {showWallet && (
+                        <TableCell className="text-right whitespace-nowrap font-semibold tabular-nums" data-agent-wallet-id={r.id}>
+                          {typeof r.walletBalance === "number" && Number.isFinite(r.walletBalance)
+                            ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(r.walletBalance)
+                            : "—"}
+                        </TableCell>
+                      )}
 
                       {/* Toggle */}
                       <TableCell>

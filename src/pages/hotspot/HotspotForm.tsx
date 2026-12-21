@@ -63,6 +63,7 @@ export default function HotspotForm() {
   const { id } = useParams();
   const isEdit = !!id;
   const hotspotRoleId = getAuthenticatedRoleId();
+  const canEditDisclaimer = hotspotRoleId === USER_ROLES.ADMIN;
   const hideAdminAccountsHotspotFields = hotspotRoleId === USER_ROLES.ADMIN || hotspotRoleId === USER_ROLES.ACCOUNTS || isTravelExpertUIAccount(); // DVI HOTSPOT SA ACCOUNTS HIDE V2; DVI HOTSPOT TE PARITY V9
   type FitHereReturnContext = {
     returnTo: string;
@@ -85,6 +86,7 @@ export default function HotspotForm() {
     type: null,
     priority: 0,
     description: "",
+    disclaimer: canEditDisclaimer ? "" : undefined,
     landmark: "",
     address: "",
     adultCost: 0,
@@ -224,6 +226,7 @@ useEffect(() => {
         type: p.hotspot_type,
         priority: p.hotspot_priority ?? 0,
         description: p.hotspot_description ?? "",
+        disclaimer: canEditDisclaimer ? p.hotspot_disclaimer ?? "" : undefined,
         landmark: p.hotspot_landmark ?? "",
         address: p.hotspot_address ?? "",
         adultCost: Number(p.hotspot_adult_entry_cost ?? 0),
@@ -662,7 +665,7 @@ function handleDeleteSpecialDate(id: number) {
     DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay,
     handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm,
     setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit,
-    hideAdminAccountsHotspotFields,
+    hideAdminAccountsHotspotFields, canEditDisclaimer,
   };
   return <HotspotFormView context={hotspotFormViewContext} />;
 }

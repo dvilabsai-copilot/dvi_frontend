@@ -19,7 +19,10 @@ body:has([role="dialog"][data-state="open"]) .dvi-floating-duration {visibility:
 @media(prefers-reduced-motion:reduce){.dvi-floating-duration__assembly{animation:none}}
 
 @media (min-width: 768px) {
+  .dvi-floating-duration,
   .dvi-floating-duration--hotel {
-    top: calc(49% - 110px);
+    top: 112px;
+    right: 24px;
+    transform: none;
   }
 }

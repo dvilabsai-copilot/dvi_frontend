@@ -44,6 +44,7 @@ export type AttractionSegment = {
   type: "attraction";
   name: string;
   description: string;
+  disclaimer?: string | null;
   visitTime: string; // "06:45 AM - 08:45 AM"
   duration: string; // "2 Hours"
   priority?: number;
@@ -129,6 +130,7 @@ export type AvailableHotspot = {
   name: string;
   amount: number;
   description: string;
+  disclaimer?: string | null;
   timeSpend: number;
   /** Exact hotspot visit duration from the master record, in minutes. */
   durationMinutes?: number;

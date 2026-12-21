@@ -47,6 +47,7 @@ export interface AgentListRow {
    */
   roleId?: number | null;
   loginEnabled?: boolean;
+  walletBalance?: number | null;
 }
 export interface AgentStaff {
   id: number;
