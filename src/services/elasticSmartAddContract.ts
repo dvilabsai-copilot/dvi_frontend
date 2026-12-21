@@ -69,6 +69,8 @@ export type ElasticOption = {
   status: 'verified' | 'needs_consent' | 'provisional';
   included: number[];
   omitted: number[];
+  restored?: number[];
+  restorationOmissions?: { venueId: number; name: string; reason: string }[];
   omissionReasons?: ElasticOmissionReason[];
   removed: ElasticRemoval[];
   moves: ElasticMove[];

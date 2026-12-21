@@ -281,7 +281,7 @@ export function ElasticExactReview({
             </p>
           ))}
           {option && <Changes option={{
-            ...option, legacyRetiming: review.legacyRetiming, legacyRetimings: review.legacyRetimings,
+            ...option, days: review.days, legacyRetiming: review.legacyRetiming, legacyRetimings: review.legacyRetimings,
             omissionReasons: review.omissionReasons ?? option.omissionReasons,
           }} labels={places} />}
           {review.price && (
