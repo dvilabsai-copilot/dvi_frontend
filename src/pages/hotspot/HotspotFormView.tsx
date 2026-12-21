@@ -682,6 +682,19 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                 rows={3}
                 required
                className={hideAdminAccountsHotspotFields ? "h-[116px] min-h-[116px] resize-y" : undefined}/>
+              {context.canEditDisclaimer && (
+                <div className="mt-3 space-y-2">
+                  <Label htmlFor="hotspot-disclaimer">Hotspot Disclaimer (Optional)</Label>
+                  <Textarea
+                    id="hotspot-disclaimer"
+                    value={form.disclaimer ?? ""}
+                    onChange={(e) => setForm({ ...form, disclaimer: e.target.value })}
+                    placeholder="Enter important visitor information"
+                    rows={3}
+                    maxLength={2000}
+                  />
+                </div>
+              )}
             </div>
           
             {hideAdminAccountsHotspotFields && (<div className="min-w-0">{hotspotFromLocationFieldsV4}</div>)}

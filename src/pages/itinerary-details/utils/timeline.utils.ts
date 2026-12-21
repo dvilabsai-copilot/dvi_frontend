@@ -506,6 +506,12 @@ export const normalizeConfirmedTimelineToSegments = (
           Number(hotspot.id || 0) === hotspotId
         ));
 
+        // Explicit null means the administrator cleared the disclaimer.
+        // Only fall back when a legacy timeline omits the property entirely.
+        const disclaimer = row?.disclaimer !== undefined ? row.disclaimer
+          : availableHotspot?.disclaimer !== undefined ? availableHotspot.disclaimer
+          : existingSegment?.disclaimer;
+
         return {
           type: 'attraction',
           name: String(
@@ -524,6 +530,7 @@ export const normalizeConfirmedTimelineToSegments = (
             availableHotspot?.description ||
             '',
           ),
+          disclaimer: typeof disclaimer === 'string' ? disclaimer.trim() || null : null,
           visitTime: String(row?.visitTime || row?.timeRange || ''),
           duration: formatPreviewDuration(
             row?.duration ||

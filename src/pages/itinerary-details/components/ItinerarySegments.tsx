@@ -398,6 +398,11 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                       {segment.description ?? ""}
                                     </p>
                                   )}
+                                  {typeof segment.disclaimer === "string" && segment.disclaimer.trim() && (
+                                    <p className="mb-2 whitespace-pre-line break-words text-sm font-medium text-red-600">
+                                      Points to be Noted : {segment.disclaimer.trim()}
+                                    </p>
+                                  )}
 
 {guideAssignmentForSegment && (
   <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">

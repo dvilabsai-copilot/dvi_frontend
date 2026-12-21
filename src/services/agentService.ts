@@ -20,6 +20,7 @@ export interface AgentListRow {
   subscriptionType: string;
   roleId?: number | null;
   loginEnabled?: boolean;
+  walletBalance?: number | null;
 }
 export interface Agent {
   id: number;
@@ -116,6 +117,7 @@ type AgentFullItem = {
   subscription_plan_id?: number | null;
   travel_expert_id?: number | null;
   login_enabled?: boolean;
+  cash_wallet_balance?: number | null;
   total_cash_wallet?: number | null;
   total_coupon_wallet?: number | null;
 
@@ -566,8 +568,36 @@ async function tryStaffRequest<T>(request: () => Promise<T>): Promise<T | null> 
   }
 }
 
+/** DVI_ADMIN_AGENT_WALLET_BALANCE: fetch the complete existing result set in bulk, with no individual wallet requests. */
+async function fetchWalletListPages(includeWallet: boolean): Promise<AgentListRow[]> {
+  const limit = 1000;
+  let total: number | undefined;
+  const rows: AgentListRow[] = [];
+  const seen = new Set<number>();
+  for (let page = 0; ; page++) {
+    const result = await api(`/agents/full${includeWallet ? "/wallet" : ""}?limit=${limit}&page=${page}`, { cache: "no-store" }) as { total?: number; data?: AgentFullItem[] };
+    if (typeof result?.total !== "number" || !Number.isSafeInteger(result.total) || result.total < 0 || !Array.isArray(result?.data)) throw new Error("Unable to verify Agent List pagination.");
+    if (total === undefined) total = Number(result.total);
+    if (total !== Number(result.total)) throw new Error("Agent List changed while loading. Refresh to retry.");
+    for (const item of result.data) {
+      const mapped = toListRowFromFullItem(item);
+      if (!Number.isSafeInteger(mapped.id) || mapped.id <= 0 || seen.has(mapped.id)) throw new Error("Unable to verify Agent List rows.");
+      seen.add(mapped.id);
+      rows.push({ ...mapped, walletBalance: includeWallet && typeof item.cash_wallet_balance === "number" && Number.isFinite(item.cash_wallet_balance) ? item.cash_wallet_balance : null });
+    }
+    if (rows.length === total) return rows;
+    if (!result.data.length || rows.length > total || result.data.length < limit) throw new Error("Incomplete Agent List response.");
+  }
+}
+
 /** ========= Public API consumed by your pages ========= */
 export const AgentAPI = {
+  /** Admin-only opt-in. Ordinary consumers never receive wallet balances. */
+  async listWithWallet(): Promise<AgentListRow[]> {
+    try { return await fetchWalletListPages(true); }
+    catch { return fetchWalletListPages(false); }
+  },
+
   /**
    * Fetch list of agents.
    * Prefer the FULL endpoint so your table gets all labels in one go.

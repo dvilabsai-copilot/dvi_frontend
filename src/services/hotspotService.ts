@@ -34,6 +34,7 @@ type FormGetResponse = {
     hotspot_type: string | null;
     hotspot_priority: number | null;
     hotspot_description: string | null;
+    hotspot_disclaimer?: string | null;
     hotspot_landmark: string | null;
     hotspot_address: string | null;
     hotspot_adult_entry_cost?: number | null;
@@ -81,6 +82,7 @@ export type HotspotFormData = {
   type: string | null;
   priority: number;
   description: string;
+  disclaimer?: string;
   landmark: string;
   address: string;
   adultCost: number;
@@ -264,6 +266,7 @@ function hotspotMasterPayload(form: Partial<HotspotFormData>) {
     hotspot_type: form.type ?? null,
     hotspot_priority: form.priority ?? 0,
     hotspot_description: form.description ?? null,
+    ...(form.disclaimer !== undefined ? { hotspot_disclaimer: form.disclaimer.trim() || null } : {}),
     hotspot_landmark: form.landmark ?? null,
     hotspot_address: form.address ?? null,
     hotspot_adult_entry_cost: form.adultCost ?? null,
