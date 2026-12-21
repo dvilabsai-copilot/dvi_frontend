@@ -78,8 +78,25 @@ export type LearnComparison = {
     changes: { name: string; type: string; reason: string }[] }[];
 };
 
-export type LearnMapContext = { quoteId: string; day: number; versions: { id: number; label: string }[] };
+export type RouteMetrics = {
+  km: number | null; driveMinutes: number | null; waitingMinutes: number | null;
+  arrival: number | null; marginMinutes: number | null;
+};
+export type LearnSelection = {
+  nightRouteDecision?: string;
+  skipCheckAt?: string;
+  needsSkipCheck?: boolean;
+  runId: number | null; version: string | null; source: string;
+  metrics: RouteMetrics; previousMetrics?: RouteMetrics;
+  selected: { id: number; name: string; reason: string; source: string; score: number | null; locked: boolean;
+    details?: string[]; fit?: string; originalReasonMissing?: boolean; replayed?: boolean; admissionPending?: boolean;
+    nightDecision?: string }[];
+  rejected: { id: number; name: string; reason: string; reasonCode?: string }[];
+  history: { id: number; createdAt: string; changed: boolean }[];
+};
+export type LearnMapContext = { quoteId: string; day: number; versions: { id: number; label: string }[]; selection?: LearnSelection };
 export type HotspotScenarioMarkdownResponse = {
+  selection?: LearnSelection;
   mapVersions?: LearnMapContext['versions'];
   quoteId: string;
   dayNo: number | null;
@@ -848,14 +865,21 @@ async getPublicItinerary(token: string) {
 
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
 
-    return api(`itineraries/hotspot-scenario-md/${encodeURIComponent(quoteId)}${suffix}`, {
+    const path = `itineraries/hotspot-scenario-md/${encodeURIComponent(quoteId)}`;
+    const result = await api(path + suffix, {
       method: "GET",
       cache: "no-store",
       headers: {
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
       },
-    }) as Promise<HotspotScenarioMarkdownResponse>;
+    }) as HotspotScenarioMarkdownResponse;
+    return result;
+  },
+
+  async checkOtherHotspots(quoteId: string, day: number) {
+    return await api("itineraries/hotspot-scenario-md/" + encodeURIComponent(quoteId) + "/check-skips/" + day,
+      { method: "POST", cache: "no-store", redirectOnForbidden: false }) as HotspotScenarioMarkdownResponse;
   },
 
   async getAutomaticSightseeing(quoteId: string, run: number, signal: AbortSignal) {

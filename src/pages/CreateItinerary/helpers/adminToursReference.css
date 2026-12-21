@@ -1,0 +1,27 @@
+/* Admin Tours only. No shell, sidebar or scrolling overrides. */
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-compact] { padding: 16px; }
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-compact] label { font-size: 14px !important; font-weight: 700 !important; color: #1e293b !important; }
+[data-dvi-admin-tours-ui="true"] :is([data-field="agentId"], [data-field="nationality"], section[aria-label="Arrival and departure details"], [data-dvi-te-tours-extras]) :is(button[role="combobox"], button[aria-haspopup="dialog"], input:not([type="hidden"]), textarea) { border-radius: 11px; min-height: 36px; }
+[data-dvi-admin-tours-ui="true"] [data-field="te-tours-rooms-guests"] { max-width: none; }
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-add-partner] { min-height: 38px; border-radius: 11px; background: linear-gradient(110deg,#eb499e,#df247e); }
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-guest-row] > div { grid-column: auto !important; min-width: 0; }
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-route] { border-radius: 12px; }
+[data-dvi-admin-tours-ui="true"] [data-dvi-route-heading] { color: #963374; font-size: 24px; }
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-route] thead th { font-size: 13px; }
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-route] tbody :is(input,button[role="combobox"]) { min-height: 34px; border-radius: 10px; }
+[data-dvi-admin-tours-ui="true"] [data-dvi-te-route] .mt-4.flex.flex-wrap button { min-height: 40px; border-radius: 11px; }
+[data-dvi-admin-tours-ui="true"] button.min-w-\[220px\] { min-height: 40px; }
+@media (min-width: 1280px) {
+  [data-dvi-admin-tours-ui="true"] section[aria-label="Arrival and departure details"] > div:has(> [data-field="arrivalLocation"]) { grid-template-columns: repeat(4,minmax(0,1fr)) !important; }
+  [data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-guest-row] { grid-template-columns: minmax(0,1.25fr) minmax(0,1.75fr) repeat(2,minmax(0,1fr)) !important; }
+  [data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-guest-row] [role="group"][aria-label="Hotel Category"] { display:grid !important; grid-template-columns: repeat(4,minmax(0,1fr)) !important; }
+  [data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-guest-row] [role="group"][aria-label="Hotel Category"] > button { min-width:0 !important; padding-inline: 3px !important; }
+}
+@media (max-width: 1279px) {
+  [data-dvi-admin-tours-ui="true"] section[aria-label="Arrival and departure details"] > div:has(> [data-field="arrivalLocation"]),
+  [data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-guest-row] { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+}
+@media (max-width: 700px) {
+  [data-dvi-admin-tours-ui="true"] section[aria-label="Arrival and departure details"] > div:has(> [data-field="arrivalLocation"]),
+  [data-dvi-admin-tours-ui="true"] [data-dvi-te-tours-guest-row] { grid-template-columns: minmax(0,1fr) !important; }
+}

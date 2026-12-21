@@ -1,0 +1,19 @@
+[data-dvi-smart-compact-plan] > [data-dvi-smart-compact-content] { padding: 14px !important; }
+[data-dvi-smart-compact-plan] > [data-dvi-smart-compact-content] > :first-child { margin-top: 0 !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-mode-row] { display: flex !important; flex-direction: column !important; gap: 10px !important; align-items: stretch !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-mode-wrap] { width: 100% !important; flex: 0 0 auto !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-mode-row] > [data-field="agentId"] { width: 100% !important; flex: 1 1 auto !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-agent-row] { display: flex !important; flex-wrap: wrap; align-items: center; gap: 8px !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-agent-row] > :first-child { flex: 1 1 240px; min-width: 0; margin: 0 !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-agent-row] > button { flex: 0 0 auto; width: auto !important; margin: 0 !important; }
+[data-dvi-smart-compact-plan] > :first-child:empty { display: none !important; }
+
+/* Smart Booking: partner and guests share a row. */
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-mode-row] { flex-direction: row !important; flex-wrap: wrap !important; align-items: flex-start !important; gap: 10px !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-mode-wrap] { order: 0; flex: 0 0 100% !important; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-mode-row] > [data-field="agentId"] { order: 1; flex: 1 1 320px !important; width: auto !important; min-width: 0; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-rooms-slot] { order: 2; flex: 0 1 34%; min-width: 0; }
+[data-dvi-smart-compact-plan] [data-dvi-smart-compact-agent-row] > :first-child { flex: 1 1 150px; }
+[data-dvi-smart-rooms-slot] [data-dvi-smart-compact-summary], [data-dvi-smart-rooms-slot] [data-field="te-tours-rooms-guests"] { width: 100%; max-width: none; }
+@media(max-width: 900px) { [data-dvi-smart-compact-plan] [data-dvi-smart-rooms-slot] { flex: 1 1 250px; } }
+@media(max-width: 640px) { [data-dvi-smart-compact-plan] [data-dvi-smart-rooms-slot], [data-dvi-smart-compact-plan] [data-dvi-smart-compact-mode-row] > [data-field="agentId"] { flex: 1 1 100% !important; } }

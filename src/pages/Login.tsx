@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 //import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/use-toast";
 import { USER_ROLES } from "@/constants/systemRoles";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
 import ForgotPasswordDialog from "@/components/auth/ForgotPasswordDialog";
 //import PartnerRegistration from "./pages/PartnerRegistration";
 const loginBannerSlides = [
@@ -111,7 +112,7 @@ const loginOverlayMessages = [
 ];
 
 function getLoginDestination(result: any): string {
-  const roleId = Number(
+  const roleId = getAuthenticatedRoleId() || Number(
     result?.roleID ??
       result?.user?.roleID ??
       result?.role ??
@@ -119,6 +120,7 @@ function getLoginDestination(result: any): string {
       0,
   );
 
+  if (roleId === USER_ROLES.OPERATION) return "/operation";
   return roleId === USER_ROLES.HOTEL_ADMIN
     ? "/hotel-admin/dashboard"
     : "/";

@@ -23,7 +23,19 @@ function Fixture() {
   return <main style={{ maxWidth: 840, padding: 16, margin: '0 auto', fontFamily: 'Arial, sans-serif', boxSizing: 'border-box' }}>
     <h1>{labels[role]}</h1>
     <div data-dvi-transport-trip-row="true">
-      <TransportTripTypeControl value={tripType} onChange={setTripType} />
+      <div data-field="agentId">
+        <label htmlFor="partner" className="dvi-transport-trip-type-label">Partner</label>
+        <select id="partner" style={{ width: '100%', minHeight: 36, border: '1px solid #e5d7eb', borderRadius: 8, padding: '0 8px' }}>
+          <option>Select Existing Partner</option>
+        </select>
+      </div>
+      <div className="dvi-trip-type-stack">
+        <TransportTripTypeControl
+          value={tripType}
+          onChange={setTripType}
+          explicitModesEnabled={params.has('explicitModes') ? true : undefined}
+        />
+      </div>
     </div>
     <output data-testid="trip-mode" aria-label="Saved trip type">{tripType}</output>
   </main>;

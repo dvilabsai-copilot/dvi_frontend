@@ -1,7 +1,6 @@
 // DVI Hotel Stays policy-free V1
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGACY_PERMISSION_ROLES, USER_ROLES } from "@/constants/systemRoles";
 import { ItineraryService } from "@/services/itinerary";
@@ -207,7 +206,7 @@ describe("Offline Booking from the Hotel List", () => {
       status: "pending", rooms: expect.arrayContaining([expect.objectContaining({ extraBeds: 1, extraBedRate: 500, childrenWithoutBed: 0, childWithoutBedRate: 500 })]) }));
     await user.click(within(voucher).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 4000 });
-    await waitFor(() => expect(dialog.getByRole("button", { name: "Submit" })).toBeEnabled());
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
     expect(stored[0].details.rooms[0]).toMatchObject({ extraBedRate: 500, childWithoutBedRate: 500 });
     first.unmount();
     render(view());
@@ -237,7 +236,7 @@ describe("Offline Booking from the Hotel List", () => {
   });
 
   // DVI SCRUM-466 stable hotel search
-  it("filters hotel rows without revealing a different editor or saving when Enter is pressed", async () => {
+  it("filters hotel rows without revealing a different editor or duplicating automatic saves when Enter is pressed", async () => {
     const user = userEvent.setup();
     vi.spyOn(offlineHotelBookingApi, "list").mockResolvedValue([]);
     const save = vi.spyOn(offlineHotelBookingApi, "save").mockImplementation(async (_, __, booking) => ({ ...booking, version: booking.version + 1 }));
@@ -255,15 +254,15 @@ describe("Offline Booking from the Hotel List", () => {
     expect(dialog.queryByRole("button", { name: /Tea Castle/ })).toBeNull();
     expect(dialog.getByRole("button", { name: /Cloud Valley/ })).toBeVisible();
     expect(dialog.queryByRole("region", { name: "Room category details" })).toBeNull();
-    expect(dialog.getByRole("button", { name: /^Save$/ })).toBeDisabled();
-    expect(save).not.toHaveBeenCalled();
+    expect(dialog.queryByRole("button", { name: /^Save$/ })).toBeNull();
     await user.clear(search);
     expect(dialog.getByLabelText("Rate per night")).toHaveValue(4321);
-    expect(dialog.getByRole("button", { name: /^Save$/ })).toBeEnabled();
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
+    expect(save).toHaveBeenCalledExactlyOnceWith(42, 1, expect.objectContaining({ routeId: 10, details: expect.objectContaining({ rooms: expect.arrayContaining([expect.objectContaining({ rate: 4321 })]) }) }));
     await user.type(search, "no-match-hotel{Enter}");
     expect(dialog.getByText("No stays match your filters.")).toBeVisible();
     expect(dialog.queryByRole("region", { name: "Room category details" })).toBeNull();
-    expect(save).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledTimes(1);
     await user.clear(search);
     await user.click(dialog.getByRole("button", { name: /Cloud Valley/ }));
     expect(dialog.getByRole("form", { name: "Booking details for Cloud Valley" })).toBeVisible();
@@ -621,8 +620,7 @@ describe("Offline Booking from the Hotel List", () => {
       expect(await voucherDialog.findByTitle("Hotel voucher email")).toHaveAttribute("srcdoc", "<h1>Voucher</h1>");
       await user.click(voucherDialog.getByRole("button", { name: "Close" }));
       await user.selectOptions(category, "Deluxe Double Room");
-      await user.click(dialog.getByRole("button", { name: /^Save$/ }));
-      const submit = await dialog.findByRole("button", { name: /^Submit$/ });
+      await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
       expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({
         checkIn: dates[0], checkOut: "2026-12-18",
         details: expect.objectContaining({
@@ -631,7 +629,7 @@ describe("Offline Booking from the Hotel List", () => {
           })),
         }),
       }));
-      await user.click(submit);
+      await user.click(dialog.getByRole("button", { name: "Close" }));
       await waitForBookingToClose();
       view.unmount();
     }
@@ -643,7 +641,7 @@ describe("Offline Booking from the Hotel List", () => {
     expect(split[1].defaults.rooms.map(room => room.nightDate)).toEqual(dates.slice(1));
   }, 15000);
 
-  it("opens the next unsaved stay, finishes on Submit, and restores saved stays after remount", async () => {
+  it("automatically saves edited stays and restores them after remount", async () => {
     setRole(USER_ROLES.ADMIN);
     const savedByGroup: Record<number, SavedOfflineBooking[]> = {};
     const list = vi.spyOn(offlineHotelBookingApi, "list").mockImplementation(async (_, group) => savedByGroup[group] ?? []);
@@ -652,7 +650,6 @@ describe("Offline Booking from the Hotel List", () => {
       savedByGroup[group] = [...(savedByGroup[group] ?? []).filter(entry => offlineBookingKey(entry) !== offlineBookingKey(saved)), saved];
       return saved;
     });
-    const notifySaved = vi.spyOn(toast, "success");
     const user = userEvent.setup();
     const view = renderHotelList();
     await user.click(bookingButton());
@@ -674,12 +671,11 @@ describe("Offline Booking from the Hotel List", () => {
     await user.click(activeContacts(editor).getByRole("button", { name: "Edit hotel contact" }));
     fireEvent.change(activeContacts(editor).getByLabelText("Mobile number"), { target: { value: "9876543210" } });
     await user.selectOptions(activeContacts(editor).getByLabelText("Status"), "confirmed");
+    fireEvent.change(editor.getByLabelText("Room category"), { target: { value: "Deluxe Double Room" } });
     fireEvent.change(editor.getByLabelText("Rate per night"), { target: { value: "4500" } });
     await user.type(dialog.getByRole("searchbox", { name: "Search hotel" }), "Cloud Valley");
-    await user.click(editor.getByRole("button", { name: /^Save$/ }));
-    const next = within(await dialog.findByRole("form", { name: "Booking details for Tea Castle" }));
-    expect(dialog.getByRole("searchbox", { name: "Search hotel" })).toHaveValue("");
-    expect(notifySaved).toHaveBeenCalledWith("Booking details saved.");
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
+    expect(dialog.getByRole("searchbox", { name: "Search hotel" })).toHaveValue("Cloud Valley");
     expect(save).toHaveBeenCalledWith(42, 1, expect.objectContaining({
       hotelKey: "tbo:vsr_52", routeId: 12, checkIn: "2027-01-12", checkOut: "2027-01-13", version: 0,
       details: expect.objectContaining({
@@ -688,10 +684,13 @@ describe("Offline Booking from the Hotel List", () => {
         cancellationPolicies: [],
       }),
     }));
-    await user.click(next.getByRole("button", { name: /^Save$/ }));
-    const submit = await next.findByRole("button", { name: /^Submit$/ });
+    await user.clear(dialog.getByRole("searchbox", { name: "Search hotel" }));
+    await user.click(dialog.getByRole("button", { name: /Tea Castle/ }));
+    fireEvent.change(dialog.getByLabelText("Room category"), { target: { value: "Deluxe Double Room" } });
+    fireEvent.change(dialog.getByLabelText("Rate per night"), { target: { value: "3401" } });
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
     expect(save).toHaveBeenCalledTimes(2);
-    await user.click(submit);
+    await user.click(dialog.getByRole("button", { name: "Close" }));
     await waitForBookingToClose();
     expect(save).toHaveBeenCalledTimes(2);
     expect(bookingButton()).toHaveFocus();
@@ -710,10 +709,10 @@ describe("Offline Booking from the Hotel List", () => {
     expect(dialog.getByText("₹4,500.00", { selector: "span" })).toBeInTheDocument();
     expect(dialog.getByLabelText("Total for room category 1")).toHaveTextContent("₹4,500.00");
     expect(dialog.queryByRole("button", { name: "Cancellation", exact: true })).toBeNull();
-    expect(dialog.getByRole("button", { name: /^Submit$/ })).toBeVisible();
+    expect(dialog.queryByRole("button", { name: /^Submit$/ })).toBeNull();
     fireEvent.change(dialog.getByLabelText("Rate per night"), { target: { value: "4550" } });
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
-    await user.click(await dialog.findByRole("button", { name: /^Submit$/ }));
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
+    await user.click(dialog.getByRole("button", { name: "Close" }));
     await waitForBookingToClose();
     expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({ hotelKey: "tbo:vsr_52", version: 1 }));
 
@@ -728,7 +727,7 @@ describe("Offline Booking from the Hotel List", () => {
     expect(list).toHaveBeenLastCalledWith(42, 2, expect.any(AbortSignal));
   }, 30000);
 
-  it("advances from a saved Bellmount stay without rewriting it and saves Coffee Routes before Submit", async () => {
+  it("does not rewrite saved Bellmount when Coffee Routes is edited", async () => {
     const rows = [
       stay({ hotelName: "Bellmount Resorts" }),
       stay({ hotelName: "Coffee Routes", hotelId: 456, hotelCode: "456", itineraryRouteId: 11, date: "2027-01-11", selectionId: 2 }),
@@ -747,12 +746,13 @@ describe("Offline Booking from the Hotel List", () => {
     render(<OfflineHotelBookingDialog planId={42} groupType={1} rows={rows} roomCount={1} groupChanging={false} />);
     await user.click(bookingButton());
     const dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
-    const first = within(await dialog.findByRole("form", { name: "Booking details for Bellmount Resorts" }));
-    await user.click(first.getByRole("button", { name: /^Save$/ }));
+    await dialog.findByRole("form", { name: "Booking details for Bellmount Resorts" });
+    await user.click(dialog.getByRole("button", { name: /Coffee Routes/ }));
     const next = within(await dialog.findByRole("form", { name: "Booking details for Coffee Routes" }));
     expect(save).not.toHaveBeenCalled();
-    await user.click(next.getByRole("button", { name: /^Save$/ }));
-    await user.click(await next.findByRole("button", { name: /^Submit$/ }));
+    fireEvent.change(next.getByLabelText("Rate per night"), { target: { value: "4500" } });
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
+    await user.click(dialog.getByRole("button", { name: "Close" }));
     await waitForBookingToClose();
     expect(save).toHaveBeenCalledExactlyOnceWith(42, 1, expect.objectContaining({ hotelKey: "offline:456", version: 0 }));
     expect(send).not.toHaveBeenCalled();
@@ -775,14 +775,19 @@ describe("Offline Booking from the Hotel List", () => {
     await user.click(activeContacts(dialog).getByRole("button", { name: "Edit hotel contact" }));
     fireEvent.change(activeContacts(dialog).getByLabelText("Mobile number"), { target: { value: "" } });
     await user.selectOptions(activeContacts(dialog).getByLabelText("Status"), "confirmed");
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
+    expect(await dialog.findByText(/Enter the hotel contact mobile number/)).toBeVisible();
     expect(save).not.toHaveBeenCalled();
     await user.selectOptions(activeContacts(dialog).getByLabelText("Status"), "pending");
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
+    await user.click(dialog.getByRole("button", { name: /Tea Castle/ }));
+    fireEvent.change(dialog.getByLabelText("Room category"), { target: { value: "Deluxe Double Room" } });
     expect(await dialog.findByRole("alert")).toHaveTextContent("This stay was updated.");
     expect(screen.getByRole("dialog", { name: "Hotel Stays" })).toBeVisible();
     expect(activeContacts(dialog).getByLabelText("Confirmed by")).toHaveValue("Nandini");
     expect(list).toHaveBeenCalledTimes(2);
+    save.mockImplementation(async (_, __, booking) => ({ ...booking, version: booking.version + 1 }));
+    await user.click(dialog.getByRole("button", { name: "Retry" }));
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
+    expect(save).toHaveBeenCalledTimes(2);
   });
 
   it("shows an empty recommendation for eligible users and hides the action for agents", async () => {
@@ -851,13 +856,13 @@ describe("Offline Booking from the Hotel List", () => {
     await user.click(dialog.getByRole("checkbox", { name: /Select Tea Castle for email/ }));
     await user.click(actions.getByRole("button", { name: "Send to Selected (1)" }));
     expect(await actions.findByText("1 voucher sent.")).toBeVisible();
-    expect(send).toHaveBeenCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, hotelName: "Tea Castle", recipientEmail: "booking@example.com" })]);
+    expect(send).toHaveBeenCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, hotelName: "Tea Castle", recipientEmails: ["booking@example.com", "secondary@example.com"] })]);
     expect(activeContacts(dialog).getByLabelText("Status", { exact: true })).toHaveValue("pending");
     if (!activeContacts(dialog).queryByLabelText("Mobile number")) await user.click(activeContacts(dialog).getByRole("button", { name: "Edit hotel contact" }));
     expect(activeContacts(dialog).getByLabelText("Mobile number")).not.toBeRequired();
     expect(dialog.getByRole("button", { name: /Cloud Valley.*Awaiting/ })).toBeVisible();
     await user.click(actions.getByRole("button", { name: "Send to Selected (1)" }));
-    expect(send).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, version: 1, recipientEmail: "booking@example.com" })]);
+    expect(send).toHaveBeenLastCalledWith(42, 1, "hotel-voucher", [expect.objectContaining({ routeId: 10, version: 1, recipientEmails: ["booking@example.com", "secondary@example.com"] })]);
     expect(save).not.toHaveBeenCalled();
   }, 15000);
 
@@ -929,7 +934,7 @@ describe("Offline Booking from the Hotel List", () => {
       details: expect.objectContaining({ emails: ["cloud@example.com"], phone: "+91 98765 43210", status: "pending" }),
     })));
     expect(send).toHaveBeenCalledExactlyOnceWith(42, 1, "hotel-voucher", [
-      expect.objectContaining({ hotelName: "Cloud Valley", version: 1 }),
+      expect.objectContaining({ hotelName: "Cloud Valley", version: 1, recipientEmails: ["cloud@example.com"] }),
     ]);
   }, 15000);
 
@@ -993,18 +998,18 @@ describe("Offline Booking from the Hotel List", () => {
     expect(firstEmail).toHaveValue("reservations@tea-castle.example");
     expect(save).not.toHaveBeenCalled();
     // An invalid inactive row must not block the first hotel's save.
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    await user.click(dialog.getByRole("button", { name: /Cloud Valley/ }));
     await dialog.findByRole("form", { name: "Booking details for Cloud Valley" });
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({ routeId: 10, details: expect.objectContaining({ confirmedBy: "First Contact", status: "pending" }) }));
     expect(second().getByLabelText("Confirmed by")).toHaveValue("Second Contact");
     expect(second().getByLabelText("Email ID")).toHaveValue("invalid");
     expect((second().getByLabelText("Email ID") as HTMLInputElement).form).toBe(dialog.getByRole("form", { name: "Booking details for Cloud Valley" }));
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
+    expect(dialog.getByText(/Enter valid hotel contact details/)).toBeVisible();
     expect(save).toHaveBeenCalledTimes(1);
     fireEvent.change(second().getByLabelText("Email ID"), { target: { value: "second@example.com" } });
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
-    await dialog.findByRole("button", { name: /^Submit$/ });
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({ routeId: 12, details: expect.objectContaining({ confirmedBy: "Second Contact", emails: ["second@example.com"], status: "confirmed" }) }));
   }, 15000);
@@ -1022,6 +1027,13 @@ describe("Offline Booking from the Hotel List", () => {
     const row = within(hotel.closest("tbody")!);
     const contact = row.getByRole("button", { name: "Hotel Contact" });
     expect(contact).toHaveAttribute("aria-expanded", "false");
+    await user.click(contact);
+    const panel = row.getByRole("group", { name: "Hotel contact details" });
+    expect(contact.closest("td")).toContainElement(panel);
+    expect(panel.closest("tr")).toBe(contact.closest("tr"));
+    await user.keyboard("{Escape}");
+    expect(contact).toHaveAttribute("aria-expanded", "false");
+    expect(contact).toHaveFocus();
     await user.click(contact);
     expect(row.getByLabelText("Email ID")).toHaveValue("booking@cloud-valley.example");
     expect(row.queryByRole("button", { name: "Cancellation", exact: true })).toBeNull();
@@ -1117,16 +1129,18 @@ describe("Offline Booking from the Hotel List", () => {
     fireEvent.change(menu.getByLabelText("Email ID 2"), { target: { value: "invalid" } });
     await user.click(menu.getByRole("button", { name: "Done" }));
     await user.click(first.getByRole("button", { name: "Hotel Contact" }));
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
+    expect(dialog.getByText(/Enter valid hotel contact details/)).toBeVisible();
     expect(save).not.toHaveBeenCalled();
-    await waitFor(() => expect(first.getByRole("button", { name: "Hotel Contact" })).toHaveAttribute("aria-expanded", "true"));
+    await user.click(first.getByRole("button", { name: "Hotel Contact" }));
+    await user.click(first.getByRole("button", { name: "Manage email addresses (2)" }));
     menu = within(first.getByRole("group", { name: "Additional email addresses" }));
     fireEvent.change(menu.getByLabelText("Email ID 2"), { target: { value: "third@example.test" } });
+    fireEvent.change(first.getByLabelText("Room category"), { target: { value: "Deluxe Double Room" } });
     await user.click(menu.getByRole("button", { name: "Done" }));
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
+    expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenLastCalledWith(42, 1, expect.objectContaining({ routeId: 10, details: expect.objectContaining({ emails: ["reservations@tea-castle.example", "third@example.test"] }) }));
-    await dialog.findByRole("form", { name: "Booking details for Cloud Valley" });
+
     const nextRow = within((dialog.getByRole("button", { name: /Cloud Valley/ }) as HTMLElement).closest("tbody")!);
     expect(nextRow.getByRole("button", { name: "Hotel Contact" })).toHaveAttribute("aria-expanded", "false");
     expect(nextRow.queryByRole("button", { name: "Cancellation", exact: true })).toBeNull();
@@ -1135,7 +1149,7 @@ describe("Offline Booking from the Hotel List", () => {
     expect(nextRow.getByLabelText("Email ID")).toHaveValue("booking@cloud-valley.example");
   }, 15000);
 
-  it("keeps another hotel's draft when saving advances to it", async () => {
+  it("saves independent hotel drafts before enabling voucher sending", async () => {
     setRole(USER_ROLES.ADMIN);
     const savedHotels: SavedOfflineBooking[] = [];
     vi.spyOn(offlineHotelBookingApi, "list").mockImplementation(async (_, group) => group === 1 ? [...savedHotels] : []);
@@ -1150,25 +1164,18 @@ describe("Offline Booking from the Hotel List", () => {
     await user.click(bookingButton());
     let dialog = within(await screen.findByRole("dialog", { name: "Hotel Stays" }));
     const status = () => activeContacts(dialog).getByLabelText("Status", { exact: true });
+    await user.click(await dialog.findByRole("button", { name: /Tea Castle/ }));
+    fireEvent.change(dialog.getByLabelText("Room category"), { target: { value: "Deluxe Double Room" } });
     await user.selectOptions(await waitFor(() => activeContacts(dialog).getByLabelText("Status", { exact: true })), "confirmed");
     await user.click(dialog.getByRole("button", { name: /Cloud Valley.*Awaiting/ }));
+    fireEvent.change(dialog.getByLabelText("Room category"), { target: { value: "Deluxe Double Room" } });
     await user.selectOptions(status(), "cancelled");
     expect(dialog.queryByRole("region", { name: "Cancellation policy" })).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Send to All Hotels" }));
-    const validation = within(await screen.findByRole("dialog", { name: "Unsaved booking changes" }));
-    expect(validation.getAllByRole("listitem")).toHaveLength(2);
-    await user.click(validation.getByRole("button", { name: "Open booking to save" }));
-    expect(status()).toHaveValue("confirmed");
-    expect(dialog.getByRole("button", { name: /Tea Castle.*Awaiting.*Unsaved/ })).toBeVisible();
-    expect(save).not.toHaveBeenCalled();
+    expect(dialog.getByRole("button", { name: "Send to All Hotels" })).toBeDisabled();
     expect(send).not.toHaveBeenCalled();
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
-    expect(await dialog.findByRole("form", { name: "Booking details for Cloud Valley" })).toBeVisible();
-    expect(save.mock.calls.map(([, , booking]) => [booking.routeId, booking.details.status])).toEqual([[10, "confirmed"]]);
-    // Cancelled status can be saved without policy input.
-    expect(status()).toHaveValue("cancelled");
-    await user.click(dialog.getByRole("button", { name: /^Save$/ }));
-    await user.click(await dialog.findByRole("button", { name: /^Submit$/ }));
+    await dialog.findByText("All hotel changes saved", {}, { timeout: 4000 });
+    expect(dialog.getByRole("button", { name: "Send to All Hotels" })).toBeEnabled();
+    await user.click(dialog.getByRole("button", { name: "Close" }));
     await waitForBookingToClose();
     expect(save.mock.calls.map(([, , booking]) => [booking.routeId, booking.details.status])).toEqual([
       [10, "confirmed"], [12, "cancelled"],

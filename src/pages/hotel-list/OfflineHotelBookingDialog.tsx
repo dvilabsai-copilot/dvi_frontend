@@ -1,5 +1,5 @@
 // DVI Hotel Stays policy-free V1
-import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BedDouble, CalendarDays, ChevronDown, Info, Layers, Loader2, MapPin, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
@@ -283,6 +283,90 @@ function StayContactEditor({ details, savedDetails, active, onChange, render }: 
               </select>
             </Field>),
           });
+}
+
+// Keep contact inputs inside their original form and hotel cell. The native
+// top layer escapes the scrolling table without moving or duplicating fields.
+function StayContactDropdown({ open, onOpenChange, onInvalid, children }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onInvalid: (event: FormEvent<HTMLDivElement>) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const changeRef = useRef(onOpenChange);
+  changeRef.current = onOpenChange;
+
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    const content = panel.current;
+    if (!button || !content || !open) return;
+    const native = typeof content.showPopover === "function";
+    if (native) {
+      content.setAttribute("popover", "manual");
+      content.showPopover();
+    }
+    const position = () => {
+      const rect = button.getBoundingClientRect();
+      const width = Math.min(420, Math.max(0, window.innerWidth - 24));
+      const below = window.innerHeight - rect.bottom - 12;
+      const above = rect.top - 12;
+      const flip = below < Math.min(content.scrollHeight + 8, 260) && above > below;
+      content.style.width = `${width}px`;
+      content.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))}px`;
+      content.style.maxHeight = `${Math.max(0, (flip ? above : below) - 8)}px`;
+      content.style.top = flip ? "auto" : `${rect.bottom + 8}px`;
+      content.style.bottom = flip ? `${window.innerHeight - rect.top + 8}px` : "auto";
+    };
+    position();
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !button.contains(event.target) && !content.contains(event.target)) {
+        changeRef.current(false);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Let the nested email editor consume Escape first, without closing Hotel Stays.
+      const email = content.querySelector<HTMLElement>('[role="group"][aria-label="Additional email addresses"]:not([hidden])');
+      event.preventDefault();
+      event.stopPropagation();
+      if (email) {
+        email.querySelector<HTMLButtonElement>('button[class*="emailDropdownDone"]')?.click();
+        return;
+      }
+      changeRef.current(false);
+      button.focus();
+    };
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      if (native) {
+        if (content.matches(":popover-open")) content.hidePopover();
+        content.removeAttribute("popover");
+      }
+    };
+  }, [open]);
+
+  return <div className={styles.contactDropdownAnchor}>
+    <Button ref={trigger} type="button" variant="outline" size="sm" className={styles.rowDisclosure}
+      aria-expanded={open} aria-controls={id} onClick={() => onOpenChange(!open)}>
+      Hotel Contact <ChevronDown aria-hidden="true" />
+    </Button>
+    <div ref={panel} id={id} role="group" aria-label="Hotel contact details"
+      className={styles.contactDropdownPanel} hidden={!open} onInvalidCapture={onInvalid}
+      onClick={event => event.stopPropagation()}>
+      <h4><UserRound aria-hidden="true" /> Hotel Contact</h4>
+      <div className={styles.expandedContactFields}>{children}</div>
+    </div>
+  </div>;
 }
 
 function BookingEditor({
@@ -855,10 +939,11 @@ function GroupBookingDialog({
                 ref={selected ? activeStayButton : undefined} disabled={saving || sending} onClick={() => openStay(stay)}>
                <strong>{stay.hotelName}</strong>
               </button></td>
-              <td><Button type="button" variant="outline" size="sm" className={styles.rowDisclosure}
-                aria-expanded={contactOpen} onClick={() => setPanel(key, "contact", !contactOpen)}>
-                Hotel Contact <ChevronDown aria-hidden="true" />
-              </Button></td>
+              <td><StayContactDropdown open={contactOpen}
+                onOpenChange={open => setPanel(key, "contact", open)}
+                onInvalid={event => revealInvalid("contact", contactOpen, event)}>
+                {contacts.confirmed}{contacts.email}
+              </StayContactDropdown></td>
               <td>{contacts.status}</td>
               <td className={styles.checkCell}>
 <input type="checkbox" className={styles.stayCheckbox}
@@ -880,16 +965,6 @@ function GroupBookingDialog({
                 <OfflineHotelVoucherPreview planId={planId} groupType={groupType!} stay={stay}
                   details={{ ...savedDetailsFor(stay, key), rooms: rowDetails.rooms }} disabled={saving || sending || savingLeadGuest || leadGuestDirty} />
               </td>
-              </tr>
-              <tr className={styles.expandedStayRow} hidden={!contactOpen}>
-                <td colSpan={9}>
-                  <div className={styles.expandedStayPanels}>
-                    <div className={styles.expandedContact} hidden={!contactOpen} onInvalidCapture={event => revealInvalid("contact", contactOpen, event)}>
-                      <h4><UserRound aria-hidden="true" /> Hotel Contact</h4>
-                      <div className={styles.expandedContactFields}>{contacts.confirmed}{contacts.email}</div>
-                    </div>
-                  </div>
-                </td>
               </tr>
               <tr className={styles.expandedStayRow} hidden={!roomsOpen}>
                 <td colSpan={9} className={styles.compactRoomCell}>

@@ -50,6 +50,7 @@ type AutoSuggestSelectProps = {
   openOnFocus?: boolean;
   stackingZIndex?: number;
   noResultsMessage?: string;
+  renderNoResults?: (query: string) => React.ReactNode;
   onNoResultsAddLocation?: (search: string) => void;
   prioritizeMainLocation?: boolean;
   prioritizeTransportLocations?: boolean;
@@ -91,6 +92,7 @@ export const AutoSuggestSelect = forwardRef<
      openOnFocus = true,
 stackingZIndex = 50,
 noResultsMessage = "No results",
+renderNoResults,
 onNoResultsAddLocation,
 prioritizeMainLocation = false,
 prioritizeTransportLocations = false,
@@ -630,7 +632,7 @@ useEffect(() => {
           <div className={`${completeDepartureDropdown ? "max-h-64" : "max-h-40"} overflow-y-auto border border-[#f0e7ff] rounded-md`}>
           {filteredOptions.length === 0 ? (
   <div className="px-3 py-2 text-xs text-muted-foreground">
-    {query.trim() ? noResultsMessage : "No results"}
+    {query.trim() ? (renderNoResults ? renderNoResults(query.trim()) : noResultsMessage) : "No results"}
     {query.trim() && onNoResultsAddLocation && (
       <button
         type="button"

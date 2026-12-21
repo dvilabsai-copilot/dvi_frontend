@@ -39,12 +39,10 @@ export const IMPERSONATION_API_BASE_URL = String(import.meta.env.VITE_IMPERSONAT
   ? normalizeBase(String(import.meta.env.VITE_IMPERSONATION_API_BASE_URL).trim())
   : "";
 
-export const API_BASE_URL =
-  typeof window !== "undefined" &&
-  window.sessionStorage.getItem(IMPERSONATION_MARKER) === "1" &&
-  IMPERSONATION_API_BASE_URL
-    ? IMPERSONATION_API_BASE_URL
-    : NORMAL_API_BASE_URL;
+// Login can change the session without reloading the page.
+export let API_BASE_URL = isImpersonationBrowserSession() && IMPERSONATION_API_BASE_URL
+  ? IMPERSONATION_API_BASE_URL
+  : NORMAL_API_BASE_URL;
 
 export function isImpersonationBrowserSession() {
   if (typeof window === "undefined") return false;
@@ -58,6 +56,7 @@ export function isImpersonationConfigured() {
 export function setImpersonationBrowserState(user: unknown) {
   window.sessionStorage.setItem(IMPERSONATION_MARKER, "1");
   window.sessionStorage.setItem(IMPERSONATION_USER_KEY, JSON.stringify(user));
+  API_BASE_URL = IMPERSONATION_API_BASE_URL || NORMAL_API_BASE_URL;
 }
 
 export function getImpersonationBrowserUser<T = any>(): T | null {
@@ -74,6 +73,7 @@ export function clearImpersonationBrowserState() {
   if (typeof window === "undefined") return;
   window.sessionStorage.removeItem(IMPERSONATION_MARKER);
   window.sessionStorage.removeItem(IMPERSONATION_USER_KEY);
+  API_BASE_URL = NORMAL_API_BASE_URL;
 }
 
 /** Resolve backend-served upload paths without accidentally nesting them under /api/v1. */
@@ -119,6 +119,7 @@ export function setToken(token: string) {
 export function clearToken() {
   localStorage.removeItem("accessToken");
 }
+
 
 /** Build full URL. If an absolute URL is passed, use it as-is. */
 function buildUrl(path: string) {

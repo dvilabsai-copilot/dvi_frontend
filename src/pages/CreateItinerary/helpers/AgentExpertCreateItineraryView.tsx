@@ -37,10 +37,12 @@ import { getAuthenticatedRoleId, getAuthenticatedUser } from "@/services/accessC
 import { USER_ROLES } from "@/constants/systemRoles";
 import { SmartBookingPackages } from "./SmartBookingPackages";
 import "./travelExpertCabs.css";
+import "./adminToursReference.css";
 import { getAuthenticatedUser as getHotelFlowUser, getAuthenticatedRoleId as getHotelFlowRoleId } from "@/services/accessControl";
 import { USER_ROLES as HOTEL_FLOW_ROLES } from "@/constants/systemRoles";
 
 export const CreateItineraryView = ({ context }: { context: Record<string, any> }) => {
+  const [smartBookingRoomsTarget, setSmartBookingRoomsTarget] = useState<HTMLDivElement | null>(null);
   const {
     smartBookingImportedRoutes = [],
     pageMode,
@@ -59,7 +61,7 @@ departureLocation,
 setDepartureLocation,
     calendarLocationNames,
     itineraryTypes, itineraryTypeSelect, setItineraryTypeSelect,
-    itineraryPreference, setItineraryPreference, transportTripType, setTransportTripType, travelTypes, arrivalType, setArrivalType,
+    itineraryPreference, setItineraryPreference, transportTripType, setTransportTripType, localRentalPackage, setLocalRentalPackage, travelTypes, arrivalType, setArrivalType,
     departureType, setDepartureType, entryTicketOptions, entryTicketRequired,
     setEntryTicketRequired, budget, setBudget, rooms, setRooms, addRoom, removeRoom,
     defaultRoomTemplate, setDefaultRoomTemplate,
@@ -1786,7 +1788,7 @@ useEffect(() => {
   return () => { for (const el of controls) if (el) el.inert = false; };
 }, [isItinerarySaveFrozen]);
 return (
-  <div className={`w-full min-w-0 max-w-full py-4 space-y-4 ${pageMode === "smart-booking" ? "px-4" : "px-0"} ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
+  <div data-dvi-admin-tours-ui={actualRouteDisplayRole === USER_ROLES.ADMIN && isTravelExpertTours ? "true" : undefined} className={`w-full min-w-0 max-w-full py-4 space-y-4 ${pageMode === "smart-booking" ? "px-4" : "px-0"} ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
 {continueFromPlanId && continuationPlan && (
   <section className="rounded-2xl border border-[#f1e1ed] bg-white shadow-sm">
 
@@ -2238,8 +2240,11 @@ return (
 )}
 <fieldset ref={dviFreezePlanRef} disabled={isItinerarySaveFrozen} className="contents" data-dvi-save-freeze={isItinerarySaveFrozen ? "locked" : "editable"}>
 <ItineraryPlanBlock
+  smartBookingRoomsRef={setSmartBookingRoomsTarget}
   transportTripType={transportTripType}
   setTransportTripType={setTransportTripType}
+  localRentalPackage={localRentalPackage}
+  setLocalRentalPackage={setLocalRentalPackage}
   travelExpertCabs={isTravelExpertCabs}
   pageMode={pageMode}
   agents={agents}
@@ -2335,6 +2340,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
 
       {pageMode === "smart-booking" && (
         <SmartBookingPackages
+          smartBookingRoomsTarget={smartBookingRoomsTarget}
           arrivalLocation={
             arrivalLocation
           }
@@ -2472,6 +2478,31 @@ onDeleteDay={deleteDay}
      return (
   <div key={start} className="relative">
 
+        {/* DVI_ONE_WAY_ROUTE_SUMMARY */}
+    {itineraryPreference === "vehicle" && transportTripType === "transfer" ? (
+      <div className="rounded-lg border border-violet-200 bg-white p-4">
+        <h3 className="mb-3 text-lg font-semibold text-violet-900">
+          One Way - Direct Route
+        </h3>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="rounded-lg bg-violet-50 p-3">
+            <p className="text-xs text-slate-500">Service Date</p>
+            <p className="font-semibold">{rows[0]?.date || "Select date"}</p>
+          </div>
+          <div className="rounded-lg bg-violet-50 p-3">
+            <p className="text-xs text-slate-500">Pickup</p>
+            <p className="font-semibold">{rows[0]?.source || "Select arrival"}</p>
+          </div>
+          <div className="rounded-lg bg-violet-50 p-3">
+            <p className="text-xs text-slate-500">Drop-off</p>
+            <p className="font-semibold">{rows[0]?.next || "Select departure"}</p>
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-slate-600">
+          Single-day direct transfer. Distance and fare are verified during booking.
+        </p>
+      </div>
+    ) : (
     <RouteDetailsBlock
       liveWarningsEnabled={Boolean(agentId || pendingNewAgent || (isAgentLogin && loggedInAgentId))}
       key={start}
@@ -2545,6 +2576,7 @@ enableToursOptimization={
   canUndoRoute={canUndoTeToursRoute}
   onClearRoute={handleTeToursClearRoute}
 />
+    )}
   </div>
       );
     })}
@@ -2591,6 +2623,7 @@ enableToursOptimization={
 
 <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
  {!context.hideInlineSaveActions &&
+  !(itineraryPreference === "vehicle" && transportTripType === "transfer") &&
   context.handleAddInlineRoute &&
   context.pageMode === "create-itinerary" && (
     <>

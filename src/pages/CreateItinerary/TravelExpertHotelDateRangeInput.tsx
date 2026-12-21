@@ -74,7 +74,7 @@ export function TravelExpertHotelDateRangeInput({
   useEffect(() => {
     if (!open) return;
     setDraftStart(checkIn);
-    setDraftEnd(checkOut);
+    setDraftEnd(searchBarStyle && side === "checkout" ? undefined : checkOut);
     setHovered(undefined);
     setMonth(startOfMonth(checkIn ?? checkOut ?? new Date()));
     // Do not reset month whenever Check-In changes while this popover is open.
@@ -159,14 +159,52 @@ export function TravelExpertHotelDateRangeInput({
         </button>
   </DialogTrigger>
   <DialogContent
+    data-dvi-tours-trip-dates={canReselectArrival ? "true" : undefined}
     aria-describedby={undefined}
     overlayClassName="z-[9998] bg-slate-950/50"
     className="z-[9999] w-[min(660px,calc(100vw-20px))] max-w-[calc(100vw-20px)] sm:max-w-[660px] max-h-[calc(100dvh-20px)] min-w-0 gap-0 overflow-x-auto overflow-y-auto overscroll-contain rounded-xl border border-[#dbeafe] bg-white p-3 shadow-2xl"
   >
     <DialogTitle className="sr-only">Select trip dates</DialogTitle>
+    {canReselectArrival && <style>{`
+      html body [data-dvi-tours-trip-dates="true"] .rdp button[aria-selected="true"] {
+        background: #075fbf !important; color: #fff !important; opacity: 1 !important;
+      }
+      html body [data-dvi-tours-trip-dates="true"] .rdp button[aria-selected="true"].dvi-tours-range-middle {
+        background: #DDEFFE !important; color: #075985 !important; border-radius: 0 !important;
+      }
+      html body [data-dvi-tours-trip-dates="true"] .rdp td:has(button[aria-selected="true"]) {
+        background: transparent !important;
+      }
+      html body [data-dvi-tours-trip-dates="true"] .rdp td:has(button[aria-selected="true"].dvi-tours-range-middle) {
+        background: #DDEFFE !important;
+      }
+      html body [data-dvi-tours-trip-dates="true"] .rdp button[aria-selected="true"] span { color: inherit !important; }
+      @media (max-width: 639px) {
+        [data-dvi-tours-trip-dates="true"] .rdp { margin-inline: auto; }
+      }
+    `}</style>}
 
         {/* DVI_TE_HOTELS_TRIP_CHIPS_V1: Hotels-only summary, calculated from calendar draft dates. */}
-        {(searchBarStyle || calendarDialogStyle) ? (
+        {canReselectArrival ? (
+          <div className="border-b border-slate-100 px-2 pb-2 pt-2">
+            <div className="pr-6 text-sm font-semibold text-[#44375f]">Select trip dates</div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2" aria-live="polite" aria-atomic="true">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="inline-flex whitespace-nowrap rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1 text-xs font-semibold text-[#7139b2]">
+                  Arrival: {draftStart ? format(draftStart, "dd/MM/yyyy") : "Select date"}
+                </span>
+                <span className="inline-flex whitespace-nowrap rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1 text-xs font-semibold text-[#7139b2]">
+                  Departure: {draftEnd ? format(draftEnd, "dd/MM/yyyy") : "Select date"}
+                </span>
+              </div>
+              <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-[#f3e8ff] px-2.5 py-1 text-[18px] font-bold leading-tight text-[#581c87] tabular-nums">
+                <span>{teHotelTripNightCount ?? 0} {teHotelTripNightCount === 1 ? "Night" : "Nights"}</span>
+                <span aria-hidden="true" className="h-4 w-px bg-[#d8b4fe]" />
+                <span>{teHotelTripNightCount === null ? 0 : teHotelTripNightCount + 1} {teHotelTripNightCount === 0 ? "Day" : "Days"}</span>
+              </div>
+            </div>
+          </div>
+        ) : (searchBarStyle || calendarDialogStyle) ? (
           <div className="border-b border-slate-100 px-2 pb-3 pt-2">
             <div className="text-sm font-semibold text-[#44375f]">Select trip dates</div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-live="polite" aria-atomic="true">
@@ -215,7 +253,7 @@ export function TravelExpertHotelDateRangeInput({
             day_range_start: "!rounded-md !bg-[#0b8ff6] !text-white",
             day_range_end: "!rounded-md !bg-[#0b8ff6] !text-white",
             day_selected: "!bg-[#0b8ff6] !text-white",
-            day_range_middle: searchBarStyle ? "!rounded-none !bg-[#e4f2ff] !text-[#1e40af]" : "!rounded-none !bg-[#e4f2ff] !text-[#1e40af]",
+            day_range_middle: canReselectArrival ? "dvi-tours-range-middle !rounded-none !bg-[#DDEFFE] !text-[#075985]" : "!rounded-none !bg-[#e4f2ff] !text-[#1e40af]",
             day_disabled: "text-slate-300 opacity-35",
 
     ...({
@@ -231,7 +269,19 @@ export function TravelExpertHotelDateRangeInput({
   })
   }}
         />
-        {!canReselectArrival && (
+        {canReselectArrival ? (
+          <div className="flex items-center justify-start border-t border-slate-100 px-2 pb-1 pt-2">
+            <button type="button" disabled={!draftStart && !draftEnd}
+              className="shrink-0 rounded-md border border-[#c4b5fd] px-3 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-[#f5f3ff] disabled:opacity-50"
+              onClick={() => {
+                setDraftStart(undefined);
+                setDraftEnd(undefined);
+                setHovered(undefined);
+                emitChange(onChangeCheckIn, "");
+                emitChange(onChangeCheckOut, "");
+              }}>Clear Dates</button>
+          </div>
+        ) : (
         <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-2 pt-3 pb-1">
 
           <button

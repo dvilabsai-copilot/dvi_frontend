@@ -48,7 +48,8 @@ export const useSourcePreviewController = ({
       if (request !== generation.current) return;
       setMarkdown(String(result.markdown || ""));
       setComparison(result.comparison);
-      setMap({ quoteId: currentQuoteId, day: dayNo, versions: result.mapVersions ?? [] });
+      setMap({ quoteId: currentQuoteId, day: dayNo, versions: result.mapVersions ?? [],
+        ...(window.location.hostname === "staging.dvi.travel" && result.selection && { selection: result.selection }) });
       setHeading(String(result.heading || `${currentQuoteId} Day ${dayNo}`));
     } catch (error) {
       if (request !== generation.current) return;

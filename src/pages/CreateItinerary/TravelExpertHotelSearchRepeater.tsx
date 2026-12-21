@@ -1,25 +1,39 @@
 // DVI_TE_HOTEL_RESULTS_BELOW_SEARCH_V1: one Hotel List-style table below the central Search Hotels button.
 // DVI_TE_HOTEL_SEARCH_ON_CLICK_V1: one Search Hotels button for all independent hotel search boxes.
 // DVI_TE_HOTELS_THREE_SCREENSHOT_MARKS_20261031: align Add Search (+) beside the joined search bar.
-import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { TravelExpertHotelSearch, type HotelSearchSectionSnapshot } from "./TravelExpertHotelSearch";
 import { TravelExpertHotelResultsTable } from "./TravelExpertHotelResultsTable";
+import TripDurationBalloons from "../../components/itinerary/trip-duration/TripDurationBalloons";
+import { getTripDuration } from "../../components/itinerary/trip-duration/tripDuration";
 import { cloneRoomFromTemplate } from "./helpers/useRoomsAndTravellers";
 
 type HotelSearchProps = ComponentProps<typeof TravelExpertHotelSearch>;
 
 // A second hotel search is a separately configured supplier-availability preview.
 // It intentionally does not overwrite the first search's DVI itinerary/booking state.
-function AdditionalHotelSearch({ base }: { base: HotelSearchProps }) {
+const iso = (value: string) => value.split('/').reverse().join('-');
+function AdditionalHotelSearch({ base, previousCheckout, onCheckout, onDates }: { base: HotelSearchProps; previousCheckout: string; onCheckout: (value: string) => void; onDates: (start: string, end: string) => void }) {
   const [arrivalLocation, setArrivalLocation] = useState("");
   const [departureLocation, setDepartureLocation] = useState("");
-  const [tripStartDate, setTripStartDate] = useState("");
+  const [tripStartDate, setTripStartDate] = useState(previousCheckout);
   const [tripEndDate, setTripEndDate] = useState("");
   const [rooms, setRooms] = useState(() => [cloneRoomFromTemplate(base.defaultRoomTemplate, 1, 1)]);
   const [selectedHotelCategoryIds, setSelectedHotelCategoryIds] = useState<number[]>([]);
   const [mealPlanCode, setMealPlanCode] = useState(base.mealPlanCode);
 
+  const previousMinimum = useRef(previousCheckout);
+  useEffect(() => {
+    const old = previousMinimum.current;
+    previousMinimum.current = previousCheckout;
+    if (!tripStartDate || tripStartDate === old || (previousCheckout && iso(tripStartDate) < iso(previousCheckout))) {
+      setTripStartDate(previousCheckout);
+      if (!previousCheckout || (tripEndDate && iso(tripEndDate) <= iso(previousCheckout))) setTripEndDate("");
+    }
+  }, [previousCheckout, tripStartDate, tripEndDate]);
+  useEffect(() => { onCheckout(tripEndDate); }, [tripEndDate, onCheckout]);
+  useEffect(() => { onDates(tripStartDate, tripEndDate); }, [tripStartDate, tripEndDate, onDates]);
   return (
     <TravelExpertHotelSearch
       {...base}
@@ -27,6 +41,7 @@ function AdditionalHotelSearch({ base }: { base: HotelSearchProps }) {
       setArrivalLocation={setArrivalLocation}
       departureLocation={departureLocation}
       setDepartureLocation={setDepartureLocation}
+      minimumTripDate={[base.minimumTripDate || "", previousCheckout].sort((a,b) => iso(a).localeCompare(iso(b))).pop()}
       tripStartDate={tripStartDate}
       setTripStartDate={setTripStartDate}
       tripEndDate={tripEndDate}
@@ -48,7 +63,10 @@ const MAX_SEARCH_SECTIONS = 10;
 export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
   const [additionalIds, setAdditionalIds] = useState<number[]>([]);
   const nextId = useRef(1);
+  const [stayDates, setStayDates] = useState<Record<number, { start: string; end: string }>>({});
+  const [checkoutDates, setCheckoutDates] = useState<Record<number, string>>({});
   const [searchRequestId, setSearchRequestId] = useState(0);
+  const nextSearchRequestId = useRef(0);
   // DVI_TE_HOTEL_RESULTS_BELOW_SEARCH_V1: one results table for all independently configured search boxes.
   const [searchSnapshots, setSearchSnapshots] = useState<Record<string, HotelSearchSectionSnapshot>>({});
   const onHotelResultsChange = useCallback((sectionId: string, snapshot: HotelSearchSectionSnapshot) => {
@@ -90,8 +108,12 @@ export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
     });
   };
 
+  const validStays = [{ start: props.tripStartDate, end: props.tripEndDate }, ...additionalIds.map(id => stayDates[id])].filter(stay => stay && (getTripDuration(stay.start, stay.end)?.nights ?? 0) > 0);
+  const starts = validStays.map(stay => stay.start).sort((a,b) => iso(a).localeCompare(iso(b)));
+  const ends = validStays.map(stay => stay.end).sort((a,b) => iso(a).localeCompare(iso(b)));
   return (
     <div className="space-y-4">
+      <TripDurationBalloons arrivalDate={starts[0]} departureDate={ends[ends.length - 1]} hotelOnly />
       <div className="relative" ref={firstSectionRef}>
         <TravelExpertHotelSearch {...props} searchRequestId={searchRequestId} searchSectionId="primary" onHotelResultsChange={onHotelResultsChange} hideInlineHotelResults />
         <div className="absolute right-2 z-10 xl:-right-4" style={{ top: addButtonTop ?? '50%', transform: 'translateY(-50%)' }}>
@@ -111,7 +133,7 @@ export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
       {additionalIds.map((id, index) => (
         <div key={id} className="relative">
           <div className="mb-2 text-sm font-semibold text-[#514168]">Hotel search {index + 2}</div>
-          <AdditionalHotelSearch base={{ ...props, searchRequestId, searchSectionId: String(id), onHotelResultsChange, hideInlineHotelResults: true }} />
+          <AdditionalHotelSearch previousCheckout={index === 0 ? props.tripEndDate : checkoutDates[additionalIds[index - 1]] || ""} onDates={(start, end) => setStayDates(old => old[id]?.start === start && old[id]?.end === end ? old : { ...old, [id]: { start, end } })} onCheckout={value => setCheckoutDates(old => old[id] === value ? old : { ...old, [id]: value })} base={{ ...props, searchRequestId, searchSectionId: String(id), onHotelResultsChange, hideInlineHotelResults: true }} />
           <div className="absolute right-2 top-9 z-10 xl:-right-11 xl:top-8">
             <button
               type="button"
@@ -133,7 +155,7 @@ export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
         <button
           type="button"
           onClick={() => {
-            setSearchRequestId(previous => previous + 1);
+            setSearchRequestId(++nextSearchRequestId.current);
             // DVI_TE_HOTEL_RESULTS_SCROLL_20261106: jump only after the Search action.
             window.setTimeout(() => {
               const target = document.querySelector<HTMLElement>('[data-dvi-te-hotel-results-table]');

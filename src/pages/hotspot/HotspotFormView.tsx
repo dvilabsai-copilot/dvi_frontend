@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // DVI HOTSPOT ADD HEADER V10: portal only on the Add Hotspot route
 import { useEffect, useState } from "react";
+import { WholeTripSettings } from "../Settings/WholeTripSettings";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "react-router-dom";
@@ -681,6 +682,19 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                 rows={3}
                 required
                className={hideAdminAccountsHotspotFields ? "h-[116px] min-h-[116px] resize-y" : undefined}/>
+              {context.canEditDisclaimer && (
+                <div className="mt-3 space-y-2">
+                  <Label htmlFor="hotspot-disclaimer">Hotspot Disclaimer (Optional)</Label>
+                  <Textarea
+                    id="hotspot-disclaimer"
+                    value={form.disclaimer ?? ""}
+                    onChange={(e) => setForm({ ...form, disclaimer: e.target.value })}
+                    placeholder="Enter important visitor information"
+                    rows={3}
+                    maxLength={2000}
+                  />
+                </div>
+              )}
             </div>
           
             {hideAdminAccountsHotspotFields && (<div className="min-w-0">{hotspotFromLocationFieldsV4}</div>)}
@@ -1317,6 +1331,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
 
 
       </form>
+      {isEdit && context.editReady && Number(form.id) > 0 && <WholeTripSettings hotspotId={Number(form.id)} />}
       <Dialog open={!!galleryPreview} onOpenChange={open => { if (!open) setGalleryPreview(undefined); }}>
         {galleryPreview && (
           <DialogContent className="sm:max-w-3xl" aria-describedby={undefined}>

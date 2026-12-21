@@ -8,7 +8,7 @@ import type { SimpleOption } from "@/services/itineraryDropdownsMock";
 import { parseDDMMYYYY, toISOFromDDMMYYYY, toISOFromDDMMYYYYAndTime } from "./itineraryUtils";
 import { getRoomOccupancyValidationError } from "./useRoomsAndTravellers";
 import { isAddRouteStartValid } from "./addRoutePrefill.utils";
-import { transportTripTypePlanField } from "./transportTripTypePersistence";
+import { transportTripTypePlanField, transportLocalPackagePlanFields, readSavedLocalPackage } from "./transportTripTypePersistence";
 import { buildDailyVehicleUsageFields, hasStandbyPreview, stationaryNoVehicleDraftError, isDailyVehicleUsageDraftEnabled } from "./dailyVehicleUsagePreview.utils";
 
 export type ArrivalPolicySaveDecision = {
@@ -88,6 +88,25 @@ buildTravellers,
         return false;
       }
     }
+    if (
+      itineraryPreference === "vehicle" &&
+      transportTripType === "local"
+    ) {
+      const selected = context.localRentalPackage;
+
+      if (!readSavedLocalPackage({
+        transport_local_package_hours: selected?.hours,
+        transport_local_package_km: selected?.km,
+      })) {
+        toast({
+          title: "Select Local Rental Package",
+          description: "Choose 4 Hrs / 40 KM, 8 Hrs / 80 KM or 12 Hrs / 120 KM.",
+          variant: "destructive",
+        });
+        return false;
+      }
+    }
+
     const errors: Record<string, string> = {};
 
   if (isAgentLogin ? !loggedInAgentId : (!pendingNewAgent && !agentId)) {
@@ -623,6 +642,7 @@ const meal_plan_code = shouldUseMealPlan
 
   itinerary_preference,
   ...transportTripTypePlanField(itineraryPreference, transportTripType),
+  ...transportLocalPackagePlanFields(itineraryPreference, transportTripType, context.localRentalPackage ?? null),
     itinerary_type,
     preferred_hotel_category,
     hotel_facilities,

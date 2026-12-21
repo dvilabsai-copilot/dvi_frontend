@@ -8,6 +8,7 @@ export const USER_ROLES = {
   TRAVEL_EXPERT: 8,
   VEHICLE_AGENT: 9,
   HOTEL_ADMIN: 10,
+  OPERATION: -11,
 } as const;
 
 /** Legacy dvi_rolemenu role used for Travel Expert permissions. */

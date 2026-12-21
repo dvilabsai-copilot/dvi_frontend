@@ -1,3 +1,4 @@
+import TripDurationBalloons from '../../components/itinerary/trip-duration/TripDurationBalloons';
 import "./helpers/dviLiveRequiredWarnings.css";
 import { useEffect, useMemo, useRef, useState, Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,7 @@ import { useItineraryPlanDefaults } from "./helpers/useItineraryPlanDefaults";
 import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
 import { DepartureLocationLoadStatus } from "./helpers/DepartureLocationLoadStatus";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
+import { isCompactSmartBookingRole, CompactSmartBookingModes, CompactSmartBookingCategories } from "./SmartBookingCompactControls";
 import {
   TRANSPORT_EARLY_ARRIVAL_CUTOFF,
   TRANSPORT_DEFAULT_HOTEL_REST_MINUTES,
@@ -83,6 +85,7 @@ import {
 // };
 
 type ItineraryPlanBlockProps = {
+  smartBookingRoomsRef?: (node: HTMLDivElement | null) => void;
   pageMode?: "create-itinerary" | "smart-booking";
   itineraryPreference: "vehicle" | "hotel" | "both";
   setItineraryPreference: (value: "vehicle" | "hotel" | "both") => void;
@@ -209,6 +212,7 @@ const EMPTY_NEW_AGENT: PendingNewAgentInput = {
   mobile: "",
 };
 export const ItineraryPlanBlock = ({
+  smartBookingRoomsRef,
   pageMode = "create-itinerary",  itineraryPreference,
   setItineraryPreference,
  agents,
@@ -627,6 +631,8 @@ const {
   previewArrivalDateLabel,
   previewDepartureDateLabel,
   handleTripDayClick,
+  clearTripDates,
+  confirmTripDates,
   handleTripDatesOpenChange,
   disablePastAndToday,
 } = useItineraryPlanDates({
@@ -914,10 +920,22 @@ const {
     (budget === "" || !Number.isFinite(Number(budget)) || Number(budget) <= 0) ? "budget" : "",
     itineraryPreference !== "vehicle" && (!rooms.length || rooms.some((room) => Number(room.adults) < 1)) ? "rooms" : "",
   ].filter(Boolean).join(" ");
+  const compactSmartBooking = pageMode === "smart-booking" && isCompactSmartBookingRole();
   return (
-    <Card data-dvi-live-missing-fields={dviLiveMissingFields} className="border border-[#efdef8] rounded-lg bg-white shadow-none">
+    <Card
+      data-dvi-smart-compact-plan={compactSmartBooking ? "true" : undefined}
+      data-dvi-live-missing-fields={dviLiveMissingFields}
+      className="border border-[#efdef8] rounded-lg bg-white shadow-none"
+    >
+      {/* DVI_FLOATING_TRIP_DURATION_V3 */}
+      {pageMode === "create-itinerary" && (
+        <TripDurationBalloons
+          arrivalDate={tripStartDate}
+          departureDate={tripEndDate}
+        />
+      )}
       <CardHeader className="pb-0" />
-<CardContent className="pt-4 pb-5 space-y-4">
+<CardContent data-dvi-smart-compact-content={compactSmartBooking ? "true" : undefined} className="pt-4 pb-5 space-y-4">
   {defaultRouteOptions.length > 0 && (
     <div className="rounded-lg border border-[#f0d7ff] bg-[#fff7fd] p-3">
       <Label className="mb-2 block text-sm font-medium text-[#4a4260]">
@@ -944,20 +962,21 @@ const {
   )}
 
   {/* ROW 1: Itinerary Preference | Agent */}
-<div className="flex flex-col md:flex-row md:items-start gap-4">
+<div data-dvi-smart-compact-mode-row={compactSmartBooking ? "true" : undefined} className="flex flex-col md:flex-row md:items-start gap-4">
+  {compactSmartBooking && <div data-dvi-smart-rooms-slot ref={smartBookingRoomsRef} /> }
   {!isVehicleAgent && (
-    <div
+    <div data-dvi-smart-compact-mode-wrap={compactSmartBooking ? "true" : undefined}
       className={
         isAgentLocked
           ? "w-full md:w-[calc(50%-0.5rem)] md:flex-none bg-[#fef8ff] border border-[#e9d4ff] rounded-md p-3"
           : "flex-1 bg-[#fef8ff] border border-[#e9d4ff] rounded-md p-3"
       }
     >
-      <ItineraryPreferenceControl
+      {compactSmartBooking ? <CompactSmartBookingModes value={itineraryPreference} onChange={setItineraryPreference} /> : (<ItineraryPreferenceControl
         value={itineraryPreference}
         onChange={setItineraryPreference}
         isVehicleAgent={isVehicleAgent}
-      />
+      />)}
     </div>
   )}
 
@@ -970,12 +989,11 @@ const {
     }`}
     data-field="agentId"
   >
-    <Label className="mb-1 block text-sm">
-      Agent *
+    <Label className="mb-1 block text-sm">{compactSmartBooking ? "Partner" : "Agent"} *
     </Label>
 
     {!selectedAgent ? (
-      <div className="space-y-2">
+      <div data-dvi-smart-compact-agent-row={compactSmartBooking ? "true" : undefined} className="space-y-2">
         {/* Existing Agent selector directly on Create Itinerary */}
         <AutoSuggestSelect
           mode="single"
@@ -999,7 +1017,7 @@ const {
             setAgentId(nextAgentId);
           }}
          options={agentOptions}
-          placeholder="Select Existing Agent"
+          placeholder={compactSmartBooking ? "Select Existing Partner" : "Select Existing Agent"}
           openOnFocus={false}
         />
 
@@ -1015,17 +1033,13 @@ const {
     hover:bg-pink-600
     sm:w-auto
   "
->
-  + Add New Agent
-</Button>
+>+ Add New {compactSmartBooking ? "Partner" : "Agent"}</Button>
       </div>
     ) : (
       <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <p className="text-xs font-medium text-slate-500">
-              Agent Name
-            </p>
+            <p className="text-xs font-medium text-slate-500">{compactSmartBooking ? "Partner Name" : "Agent Name"}</p>
 
             <p className="mt-1 text-sm font-semibold text-slate-800">
               {selectedAgent.name || "-"}
@@ -1063,9 +1077,7 @@ const {
                 : openExistingAgentDialog
             }
             className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
-          >
-            Edit Agent
-          </Button>
+          >{compactSmartBooking ? "Edit Partner" : (compactSmartBooking ? "Edit Partner" : "Edit Agent")}</Button>
 
           {selectedAgent.isPending ? (
             <Button
@@ -1083,9 +1095,7 @@ const {
               size="sm"
               variant="outline"
               onClick={openNewAgentDialog}
-            >
-              + Add New Agent
-            </Button>
+            >+ Add New {compactSmartBooking ? "Partner" : "Agent"}</Button>
           )}
         </div>
       </div>
@@ -1093,7 +1103,7 @@ const {
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {validationErrors.agentId}
+        {compactSmartBooking && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
 
@@ -1111,22 +1121,21 @@ const {
 <DialogHeader>
   <DialogTitle>
     {agentDialogMode === "new"
-      ? "Add New Agent"
+      ? (compactSmartBooking ? "Add New Partner" : "Add New Agent")
       : "Edit Agent"}
   </DialogTitle>
 
   <DialogDescription>
     {agentDialogMode === "new"
-      ? "Enter the Agent details. The account will only be created when the itinerary is finally saved."
-      : "Select a different existing Agent for this itinerary."}
+      ? (compactSmartBooking ? "Enter the Partner details. The account will only be created when the itinerary is finally saved." : "Enter the Agent details. The account will only be created when the itinerary is finally saved.")
+      : (compactSmartBooking ? "Select a different existing Partner for this itinerary." : "Select a different existing Agent for this itinerary.")}
   </DialogDescription>
 </DialogHeader>
 
    {agentDialogMode === "select" ? (
   <div className="space-y-4 py-2">
     <div>
-      <Label className="mb-2 block text-sm">
-        Agent *
+      <Label className="mb-2 block text-sm">{compactSmartBooking ? "Partner" : "Agent"} *
       </Label>
 
       <AutoSuggestSelect
@@ -1154,7 +1163,7 @@ const {
           }
         }}
         options={agentOptions}
-        placeholder="Select Existing Agent"
+        placeholder={compactSmartBooking ? "Select Existing Partner" : "Select Existing Agent"}
         openOnFocus={false}
       />
     </div>
@@ -1180,7 +1189,7 @@ const {
                 event.target.value,
               )
             }
-            placeholder="Enter Agent Name"
+            placeholder={compactSmartBooking ? "Enter Partner Name" : "Enter Agent Name"}
           />
 
           {newAgentErrors.name && (
@@ -1319,8 +1328,7 @@ const {
     }`}
     data-field="agentId"
   >
-    <Label className="mb-1 block text-sm">
-      Agent *
+    <Label className="mb-1 block text-sm">{compactSmartBooking ? "Partner" : "Agent"} *
     </Label>
 
     <AutoSuggestSelect
@@ -1332,12 +1340,12 @@ const {
         )
       }
       options={agentOptions}
-      placeholder="Select Agent"
+      placeholder={compactSmartBooking ? "Select Existing Partner" : "Select Agent"}
     />
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {validationErrors.agentId}
+        {compactSmartBooking && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
   </div>
@@ -1418,7 +1426,7 @@ const {
         Hotel Category (Maximum 4 Only)*
       </Label>
 
-      <AutoSuggestSelect
+      {compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} options={hotelCategoryAutoOptions} onChange={handleHotelCategoryChange} /> : (<AutoSuggestSelect
         mode="multi"
         value={hotelCategory}
         onChange={(vals) =>
@@ -1430,7 +1438,7 @@ const {
         placeholder="Choose Category"
         maxSelected={4}
         showSelectedChipsInTrigger
-      />
+      />)}
 
       <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-[#746685]">
         <span>
@@ -1494,6 +1502,7 @@ const {
   </PopoverTrigger>
 
 <PopoverContent
+  data-dvi-trip-dates="true"
   side="bottom"
   align="end"
   sideOffset={4}
@@ -1503,7 +1512,8 @@ const {
     z-[9999]
     w-auto
     max-w-[calc(100vw-1rem)]
-    overflow-visible
+    overflow-y-auto
+    overflow-x-hidden
     p-0
     bg-white
     border
@@ -1512,30 +1522,22 @@ const {
     shadow-xl
   "
 >
- <div className="border-b border-[#efe7fb] bg-white px-3 py-2">
-  <div className="space-y-1.5">
-    <div className="text-xs font-medium text-[#4a4260]">
-      {tripStartDateObj && !tripEndDateObj
-        ? "Select departure date"
-        : "Select trip dates"}
+ <div className="dvi-trip-date-header border-b border-[#efe7fb] bg-white px-3 py-3">
+  <div className="mb-2 text-sm font-medium text-[#4a4260]">
+    {tripStartDateObj && !tripEndDateObj ? "Select departure date" : "Select trip dates"}
+  </div>
+  <div className="dvi-trip-date-summary" aria-live="polite" aria-atomic="true">
+    <div>{previewNoOfNights} Night{previewNoOfNights !== 1 ? "s" : ""}</div>
+    <div>{tripStartDateObj ? previewNoOfDays : 0} Day{!tripStartDateObj || previewNoOfDays !== 1 ? "s" : ""}</div>
+  </div>
+  <div className="mt-2 grid grid-cols-2 gap-2">
+    <div className="min-w-0 rounded-lg border border-[#eadcff] bg-[#faf7ff] px-2 py-2">
+      <div className="text-xs font-medium text-slate-600">Arrival Date</div>
+      <div className="dvi-trip-date-value">{tripStartDateObj ? format(tripStartDateObj, "dd MMM yyyy") : previewArrivalDateLabel}</div>
     </div>
-
-    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-      <div className="rounded-full border border-[#eadcff] bg-[#f8f3ff] px-2 py-0.5 font-medium text-[#5c2db1]">
-        Arrival: {previewArrivalDateLabel}
-      </div>
-
-      <div className="rounded-full border border-[#eadcff] bg-[#f8f3ff] px-2 py-0.5 font-medium text-[#5c2db1]">
-        Departure: {previewDepartureDateLabel}
-      </div>
-
-      <div className="rounded-full bg-[#f3ecfb] px-2 py-0.5 font-medium text-[#5c2db1]">
-        {previewNoOfNights} Night{previewNoOfNights !== 1 ? "s" : ""}
-      </div>
-
-      <div className="rounded-full bg-[#f3ecfb] px-2 py-0.5 font-medium text-[#5c2db1]">
-        {previewNoOfDays} Day{previewNoOfDays !== 1 ? "s" : ""}
-      </div>
+    <div className="min-w-0 rounded-lg border border-[#eadcff] bg-[#faf7ff] px-2 py-2">
+      <div className="text-xs font-medium text-slate-600">Departure Date</div>
+      <div className="dvi-trip-date-value">{previewRange?.to && previewDepartureDateLabel !== "Select end date" ? format(previewRange.to, "dd MMM yyyy") : previewDepartureDateLabel}</div>
     </div>
   </div>
 </div>
@@ -1592,7 +1594,7 @@ className="p-2"
     months:
       "flex flex-col sm:flex-row gap-3 space-y-0 sm:space-x-0",
 month:
-  "min-h-[220px] space-y-1",
+  "min-h-[300px] space-y-1",
 
     caption:
       "relative flex h-7 items-center justify-center",
@@ -1650,7 +1652,7 @@ day:
       "",
 
     day_range_middle:
-      "bg-[#f3ecfb] text-[#2f2f2f]",
+      "dvi-trip-range-middle",
 
     day_hidden:
       "invisible",
@@ -1661,6 +1663,14 @@ day:
      isLoading={visibleEventsQuery.isLoading}
      isError={visibleEventsQuery.isError}
    />
+   <div className="grid grid-cols-2 gap-2 border-t border-[#efe7fb] bg-white px-3 py-3">
+     <Button type="button" variant="outline" className="h-10 min-w-0 border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff] hover:text-[#5b21b6]" onClick={clearTripDates} disabled={!tripStartDate && !tripEndDate}>
+       Clear Dates
+     </Button>
+     <Button type="button" className="h-10 min-w-0 bg-[#075fbf] text-white hover:bg-[#064d9b]" onClick={confirmTripDates} disabled={!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj}>
+       Confirm Dates
+     </Button>
+   </div>
    </PopoverContent>
 </Popover>
 
@@ -1670,7 +1680,8 @@ day:
         </p>
       )}
       <TripFestivalWarnings events={selectedEventsQuery.data?.events || []} />
-    </div>
+
+      </div>
   </div>
 </div>
 

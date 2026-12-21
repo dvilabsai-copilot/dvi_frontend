@@ -2,6 +2,7 @@
 import { useLocation as useDviPremiumLocation } from "react-router-dom";
 import React from "react";
 import { HouseboatJourneyNotice } from "./HouseboatJourneyNotice";
+import { AdmissionPendingNotice } from "./AdmissionPendingNotice";
 import { AlertTriangle, Bell, Building2, Car, Clock, Coffee, Edit, MapPin, Plus, Ticket, Timer, Trash2, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -150,7 +151,8 @@ export const ItinerarySegments: React.FC<ItinerarySegmentsProps> = ({ context })
     (segment) =>
       segment.type === "attraction" &&
       segment.planOwnWay !== true &&
-      segment.isManual !== true,
+      segment.isManual !== true &&
+      segment.smartAddManual !== true,
   );
 
   const hasHotelCheckin = displaySegments.some(
@@ -396,6 +398,11 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                                       {segment.description ?? ""}
                                     </p>
                                   )}
+                                  {typeof segment.disclaimer === "string" && segment.disclaimer.trim() && (
+                                    <p className="mb-2 whitespace-pre-line break-words text-sm font-medium text-red-600">
+                                      Points to be Noted : {segment.disclaimer.trim()}
+                                    </p>
+                                  )}
 
 {guideAssignmentForSegment && (
   <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
@@ -520,7 +527,8 @@ const travelToLabel = (showTravelExpertTransportDestination || showTransportOver
                             </div>
 
                           {/* Keep manual hotspot state visible after reload; reserve timing warning for conflicts. */}
-{(segment.planOwnWay || segment.isManual) && (
+                            {segment.admissionPending === true && <AdmissionPendingNotice />}
+                            {(segment.planOwnWay || segment.isManual || segment.smartAddManual) && (
                               <div className="flex items-center gap-3 mb-3">
                                 <div className="bg-red-500 rounded-full p-2">
                                   <Bell className="h-4 w-4 text-white" />

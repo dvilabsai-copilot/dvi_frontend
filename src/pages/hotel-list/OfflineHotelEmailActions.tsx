@@ -1,6 +1,6 @@
 // DVI Hotel Stays policy-free V1
 import { useId, useRef, useState, type FormEvent } from "react";
-import { FileText, Loader2, Mail, Send } from "lucide-react";
+import {  Download,FileText, Loader2, Mail, Send } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -22,14 +22,18 @@ type EmailTarget = {
 };
 
 type VoucherContact = { email: string; phone: string };
-// DVI SCRUM-466 selected primary recipient and preview notes
+// DVI SCRUM-466 selected hotel recipients and preview notes
 type SendMode = "selected" | "all";
-type VoucherToSend = OfflineVoucherStay & { version: number; recipientEmail?: string };
+type VoucherToSend = OfflineVoucherStay & { version: number; recipientEmails?: string[] };
+
+function uniqueVoucherEmails(emails: string[]): string[] {
+  return [...new Map(emails.map(email => [email.trim().toLowerCase(), email.trim()])).values()].filter(Boolean);
+}
 
 function savedVoucherFor({ stay, details, savedVersion, hasDraft }: EmailTarget, mode: SendMode): VoucherToSend | undefined {
-  const recipientEmail = details.emails[0]?.trim();
-  if (hasDraft || savedVersion === undefined || !(mode === "selected" ? recipientEmail : details.emails.some(email => email.trim()))) return;
-  return { ...offlineVoucherStay(stay), version: savedVersion, ...(mode === "selected" ? { recipientEmail } : {}) };
+  const recipientEmails = uniqueVoucherEmails(details.emails);
+  if (hasDraft || savedVersion === undefined || !recipientEmails.length) return;
+  return { ...offlineVoucherStay(stay), version: savedVersion, ...(mode === "selected" ? { recipientEmails } : {}) };
 }
 
 type EmailActionsProps = {
@@ -54,6 +58,10 @@ export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, d
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [previewError, setPreviewError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+const [downloadError, setDownloadError] = useState("");
+
+const downloadInFlight = useRef(false);
   const previewRequest = useRef(0);
   const changePreviewOpen = async (open: boolean) => {
     if (!open) {
@@ -65,6 +73,7 @@ export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, d
     const request = ++previewRequest.current;
     setPreview(null);
     setPreviewError("");
+    setDownloadError("");
     setPreviewOpen(true);
     try {
       const voucher = await offlineHotelBookingApi.previewVoucher(
@@ -78,6 +87,208 @@ export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, d
     }
   };
 
+  const handleDownloadVoucher = async () => {
+    if (!preview || downloadInFlight.current) return;
+
+    downloadInFlight.current = true;
+    setDownloading(true);
+    setDownloadError("");
+
+    let exportFrame: HTMLIFrameElement | null = null;
+
+    try {
+      const [{ default: html2canvas }, { jsPDF }] =
+        await Promise.all([
+          import("html2canvas"),
+          import("jspdf"),
+        ]);
+
+      exportFrame = document.createElement("iframe");
+
+      exportFrame.setAttribute(
+        "sandbox",
+        "allow-same-origin"
+      );
+
+      exportFrame.setAttribute("aria-hidden", "true");
+      exportFrame.tabIndex = -1;
+
+      Object.assign(exportFrame.style, {
+        position: "fixed",
+        left: "-12000px",
+        top: "0",
+        width: "1120px",
+        height: "1000px",
+        border: "0",
+        pointerEvents: "none",
+      });
+
+      const frame = exportFrame;
+
+      await new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          reject(new Error("Voucher loading timed out."));
+        }, 15000);
+
+        frame.onload = () => {
+          window.clearTimeout(timeout);
+          resolve();
+        };
+
+        frame.onerror = () => {
+          window.clearTimeout(timeout);
+          reject(new Error("Unable to load voucher."));
+        };
+
+        frame.srcdoc = preview.html;
+        document.body.appendChild(frame);
+      });
+
+      const doc = frame.contentDocument;
+
+      if (!doc?.body) {
+        throw new Error("Voucher content is unavailable.");
+      }
+
+      await doc.fonts?.ready;
+
+      await Promise.all(
+        Array.from(doc.images).map(async (image) => {
+          image.loading = "eager";
+
+          try {
+            await image.decode();
+          } catch {
+            throw new Error(
+              "Unable to load a voucher image."
+            );
+          }
+        })
+      );
+
+      const width = Math.max(
+        doc.body.scrollWidth,
+        doc.documentElement.scrollWidth
+      );
+
+      const height = Math.max(
+        doc.body.scrollHeight,
+        doc.documentElement.scrollHeight
+      );
+
+      frame.style.height = `${height}px`;
+
+      const canvas = await html2canvas(doc.body, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: "#ffffff",
+        logging: false,
+        width,
+        height,
+        windowWidth: width,
+        windowHeight: height,
+        imageTimeout: 15000,
+      });
+
+      if (!canvas.width || !canvas.height) {
+        throw new Error("Voucher PDF is empty.");
+      }
+
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+      });
+
+      const margin = 8;
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      const contentWidth = pageWidth - margin * 2;
+      const contentHeight = pageHeight - margin * 2;
+
+      const pixelsPerPage = Math.floor(
+        (contentHeight * canvas.width) / contentWidth
+      );
+
+      let offset = 0;
+      let pageIndex = 0;
+
+      while (offset < canvas.height) {
+        const sliceHeight = Math.min(
+          pixelsPerPage,
+          canvas.height - offset
+        );
+
+        const pageCanvas = document.createElement("canvas");
+
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = sliceHeight;
+
+        const context = pageCanvas.getContext("2d");
+
+        if (!context) {
+          throw new Error("Unable to generate PDF page.");
+        }
+
+        context.drawImage(
+          canvas,
+          0,
+          offset,
+          canvas.width,
+          sliceHeight,
+          0,
+          0,
+          canvas.width,
+          sliceHeight
+        );
+
+        if (pageIndex > 0) {
+          pdf.addPage();
+        }
+
+        const imageHeight =
+          (sliceHeight * contentWidth) / canvas.width;
+
+        pdf.addImage(
+          pageCanvas.toDataURL("image/png"),
+          "PNG",
+          margin,
+          margin,
+          contentWidth,
+          imageHeight
+        );
+
+        offset += sliceHeight;
+        pageIndex++;
+      }
+
+      const bookingId =
+        preview.subject.match(/#([A-Za-z0-9-]+)/)?.[1] ??
+        String(planId);
+
+      const hotelName = stay.hotelName
+        .replace(/[^a-zA-Z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+
+      pdf.save(
+        `Hotel-Voucher-${bookingId}-${hotelName}.pdf`
+      );
+
+    } catch (error) {
+      setDownloadError(
+        error instanceof Error
+          ? error.message
+          : "Unable to download hotel voucher."
+      );
+    } finally {
+      exportFrame?.remove();
+      downloadInFlight.current = false;
+      setDownloading(false);
+    }
+  };
+
   return (
         <Dialog open={previewOpen} onOpenChange={(open) => void changePreviewOpen(open)}>
           <DialogTrigger asChild>
@@ -87,13 +298,64 @@ export function OfflineHotelVoucherPreview({ planId, groupType, stay, details, d
               <span id={descriptionId} className="sr-only">{stay.hotelName}</span>
             </Button>
           </DialogTrigger>
-          <DialogContent className={styles.voucherPreview}>
-            <DialogTitle>Preview Voucher</DialogTitle>
-            <DialogDescription>{preview?.subject ?? stay.hotelName}</DialogDescription>
-            {previewError ? <p role="alert" className={styles.error}>{previewError}</p>
-              : preview ? <iframe title="Hotel voucher email" srcDoc={preview.html} sandbox="" />
-                : <p role="status">Loading voucher…</p>}
-          </DialogContent>
+        <DialogContent className={styles.voucherPreview}>
+  <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
+
+    <div className="min-w-0 flex-1">
+      <DialogTitle>
+        Preview Voucher
+      </DialogTitle>
+
+      <DialogDescription className="mt-2">
+        {preview?.subject ?? stay.hotelName}
+      </DialogDescription>
+    </div>
+
+    <Button
+      type="button"
+      disabled={!preview || downloading}
+      onClick={() => void handleDownloadVoucher()}
+      className="shrink-0 gap-2 rounded-lg bg-violet-600 px-4 text-white hover:bg-violet-700"
+    >
+      {downloading ? (
+        <Loader2
+          className="h-4 w-4 animate-spin"
+          aria-hidden="true"
+        />
+      ) : (
+        <Download
+          className="h-4 w-4"
+          aria-hidden="true"
+        />
+      )}
+
+      {downloading
+        ? "Downloading..."
+        : "Download Voucher"}
+    </Button>
+
+  </div>
+
+  {downloadError && (
+    <p role="alert" className={styles.error}>
+      {downloadError}
+    </p>
+  )}
+
+  {previewError ? (
+    <p role="alert" className={styles.error}>
+      {previewError}
+    </p>
+  ) : preview ? (
+    <iframe
+      title="Hotel voucher email"
+      srcDoc={preview.html}
+      sandbox=""
+    />
+  ) : (
+    <p role="status">Loading voucher…</p>
+  )}
+</DialogContent>
         </Dialog>
   );
 }
@@ -193,7 +455,7 @@ export function OfflineHotelEmailActions({
             emails: [email.trim(), ...details.emails.filter((address) => address.trim()).slice(1)],
             phone: phone.trim(),
           }, savedVersion ?? 0);
-          vouchers.push({ ...offlineVoucherStay(stay), version: saved.version, ...(sendMode === "selected" ? { recipientEmail: email.trim() } : {}) });
+          vouchers.push({ ...offlineVoucherStay(stay), version: saved.version, ...(sendMode === "selected" ? { recipientEmails: uniqueVoucherEmails(saved.details.emails) } : {}) });
         } catch (error) {
           errors[offlineBookingKey(stay)] = error instanceof Error ? error.message : "Unable to save this booking.";
         }
@@ -215,7 +477,7 @@ export function OfflineHotelEmailActions({
       {sendTarget && createPortal(
         <div className={styles.hotelSendActions} role="group" aria-label="Send hotel vouchers">
           <Button type="button" variant="outline" size="sm" className={styles.emailOutline}
-            disabled={saving || sending || !selected.length} title="Send only to the primary email of each checked hotel, without automatic CC" onClick={(event) => void send(selected, event.currentTarget, "selected")}>
+            disabled={saving || sending || !selected.length} title="Send to all saved email addresses of each checked hotel, without automatic CC" onClick={(event) => void send(selected, event.currentTarget, "selected")}>
             {sending && sendMode === "selected" ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Mail aria-hidden="true" />} {sending && sendMode === "selected" ? "Sending selected…" : `Send to Selected (${selected.length})`}
           </Button>
           <Button type="button" size="sm" className={styles.save}
@@ -267,8 +529,8 @@ export function OfflineHotelEmailActions({
                           onChange={(event) => setContactEdits({ ...contactEdits, [key]: { ...contact, phone: event.target.value } })} />
                       </label>
                     </div>
-                    {sendMode === "all" && otherEmails.length > 0 && <p className={styles.contactDates}>Also sending to {otherEmails.join(", ")}</p>}
-                    {sendMode === "selected" && <p className={styles.contactDates}>Only this primary email will receive the voucher.</p>}
+                    {otherEmails.length > 0 && <p className={styles.contactDates}>Also sending to {otherEmails.join(", ")}</p>}
+                    {sendMode === "selected" && <p className={styles.contactDates}>All saved hotel email addresses will receive the voucher.</p>}
                     {contactErrors[key] && <p role="alert" className={styles.error}>{contactErrors[key]}</p>}
                   </fieldset>
                 </li>;

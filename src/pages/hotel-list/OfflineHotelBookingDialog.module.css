@@ -1134,3 +1134,24 @@
 }
 .autoSaveStatus { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: .75rem; }
 .paymentHost { min-width: 0; padding: 8px 0 12px; }
+
+/* Hotel Contact: anchored floating panel, no extra table row. */
+.contactDropdownAnchor { min-width: 0; }
+.fullWidthWorkspace .contactDropdownPanel {
+  position: fixed; inset: auto; margin: 0; z-index: 120;
+  box-sizing: border-box; padding: 14px; overflow: auto;
+  overscroll-behavior: contain; border: 1px solid #d8c4e8;
+  border-radius: 10px; background: #fff; color: var(--booking-ink);
+  box-shadow: 0 12px 32px rgba(53, 25, 80, .18);
+  text-align: left; white-space: normal;
+}
+.fullWidthWorkspace .contactDropdownPanel[hidden] { display: none !important; }
+.fullWidthWorkspace .contactDropdownPanel h4 {
+  display: flex; align-items: center; gap: 7px; margin: 0 0 12px;
+  color: var(--booking-accent-strong); font-size: .9rem; font-weight: 700;
+}
+.fullWidthWorkspace .contactDropdownPanel h4 svg { width: 17px; height: 17px; }
+.fullWidthWorkspace .contactDropdownPanel .expandedContactFields { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.fullWidthWorkspace .contactDropdownPanel .field { min-width: 0; }
+.fullWidthWorkspace .contactDropdownPanel .primaryEmailRow { flex-wrap: wrap; }
+.fullWidthWorkspace .contactDropdownPanel .primaryEmailRow > .field { flex: 1 1 180px; }

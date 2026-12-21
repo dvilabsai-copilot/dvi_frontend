@@ -22,6 +22,8 @@ export function canUseInspectionShortcuts(
 
 type Shortcut = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
 export function isInspectionShortcut(event: Shortcut): boolean {
+  // A synthetic keydown can be a plain Event without a keyboard key.
+  if (typeof event.key !== "string") return false;
   const key = event.key.toLowerCase();
   if (key === "f12") return true;
   if (event.ctrlKey && !event.altKey && !event.metaKey) {

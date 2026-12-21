@@ -4,13 +4,15 @@ import { useLocation } from "react-router-dom";
 import { LatestItineraryViaRouteButton } from "./LatestItineraryViaRouteButton";
 import { shouldDisableEarlyMorningViaRoutes } from "@/pages/CreateItinerary/helpers/transportEarlyArrival";
 import { parseDisplayTimeToHms } from "../utils/timeline.utils";
-import { ArrowRight, Calendar, Clock, Edit, FileText, Loader2, MapPin, Plus, RefreshCw, Route, Trash2, Utensils } from "lucide-react";
+import { ArrowRight, Calendar, Clock, Edit, FileText, MapPin, Plus, Route, Trash2, Utensils } from "lucide-react";
+import { RebuildRouteAction, SmartAddAction } from "./SmartAddDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TimePickerPopover } from "@/components/itinerary/TimePickerPopover";
 import { formatHeaderDate } from "../utils/timeline.utils";
 import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay";
+import { getLaterFirstDrive } from "../utils/dayFirstDrive";
 import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
 
 export interface ItineraryDayHeaderProps { context: Record<string, any>; }
@@ -25,6 +27,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     summaryStickyHeight,
     routeNeedsRebuild,
     dayHasManualOverride,
+    dayHasSmartAddManual,
     isRebuilding,
     handleRebuildRoute,
     handleUpdateRouteTimesDirect,
@@ -45,6 +48,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     setDeleteGuideModal,
   } = context;
 
+  const displayDayNumber = Number(day.dayNumber) + Number(dayDisplayOffset);
   const itineraryPreference = Number(
     itinerary?.itineraryPreference ??
     itinerary?.itinerary_preference ??
@@ -68,6 +72,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     0,
   );
   const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
+  const firstDrive = getLaterFirstDrive(day);
   const location = useLocation();
   const premiumLatest = location.pathname.toLowerCase().startsWith("/itinerary-details/") &&
     (new URLSearchParams(location.search).get("dviFrom") ?? "latest") === "latest" && !itinerary?.isConfirmed;
@@ -101,7 +106,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
         <div className="flex items-center gap-3 dvi-day-label">
           <Calendar className="h-6 w-6 shrink-0 text-[#d546ab]" />
         <h3 className="whitespace-nowrap text-base font-bold">
-  DAY {Number(day.dayNumber) + Number(dayDisplayOffset)}
+  DAY {displayDayNumber}
 </h3>
         </div>
 
@@ -109,27 +114,16 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
         <span className="whitespace-nowrap text-sm font-semibold sm:text-base xl:text-sm">
           {formatHeaderDate(day.date)}
         </span>
-        {(routeNeedsRebuild === day.id || (day as any).needsRebuild === true || dayHasManualOverride) && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => handleRebuildRoute(itinerary.planId, day.id)}
-            disabled={isRebuilding}
-            className="h-8 border-yellow-300 bg-yellow-50 hover:bg-yellow-100"
-          >
-            {isRebuilding ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Rebuilding...
-              </>
-            ) : (
-              <>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Rebuild Route
-              </>
-            )}
-          </Button>
-        )}
+        <RebuildRouteAction
+          workflow={context.smartAdd}
+          route={Number(day.id)}
+          day={displayDayNumber}
+          readOnly={!!readOnly}
+          rebuilding={!!isRebuilding}
+          hasSmartAddVisits={!!dayHasSmartAddManual}
+          rebuild={routeNeedsRebuild === day.id || day.needsRebuild === true || dayHasManualOverride
+            ? () => handleRebuildRoute(itinerary.planId, day.id) : undefined}
+        />
       </div>
 
       <div className="contents">
@@ -141,13 +135,14 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
                 type="button"
                 className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
               >
+                {firstDrive && <span className="mr-1 text-xs font-medium text-[#625a70]">Day start</span>}
                 {day.startTime}
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
               <TimePickerPopover
                 value={day.startTime}
-                label="Start Time"
+                label="Day Start Time"
                 onSave={async (newTime) => {
                   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
                   await handleUpdateRouteTimesDirect(
@@ -192,6 +187,12 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
               />
             </PopoverContent>
              </Popover>
+
+          {firstDrive && (
+            <span className="whitespace-nowrap border-l border-[#e5dfe6] pl-2 text-xs text-[#625a70]">
+              First drive <strong className="text-[#242133]">{firstDrive}</strong>
+            </span>
+          )}
 
           <FinalDepartureTimeControl
             day={day}
@@ -242,6 +243,10 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
           >
             Add Hotspot
           </Button>
+        )}
+
+        {!readOnly && canShowAddHotspotButton && context.smartAdd && (
+          <SmartAddAction workflow={context.smartAdd} route={Number(day.id)} day={displayDayNumber} disabled={!!isRebuilding} />
         )}
 
         {!readOnly && canShowGuideActionButton && (

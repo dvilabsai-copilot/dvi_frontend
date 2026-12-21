@@ -44,6 +44,7 @@ export type AttractionSegment = {
   type: "attraction";
   name: string;
   description: string;
+  disclaimer?: string | null;
   visitTime: string; // "06:45 AM - 08:45 AM"
   duration: string; // "2 Hours"
   priority?: number;
@@ -61,6 +62,8 @@ export type AttractionSegment = {
   isConflict?: boolean;
   conflictReason?: string | null;
   isManual?: boolean;
+  smartAddManual?: boolean;
+  admissionPending?: boolean;
 };
 
 export type HotspotSegment = {
@@ -127,6 +130,7 @@ export type AvailableHotspot = {
   name: string;
   amount: number;
   description: string;
+  disclaimer?: string | null;
   timeSpend: number;
   /** Exact hotspot visit duration from the master record, in minutes. */
   durationMinutes?: number;
@@ -162,6 +166,12 @@ export type AvailableHotspot = {
   routeHotspotId?: number | null;
   planOwnWay?: boolean;
   isManual?: boolean;
+};
+
+export type HotelSelectionSummary = {
+  overallCost?: number | string | null;
+  costBreakdown?: CostBreakdown | null;
+  airportTransfer?: { day: ItineraryDay; arrivalDay?: ItineraryDay; vehicles?: ItineraryDetailsResponse["vehicles"] };
 };
 
 export type ItineraryDay = {
@@ -852,6 +862,7 @@ export type ItineraryDetailsResponse = {
   selectedHotelGroupType?: number | null;
   quoteRevision?: {
     historical: boolean;
+    extraNightUndo?: import('@/services/elasticSmartAddContract').NightUndoReceipt;
     entries: Array<{
       quoteId: string;
       number: number;

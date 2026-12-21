@@ -1,3 +1,6 @@
+import { LocalRentalPackageControl } from "./LocalRentalPackageControl";
+import type { SavedLocalPackage } from "./helpers/transportTripTypePersistence";
+import TripDurationBalloons from '../../components/itinerary/trip-duration/TripDurationBalloons';
 /* DVI_TE_TOURS_CABS_HOTELS_CENTERED_CALENDAR_V2: Tours Arrival/Departure and TE Cabs use the Hotels centered calendar. */
 /* DVI_TE_TOURS_PARTNER_PINK_TIGHT_V1: Tours styling scope; other modes unchanged. */
 // DVI_TE_TOURS_VEHICLE_AGENT_V6: agent modal uses Tours-scoped vehicle stylesheet.
@@ -29,6 +32,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -81,6 +85,7 @@ import { useItineraryPlanDefaults } from "./helpers/useItineraryPlanDefaults";
 import { useItineraryPlanOptions } from "./helpers/useItineraryPlanOptions";
 import { DepartureLocationLoadStatus } from "./helpers/DepartureLocationLoadStatus";
 import { ItineraryPreferenceControl } from "./ItineraryPreferenceControl";
+import { isCompactSmartBookingRole, CompactSmartBookingModes, CompactSmartBookingCategories } from "./SmartBookingCompactControls";
 import { TransportTripTypeControl } from "./TransportTripTypeControl";
 import { useTransportTripRouting, type TransportTripType } from "./helpers/useTransportTripRouting";
 import { getAuthenticatedUser } from "@/services/accessControl";
@@ -107,8 +112,11 @@ import { TravelExpertToursStepInstructions } from "./TravelExpertToursStepInstru
 // };
 
 type ItineraryPlanBlockProps = {
+  smartBookingRoomsRef?: (node: HTMLDivElement | null) => void;
   transportTripType: TransportTripType;
   setTransportTripType: (value: TransportTripType) => void;
+  localRentalPackage?: SavedLocalPackage | null;
+  setLocalRentalPackage?: (value: SavedLocalPackage | null) => void;
   travelExpertCabs?: boolean;
   pageMode?: "create-itinerary" | "smart-booking";
   itineraryPreference: "vehicle" | "hotel" | "both";
@@ -238,8 +246,11 @@ const EMPTY_NEW_AGENT: PendingNewAgentInput = {
   mobile: "",
 };
 export const ItineraryPlanBlock = ({
+  smartBookingRoomsRef,
   transportTripType,
   setTransportTripType,
+  localRentalPackage = null,
+  setLocalRentalPackage,
   travelExpertCabs = false,
   pageMode = "create-itinerary",  itineraryPreference,
   setItineraryPreference,
@@ -790,6 +801,10 @@ const handleConfirmTransportEarlyArrival = () => {
   setIsTransportEarlyArrivalDialogOpen(false);
 };
 
+const centeredCabsCalendar = pageMode === "create-itinerary" && itineraryPreference === "vehicle";
+const TripDatesRoot = centeredCabsCalendar ? Dialog : Popover;
+const TripDatesTrigger = centeredCabsCalendar ? DialogTrigger : PopoverTrigger;
+const TripDatesContent = centeredCabsCalendar ? DialogContent : PopoverContent;
 const isTravelExpertCabsDatePicker = Boolean(travelExpertCabs || pageMode === "smart-booking" || (isTravelExpertPartnerField && itineraryPreference === "both"));
 const {
   isTripDatesOpen,
@@ -803,6 +818,8 @@ const {
   previewArrivalDateLabel,
   previewDepartureDateLabel,
   handleTripDayClick,
+  clearTripDates,
+  confirmTripDates,
   handleTripDatesOpenChange,
   disablePastAndToday,
 } = useItineraryPlanDates({
@@ -1425,8 +1442,9 @@ const transportRouting = useTransportTripRouting({
     !hideTravelExpertCabsDetails && !showTravelExpertToursCounters && (budget === "" || Number(budget) <= 0) ? "budget" : "",
     itineraryPreference !== "vehicle" && (!rooms.length || rooms.some((room) => Number(room.adults) < 1)) ? "rooms" : "",
   ].filter(Boolean).join(" ");
+  const compactSmartBooking = pageMode === "smart-booking" && isCompactSmartBookingRole();
   return (
-    <Card data-dvi-live-missing-fields={dviLiveMissingFields} data-dvi-te-tours-strip-only={showTravelExpertToursCounters ? "true" : undefined} data-dvi-cabs-minimal={
+    <Card data-dvi-smart-compact-plan={compactSmartBooking ? "true" : undefined} data-dvi-live-missing-fields={dviLiveMissingFields} data-dvi-te-tours-strip-only={showTravelExpertToursCounters ? "true" : undefined} data-dvi-cabs-minimal={
    authenticatedRole === USER_ROLES.TRAVEL_EXPERT &&
    itineraryPreference === "vehicle" &&
    pageMode === "create-itinerary"
@@ -1434,6 +1452,9 @@ const transportRouting = useTransportTripRouting({
      : undefined
  } data-dvi-te-tours-tight={showTravelExpertToursCounters ? "true" : undefined}
     className="border border-[#efdef8] rounded-lg bg-white shadow-none" data-dvi-te-tours-style={showTravelExpertToursCounters ? "true" : undefined}>
+      {/* DVI_FLOATING_TRIP_DURATION_V3 */}
+      {pageMode === "create-itinerary" && !isTravelExpertHotelMode && (<TripDurationBalloons arrivalDate={tripStartDate} departureDate={tripEndDate} />)}
+
 
         {/* DVI_TE_TOURS_STRIP_ONLY_V3: Hide original duplicate inputs only on Tours. */}
         <style>{`
@@ -1445,7 +1466,7 @@ const transportRouting = useTransportTripRouting({
             display: none !important;
           }
         `}</style>
-<CardContent data-dvi-te-tours-compact={showTravelExpertToursCounters ? "true" : undefined} className="pt-4 pb-5 space-y-4">
+<CardContent data-dvi-smart-compact-content={compactSmartBooking ? "true" : undefined} data-dvi-te-tours-compact={showTravelExpertToursCounters ? "true" : undefined} className="pt-4 pb-5 space-y-4">
   {showTravelExpertToursCounters && (
     <style>{`
       /* DVI_TE_TOURS_SINGLELINE_CLICK_V1: only the two Tours place controls */
@@ -1548,7 +1569,7 @@ const transportRouting = useTransportTripRouting({
   )}
 
   {/* ROW 1: Partner above counters for Travel Expert Cabs/Tours */}
-<div
+<div data-dvi-smart-compact-mode-row={compactSmartBooking ? "true" : undefined}
   data-dvi-transport-trip-row={hideTravelExpertCabsDetails ? "true" : undefined}
   className={
     showTravelExpertToursCounters
@@ -1558,19 +1579,20 @@ const transportRouting = useTransportTripRouting({
         : "flex flex-col md:flex-row md:items-start gap-4"
   }
 >
+  {compactSmartBooking && <div data-dvi-smart-rooms-slot ref={smartBookingRoomsRef} /> }
   {!isVehicleAgent && !(pageMode === "create-itinerary" && (authenticatedTravelExpertRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedTravelExpertRole === USER_ROLES.STAFF && Number(authenticatedTravelExpertUser?.permissionRoleId ?? 0) === 3 && Number(authenticatedTravelExpertUser?.staffId ?? authenticatedTravelExpertUser?.staff_id ?? 0) > 0))) && (
-    <div
+    <div data-dvi-smart-compact-mode-wrap={compactSmartBooking ? "true" : undefined}
       className={
         isAgentLocked
           ? "w-full md:w-[calc(50%-0.5rem)] md:flex-none bg-[#fef8ff] border border-[#e9d4ff] rounded-md p-3"
           : "flex-1 bg-[#fef8ff] border border-[#e9d4ff] rounded-md p-3"
       }
     >
-      <ItineraryPreferenceControl
+      {compactSmartBooking ? <CompactSmartBookingModes value={itineraryPreference} onChange={setItineraryPreference} /> : (<ItineraryPreferenceControl
         value={itineraryPreference}
         onChange={setItineraryPreference}
         isVehicleAgent={isVehicleAgent}
-      />
+      />)}
     </div>
   )}
 
@@ -1584,11 +1606,11 @@ const transportRouting = useTransportTripRouting({
     data-field="agentId"
   >
     <Label className="mb-1 block text-sm">
-      {isTravelExpertPartnerField ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
+      {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
     </Label>
 
     {!selectedAgent ? (
-      <div data-dvi-te-tours-agent-row={showTravelExpertToursCounters ? "true" : undefined} className="space-y-2">
+      <div data-dvi-smart-compact-agent-row={compactSmartBooking ? "true" : undefined} data-dvi-te-tours-agent-row={showTravelExpertToursCounters ? "true" : undefined} className="space-y-2">
 
         {/* Existing Agent selector directly on Create Itinerary */}
         <AutoSuggestSelect
@@ -1614,7 +1636,7 @@ const transportRouting = useTransportTripRouting({
           }}
          options={travelExpertPartnerOptions}
          prioritizeAgentName={isTravelExpertPartnerField}
-          placeholder={isTravelExpertPartnerField ? "Select Existing Partner" : "Select Existing Agent"}
+          placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Select Existing Partner" : "Select Existing Agent"}
           openOnFocus={false}
         />
 
@@ -1637,7 +1659,7 @@ const transportRouting = useTransportTripRouting({
     sm:w-auto
   "
  data-dvi-te-tours-add-partner={showTravelExpertToursCounters ? "true" : undefined}>
-  + Add New {isTravelExpertPartnerField ? "Partner" : "Agent"}
+  + Add New {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"}
 </Button>
       </div>
     ) : isTravelExpertPartnerField ? (
@@ -1662,9 +1684,7 @@ const transportRouting = useTransportTripRouting({
             <span className="grid min-w-0 flex-1 grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-3">
 
               <span className="block min-w-0">
-                <span className="block text-[11px] font-semibold text-slate-700">
-                  Agent Name
-                </span>
+                <span className="block text-[11px] font-semibold text-slate-700">{(compactSmartBooking || isTravelExpertPartnerField) ? "Partner Name" : "Agent Name"}</span>
                 <span className="block break-words text-sm font-semibold text-slate-950">
                   {selectedAgent.name || "-"}
                 </span>
@@ -1706,7 +1726,7 @@ const transportRouting = useTransportTripRouting({
             onClick={openNewAgentDialog}
             className="h-9 shrink-0 bg-pink-500 px-3 text-white hover:bg-pink-600"
            data-dvi-te-tours-add-partner={showTravelExpertToursCounters ? "true" : undefined}>
-            + Add New {isTravelExpertPartnerField ? "Partner" : "Agent"}
+            + Add New {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"}
           </Button>
 
           {/* Preserve pending-agent deletion */}
@@ -1728,9 +1748,7 @@ const transportRouting = useTransportTripRouting({
       <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <p className="text-xs font-medium text-slate-500">
-              Agent Name
-            </p>
+            <p className="text-xs font-medium text-slate-500">{(compactSmartBooking || isTravelExpertPartnerField) ? "Partner Name" : "Agent Name"}</p>
 
             <p className="mt-1 text-sm font-semibold text-slate-800">
               {selectedAgent.name || "-"}
@@ -1768,9 +1786,7 @@ const transportRouting = useTransportTripRouting({
                 : openExistingAgentDialog
             }
             className="bg-[#7c3aed] text-white hover:bg-[#6d28d9]"
-          >
-            Edit Agent
-          </Button>
+          >{(compactSmartBooking || isTravelExpertPartnerField) ? "Edit Partner" : "Edit Agent"}</Button>
 
           {selectedAgent.isPending ? (
             <Button
@@ -1795,7 +1811,7 @@ const transportRouting = useTransportTripRouting({
               variant="outline"
               onClick={openNewAgentDialog}
              data-dvi-te-tours-add-partner={showTravelExpertToursCounters ? "true" : undefined}>
-              + Add New {isTravelExpertPartnerField ? "Partner" : "Agent"}
+              + Add New {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"}
             </Button>
           )}
         </div>
@@ -1804,7 +1820,7 @@ const transportRouting = useTransportTripRouting({
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {isTravelExpertPartnerField && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
+        {(compactSmartBooking || isTravelExpertPartnerField) && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
 
@@ -1832,14 +1848,14 @@ const transportRouting = useTransportTripRouting({
 <DialogHeader>
   <DialogTitle>
     {agentDialogMode === "new"
-      ? (isTravelExpertPartnerField ? "Add New Partner" : "Add New Agent")
-      : (isTravelExpertPartnerField ? "Edit Partner" : "Edit Agent")}
+      ? ((compactSmartBooking || isTravelExpertPartnerField) ? "Add New Partner" : "Add New Agent")
+      : ((compactSmartBooking || isTravelExpertPartnerField) ? "Edit Partner" : "Edit Agent")}
   </DialogTitle>
 
   <DialogDescription>
     {agentDialogMode === "new"
-      ? (isTravelExpertPartnerField ? "Enter the Partner details. The account will only be created when the itinerary is finally saved." : "Enter the Agent details. The account will only be created when the itinerary is finally saved.")
-      : (isTravelExpertPartnerField ? "Select a different existing Partner for this itinerary." : "Select a different existing Agent for this itinerary.")}
+      ? ((compactSmartBooking || isTravelExpertPartnerField) ? "Enter the Partner details. The account will only be created when the itinerary is finally saved." : "Enter the Agent details. The account will only be created when the itinerary is finally saved.")
+      : ((compactSmartBooking || isTravelExpertPartnerField) ? "Select a different existing Partner for this itinerary." : "Select a different existing Agent for this itinerary.")}
   </DialogDescription>
 </DialogHeader>
 
@@ -1847,7 +1863,7 @@ const transportRouting = useTransportTripRouting({
   <div className="space-y-4 py-2">
     <div>
       <Label className="mb-2 block text-sm">
-        {isTravelExpertPartnerField ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
+        {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
       </Label>
 
       <AutoSuggestSelect
@@ -1876,7 +1892,7 @@ const transportRouting = useTransportTripRouting({
         }}
         options={travelExpertPartnerOptions}
         prioritizeAgentName={isTravelExpertPartnerField}
-        placeholder={isTravelExpertPartnerField ? "Select Existing Partner" : "Select Existing Agent"}
+        placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Select Existing Partner" : "Select Existing Agent"}
         openOnFocus={false}
       />
     </div>
@@ -1902,7 +1918,7 @@ const transportRouting = useTransportTripRouting({
                 event.target.value,
               )
             }
-            placeholder={isTravelExpertPartnerField ? "Enter Partner Name" : "Enter Agent Name"}
+            placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Enter Partner Name" : "Enter Agent Name"}
           />
 
           {newAgentErrors.name && (
@@ -2042,7 +2058,7 @@ const transportRouting = useTransportTripRouting({
     data-field="agentId"
   >
     <Label className="mb-1 block text-sm">
-      {isTravelExpertPartnerField ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
+      {(compactSmartBooking || isTravelExpertPartnerField) ? "Partner" : "Agent"} <span className="dvi-required-star">*</span>
     </Label>
 
     <AutoSuggestSelect
@@ -2055,23 +2071,33 @@ const transportRouting = useTransportTripRouting({
       }
       options={travelExpertPartnerOptions}
       prioritizeAgentName={isTravelExpertPartnerField}
-      placeholder={isTravelExpertPartnerField ? "Select Existing Partner" : "Select Agent"}
+      placeholder={(compactSmartBooking || isTravelExpertPartnerField) ? "Select Existing Partner" : "Select Agent"}
     />
 
     {validationErrors?.agentId && (
       <p className="mt-1 text-xs text-red-500">
-        {isTravelExpertPartnerField && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
+        {(compactSmartBooking || isTravelExpertPartnerField) && validationErrors.agentId === "Please select an Agent" ? "Please select a Partner" : validationErrors.agentId}
       </p>
     )}
   </div>
 ) : null}
 
       {hideTravelExpertCabsDetails && (
-        <TransportTripTypeControl
+        <>
+<div className="dvi-trip-type-stack" data-locked={isAgentLocked ? "true" : "false"}>
+<TransportTripTypeControl
           value={transportRouting.tripType}
           onChange={transportRouting.changeTripType}
           partnerLocked={isAgentLocked}
         />
+{transportTripType === "local" && setLocalRentalPackage && (
+  <LocalRentalPackageControl
+    value={localRentalPackage as import("./LocalRentalPackageControl").LocalRentalPackage | null}
+    onChange={setLocalRentalPackage}
+  />
+)}
+</div>
+</>
       )}
 
       {/* DVI_TE_TOURS_NATIONALITY_TOP_ONLY_V3 */}
@@ -2246,6 +2272,7 @@ className="h-9"
         {(validationErrors?.tripEndDate || validationErrors?.endTime) && (
           <p className="mt-1 text-xs text-red-600">{validationErrors?.tripEndDate || validationErrors?.endTime}</p>
         )}
+
       </div>
     </div>
 
@@ -2405,7 +2432,8 @@ className="h-9"
 
         {/* Travel Expert / Hotel search; DVI trip dates, Arrival and rooms remain authoritative. */}
         {isTravelExpertHotelMode && (
-          <TravelExpertHotelSearchBoundary>
+          <>
+<TravelExpertHotelSearchBoundary>
             <TravelExpertHotelSearchRepeater
               locationOptions={locationOptions}
               arrivalLocation={arrivalLocation}
@@ -2429,6 +2457,8 @@ className="h-9"
               defaultRoomTemplate={defaultRoomTemplate}
             />
           </TravelExpertHotelSearchBoundary>
+
+</>
         )}
         {/* ROW 2: Arrival | Departure */}
         <div data-dvi-te-legacy-location-row className={isTravelExpertHotelMode ? "hidden" : "flex flex-col md:flex-row gap-4"}>
@@ -2560,7 +2590,7 @@ className="h-9"
     maxSelected={4}
   />
 ) : (
-<AutoSuggestSelect
+compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} options={hotelCategoryAutoOptions} onChange={handleHotelCategoryChange} /> : <AutoSuggestSelect
         mode="multi"
         value={hotelCategory}
         onChange={(vals) =>
@@ -2612,11 +2642,11 @@ className="h-9"
       data-field="tripEndDate"
     >
       <Label className="text-sm block mb-1">Trip Dates <span className="dvi-required-star">*</span></Label>
-<Popover
+<TripDatesRoot
    open={isTripDatesOpen}
    onOpenChange={handleTripDatesOpenChange}
 >
-  <PopoverTrigger asChild>
+  <TripDatesTrigger asChild>
     <Button
       variant="outline"
       className={`w-full justify-start h-9 text-left font-normal ${
@@ -2634,55 +2664,54 @@ className="h-9"
         "DD/MM/YYYY"
       )}
     </Button>
-  </PopoverTrigger>
+  </TripDatesTrigger>
 
-<PopoverContent
-  data-dvi-te-cabs-calendar={isTravelExpertCabsDatePicker ? "true" : undefined}
-  side="bottom"
-  align="end"
-  sideOffset={4}
-  avoidCollisions={true}
-  collisionPadding={8}
-  className="
-    z-[9999]
-    w-auto
-    max-w-[calc(100vw-1rem)]
-    overflow-visible
-    p-0
-    bg-white
-    border
-    border-[#e5d7f6]
-    rounded-xl
-    shadow-xl
-  "
+<TripDatesContent
+  {...(centeredCabsCalendar ? {
+    overlayClassName: "z-[9998] bg-slate-950/50",
+    className: "z-[9999] w-[min(660px,calc(100vw-20px))] max-w-[calc(100vw-20px)] sm:max-w-[660px] max-h-[calc(100dvh-20px)] gap-0 overflow-y-auto rounded-xl border border-[#dbeafe] bg-white p-3 shadow-2xl",
+  } : {
+    "data-dvi-trip-dates": "true",
+    "data-dvi-te-cabs-calendar": isTravelExpertCabsDatePicker ? "true" : undefined,
+    side: "bottom" as const, align: "end" as const, sideOffset: 4,
+    avoidCollisions: true, collisionPadding: 8,
+    className: "z-[9999] w-auto max-w-[calc(100vw-1rem)] overflow-y-auto overflow-x-hidden p-0 bg-white border border-[#e5d7f6] rounded-xl shadow-xl",
+  })}
 >
- <div className="border-b border-[#efe7fb] bg-white px-3 py-2">
-  <div className="space-y-1.5">
-    <div className="text-xs font-medium text-[#4a4260]">
-      {tripStartDateObj && !tripEndDateObj
-        ? "Select departure date"
-        : "Select trip dates"}
+{centeredCabsCalendar && <DialogTitle className="sr-only">Select trip dates</DialogTitle>}
+
+{centeredCabsCalendar ? (
+  <div className="border-b border-slate-100 px-2 pb-3 pt-2">
+    <div className="pr-6 text-sm font-semibold text-[#44375f]">Select trip dates</div>
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#7139b2]" aria-live="polite">
+      <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1">Arrival: {previewArrivalDateLabel}</span>
+      <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1">Departure: {previewDepartureDateLabel}</span>
+      <span className="rounded-full bg-[#f3ebff] px-2.5 py-1">{previewNoOfNights} Nights</span>
+      <span className="rounded-full bg-[#f3ebff] px-2.5 py-1">{tripStartDateObj ? previewNoOfDays : 0} Days</span>
     </div>
-
-    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-      <div className="rounded-full border border-[#eadcff] bg-[#f8f3ff] px-2 py-0.5 font-medium text-[#5c2db1]">
-        Arrival: {previewArrivalDateLabel}
-      </div>
-
-      <div className="rounded-full border border-[#eadcff] bg-[#f8f3ff] px-2 py-0.5 font-medium text-[#5c2db1]">
-        Departure: {previewDepartureDateLabel}
-      </div>
-
-      <div className="rounded-full bg-[#f3ecfb] px-2 py-0.5 font-medium text-[#5c2db1]">
-        {previewNoOfNights} Night{previewNoOfNights !== 1 ? "s" : ""}
-      </div>
-
-      <div className="rounded-full bg-[#f3ecfb] px-2 py-0.5 font-medium text-[#5c2db1]">
-        {previewNoOfDays} Day{previewNoOfDays !== 1 ? "s" : ""}
-      </div>
+  </div>
+) : (
+ <div className="dvi-trip-date-header border-b border-[#efe7fb] bg-white px-3 py-3">
+  <div className="mb-2 text-sm font-medium text-[#4a4260]">
+    {tripStartDateObj && !tripEndDateObj ? "Select departure date" : "Select trip dates"}
+  </div>
+  <div className="dvi-trip-date-summary" aria-live="polite" aria-atomic="true">
+    <div>{previewNoOfNights} Night{previewNoOfNights !== 1 ? "s" : ""}</div>
+    <div>{tripStartDateObj ? previewNoOfDays : 0} Day{!tripStartDateObj || previewNoOfDays !== 1 ? "s" : ""}</div>
+  </div>
+  <div className="mt-2 grid grid-cols-2 gap-2">
+    <div className="min-w-0 rounded-lg border border-[#eadcff] bg-[#faf7ff] px-2 py-2">
+      <div className="text-xs font-medium text-slate-600">Arrival Date</div>
+      <div className="dvi-trip-date-value">{tripStartDateObj ? format(tripStartDateObj, "dd MMM yyyy") : previewArrivalDateLabel}</div>
+    </div>
+    <div className="min-w-0 rounded-lg border border-[#eadcff] bg-[#faf7ff] px-2 py-2">
+      <div className="text-xs font-medium text-slate-600">Departure Date</div>
+      <div className="dvi-trip-date-value">{previewRange?.to && previewDepartureDateLabel !== "Select end date" ? format(previewRange.to, "dd MMM yyyy") : previewDepartureDateLabel}</div>
     </div>
   </div>
 </div>
+
+)}
 
    <Calendar
   mode="range"
@@ -2772,7 +2801,7 @@ className="p-2"
     months:
       "flex flex-col sm:flex-row gap-3 space-y-0 sm:space-x-0",
 month:
-  "min-h-[220px] space-y-1",
+  "min-h-[300px] space-y-1",
 
     caption:
       "relative flex h-7 items-center justify-center",
@@ -2830,7 +2859,7 @@ day:
       "",
 
     day_range_middle:
-      "bg-[#f3ecfb] text-[#2f2f2f]",
+      "dvi-trip-range-middle",
 
     day_hidden:
       "invisible",
@@ -2841,8 +2870,16 @@ day:
      isLoading={visibleEventsQuery.isLoading}
      isError={visibleEventsQuery.isError}
    />
-   </PopoverContent>
-</Popover>
+   <div className="grid grid-cols-2 gap-2 border-t border-[#efe7fb] bg-white px-3 py-3">
+     <Button type="button" variant="outline" className="h-10 min-w-0 border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff] hover:text-[#5b21b6]" onClick={clearTripDates} disabled={!tripStartDate && !tripEndDate}>
+       Clear Dates
+     </Button>
+     <Button type="button" className="h-10 min-w-0 bg-[#075fbf] text-white hover:bg-[#064d9b]" onClick={confirmTripDates} disabled={!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj}>
+       Confirm Dates
+     </Button>
+   </div>
+   </TripDatesContent>
+</TripDatesRoot>
 
       {(validationErrors?.tripStartDate || validationErrors?.tripEndDate) && (
         <p className="mt-1 text-xs text-red-500">
@@ -2850,7 +2887,8 @@ day:
         </p>
       )}
       <TripFestivalWarnings events={selectedEventsQuery.data?.events || []} />
-    </div>
+
+      </div>
   </div>
 
   {/* Cabs-only times next to Trip Dates */}

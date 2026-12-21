@@ -28,6 +28,7 @@ import { splitViaString } from "./itineraryUtils";
 import { SmartBookingPackages } from "./SmartBookingPackages";
 
 export const CreateItineraryView = ({ context }: { context: Record<string, any> }) => {
+  const [smartBookingRoomsTarget, setSmartBookingRoomsTarget] = useState<HTMLDivElement | null>(null);
   const {
     smartBookingImportedRoutes = [],
     pageMode,
@@ -1527,6 +1528,7 @@ return (
         )}
 
 <ItineraryPlanBlock
+  smartBookingRoomsRef={setSmartBookingRoomsTarget}
   pageMode={pageMode}
   agents={agents}
   agentId={agentId}
@@ -1620,6 +1622,7 @@ setTransportOvernightLocationName={setTransportOvernightLocationName}
 
       {pageMode === "smart-booking" && (
         <SmartBookingPackages
+          smartBookingRoomsTarget={smartBookingRoomsTarget}
           arrivalLocation={
             arrivalLocation
           }

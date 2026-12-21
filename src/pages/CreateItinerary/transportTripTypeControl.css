@@ -40,10 +40,10 @@
   min-width: 0;
   min-height: 37px;
   padding: 7px 5px;
-  border: 1px solid #e5d7eb;
+  border: 1px solid #e3bfd4;
   border-radius: 8px;
   background: #fff;
-  color: #51445d;
+  color: #71304f;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -55,8 +55,16 @@
   cursor: pointer;
   transition: background-color .15s, border-color .15s;
 }
-.dvi-transport-trip-type-button:hover { background: #fdf2f8; border-color: #db2777; }
-.dvi-transport-trip-type-button[aria-pressed="true"] { background: #be185d; border-color: #be185d; color: #fff; }
+.dvi-transport-trip-type-button:enabled:hover {
+  background: #fdf2f8;
+  border-color: #be185d;
+}
+.dvi-transport-trip-type-button[aria-pressed="true"],
+.dvi-transport-trip-type-button[aria-pressed="true"]:enabled:hover {
+  background: #be185d;
+  border-color: #be185d;
+  color: #fff;
+}
 .dvi-transport-trip-type-button:focus-visible { outline: 2px solid #be185d; outline-offset: 2px; }
 @media (min-width: 768px) {
   [data-dvi-transport-trip-row="true"] {
@@ -68,9 +76,7 @@
   .dvi-transport-trip-type-button { flex-direction: column; min-height: 52px; font-size: 12px; }
 }
 
-/* DVI_TRIP_TYPE_TOUR_UPCOMING_V1: light faded/blurred upcoming side buttons, clear active Tour. */
-.dvi-transport-trip-type-button[data-upcoming="true"],
-.dvi-transport-trip-type-button[data-upcoming="true"]:hover {
+.dvi-transport-trip-type-button:disabled {
   border-color: #eedce6;
   background: #fbf3f8;
   color: #a79aa4;
@@ -83,22 +89,91 @@
   font-weight: 600;
   letter-spacing: .01em;
 }
-.dvi-transport-trip-type-button[data-upcoming="false"] {
-  background: #be185d;
-  border-color: #be185d;
-  color: #fff;
-  cursor: default;
-}
-.dvi-transport-trip-type-button[data-upcoming="false"]:hover {
-  background: #be185d;
-  border-color: #be185d;
-}
-.dvi-transport-trip-type-button:disabled:focus-visible { outline: none; }
-
 /* Existing Local/One Way drafts keep their saved mode until the user confirms Tour. */
 .dvi-transport-trip-type-legacy-note {
   margin: 6px 0 0;
   color: #6b4566;
   font-size: 12px;
   line-height: 1.45;
+}
+
+/* DVI_TRIP_LAYOUT_SELECTION_V1 */
+/* Keep the package beneath Trip Type in the same column. */
+[data-dvi-transport-trip-row="true"]:has(> .dvi-local-rental-package) > .dvi-local-rental-package {
+  grid-column: 1 / -1 !important;
+  grid-row: auto;
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+}
+@media (min-width: 768px) {
+  [data-dvi-transport-trip-row="true"]:has(> .dvi-local-rental-package) > .dvi-transport-trip-type:not([data-partner-locked="true"]) {
+    grid-column: 2 !important;
+    grid-row: 1;
+  }
+  [data-dvi-transport-trip-row="true"]:has(> .dvi-local-rental-package) > .dvi-local-rental-package {
+    grid-column: 2 !important;
+    grid-row: 2;
+  }
+  [data-dvi-transport-trip-row="true"]:has(> .dvi-local-rental-package) > [data-dvi-transport-trip-guests="true"] {
+    grid-row: 3;
+  }
+}
+/* Package choices stay on one row when space permits. */
+.dvi-local-rental-package {
+  padding: 8px 10px 10px;
+  background: #fff8fc;
+  border-color: #e8c9df;
+}
+.dvi-local-rental-package > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dvi-local-rental-package > div > label {
+  flex: 1 1 110px;
+  justify-content: center;
+  padding: 6px 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dvi-local-rental-package input[type="radio"] { accent-color: #be185d; }
+.dvi-local-rental-package > div > label:has(input:checked) {
+  background: #fce7f3;
+  border-color: #be185d;
+  color: #9d174d;
+  font-weight: 600;
+}
+.dvi-local-rental-package label:focus-within {
+  outline: 2px solid #be185d;
+  outline-offset: 2px;
+}
+/* DVI_TRIP_STACK_V2 */
+[data-dvi-transport-trip-row="true"] > .dvi-trip-type-stack {
+  width: 100%;
+  min-width: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+@media (min-width: 768px) {
+  [data-dvi-transport-trip-row="true"] > .dvi-trip-type-stack {
+    grid-column: 2 !important;
+    grid-row: 1;
+  }
+}
+[data-dvi-transport-trip-row="true"] > .dvi-trip-type-stack[data-locked="true"] {
+  grid-column: 1 / -1 !important;
+}
+.dvi-trip-type-stack .dvi-local-rental-package {
+  width: 100%;
+  margin: 0 !important;
+  padding: 4px 9px 7px;
+}
+.dvi-trip-type-stack .dvi-local-rental-package > div > label {
+  padding: 4px 6px;
+}
+.dvi-trip-type-stack .dvi-local-rental-package > p {
+  margin-top: 4px;
 }

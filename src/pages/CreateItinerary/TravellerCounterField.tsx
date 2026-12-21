@@ -51,14 +51,14 @@ export function TravellerCounterField({ label, value, min, max, onChange }: Prop
     <div
       role="group"
       aria-label={label}
-      className="flex h-9 w-full items-stretch overflow-hidden rounded-md border border-[#e5d7f6] bg-white focus-within:ring-2 focus-within:ring-[#a78bfa]/30"
+      className="flex h-9 w-full items-stretch overflow-hidden rounded-md border !border-[#9CA3AF] bg-white focus-within:ring-2 focus-within:ring-[#a78bfa]/30"
     >
       <button
         type="button"
         aria-label={`Decrease ${label}`}
         disabled={current <= min && (!draft.trim() || Number(draft) <= min)}
         onClick={() => changeBy(-1)}
-        className="flex w-10 shrink-0 items-center justify-center border-r border-[#e5d7f6] bg-[#faf8ff] text-base font-bold text-[#3b3553] hover:bg-[#f0e9ff] disabled:cursor-not-allowed disabled:opacity-40"
+       className="flex w-10 shrink-0 items-center justify-center border-r !border-[#9CA3AF] bg-[#faf8ff] text-base font-bold text-[#3b3553] hover:bg-[#f0e9ff] disabled:cursor-not-allowed disabled:opacity-40"
       >
         −
       </button>
@@ -87,7 +87,7 @@ export function TravellerCounterField({ label, value, min, max, onChange }: Prop
         aria-label={`Increase ${label}`}
         disabled={max !== undefined && current >= max}
         onClick={() => changeBy(1)}
-        className="flex w-10 shrink-0 items-center justify-center border-l border-[#e5d7f6] bg-[#faf8ff] text-base font-bold text-[#3b3553] hover:bg-[#f0e9ff]"
+        className="flex w-10 shrink-0 items-center justify-center border-l !border-[#9CA3AF] bg-[#faf8ff] text-base font-bold text-[#3b3553] hover:bg-[#f0e9ff]"
       >
         +
       </button>

@@ -15,7 +15,7 @@ const screens = [
 
 for (const [panel, label] of panels) {
   for (const [device, width, height] of screens) {
-    test(`${label}: ${device} browser layout, disabled Upcoming and active Tour`, async ({ page }) => {
+    test(`${label}: ${device} layout with active Tour and disabled placeholders`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.goto(`/tests/browser/tour-trip-type/index.html?panel=${panel}&trip=outstation`);
       await expect(page.getByRole('heading', { name: label })).toBeVisible();
@@ -30,11 +30,23 @@ for (const [panel, label] of panels) {
       await expect(buttons.nth(1)).toBeEnabled();
       await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true');
       await expect(buttons.nth(1)).toHaveCSS('background-color', 'rgb(190, 24, 93)');
+      await expect(buttons.nth(1)).toHaveCSS('box-shadow', 'none');
+      expect(await buttons.nth(1).evaluate(button => getComputedStyle(button, '::after').content)).toBe('none');
       await expect(page.getByTestId('trip-mode')).toHaveText('outstation');
       const boxes = await Promise.all([0, 1, 2].map(i => buttons.nth(i).boundingBox()));
       expect(boxes.every(Boolean)).toBe(true);
       expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(2);
       expect(Math.abs(boxes[1]!.y - boxes[2]!.y)).toBeLessThan(2);
+      expect(Math.abs(boxes[0]!.width - boxes[1]!.width)).toBeLessThan(1);
+      expect(Math.abs(boxes[1]!.width - boxes[2]!.width)).toBeLessThan(1);
+      const partner = await page.getByRole('combobox', { name: 'Partner' }).boundingBox();
+      expect(partner).toBeTruthy();
+      if (device === 'desktop') {
+        expect(boxes[0]!.x).toBeGreaterThan(partner!.x + partner!.width);
+        expect(Math.abs(boxes[0]!.y - partner!.y)).toBeLessThan(2);
+      } else {
+        expect(boxes[0]!.y).toBeGreaterThan(partner!.y + partner!.height);
+      }
       const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(scrollWidth).toBeLessThanOrEqual(width);
     });
@@ -42,17 +54,16 @@ for (const [panel, label] of panels) {
 }
 
 for (const trip of ['local', 'transfer'] as const) {
-  test(`restored ${trip} remains saved until explicit Tour confirmation`, async ({ page }) => {
-    await page.goto(`/tests/browser/tour-trip-type/index.html?panel=accounts&trip=${trip}`);
+  test(`restored ${trip} is preserved on load and can switch to Tour without a popup`, async ({ page }) => {
+    await page.goto(`/tests/browser/tour-trip-type/index.html?panel=accounts&trip=${trip}&explicitModes`);
     await expect(page.getByTestId('trip-mode')).toHaveText(trip);
-    await expect(page.locator('.dvi-transport-trip-type-legacy-note')).toBeVisible();
+    await expect(page.locator('.dvi-transport-trip-type-legacy-note')).toHaveCount(0);
     const tour = page.getByRole('button', { name: 'Tour' });
     await expect(tour).toHaveAttribute('aria-pressed', 'false');
-    page.once('dialog', async dialog => { expect(dialog.type()).toBe('confirm'); await dialog.dismiss(); });
+    let dialogSeen = false;
+    page.on('dialog', async dialog => { dialogSeen = true; await dialog.dismiss(); });
     await tour.click();
-    await expect(page.getByTestId('trip-mode')).toHaveText(trip);
-    page.once('dialog', async dialog => { expect(dialog.type()).toBe('confirm'); await dialog.accept(); });
-    await tour.click();
+    expect(dialogSeen).toBe(false);
     await expect(page.getByTestId('trip-mode')).toHaveText('outstation');
     await expect(tour).toHaveAttribute('aria-pressed', 'true');
   });
