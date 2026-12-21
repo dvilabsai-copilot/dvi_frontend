@@ -98,6 +98,7 @@ import LocationsPreviewPage from "./pages/locations/LocationsPreviewPage";
 import VehicleRouteRestrictionsPage from "./pages/locations/VehicleRouteRestrictionsPage";
 import StaffListPage from "./pages/staff/StaffListPage";
 import StaffFormPage from "./pages/staff/StaffFormPage";
+import OperationPanel from "./pages/OperationPanel";
 import StaffPreviewPage from "./pages/staff/StaffPreviewPage";
 import AgentListPage from "./pages/agent/AgentListPage";
 import AgentFormPage from "./pages/agent/AgentFormPage";
@@ -193,6 +194,11 @@ const RequireAuth = () => {
 
   if (!token && !impersonationSession) {
     return <Navigate to="/login" replace state={{ returnTo: voucherPreviewPath(location.pathname) }} />;
+  }
+
+  if ((location.pathname === "/") &&
+      getAuthenticatedRoleId() === USER_ROLES.OPERATION) {
+    return <Navigate to="/operation" replace />;
   }
 
   if (
@@ -336,6 +342,7 @@ const App = () => (
 
 {/* All routes below require auth */}
 <Route element={<RequireAuth />}>
+  <Route path="/operation" element={<MainLayout><OperationPanel /></MainLayout>} />
   <Route
     path="/restricted"
     element={<Restricted />}
