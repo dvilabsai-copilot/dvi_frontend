@@ -88,6 +88,13 @@
   color: #b91c1c;
 }
 
+/* One date range is one field. When both dates are missing, the outer
+   tripStartDate warning already covers the nested tripEndDate control. */
+[data-dvi-live-missing-fields~="tripStartDate"][data-dvi-live-missing-fields~="tripEndDate"]
+  [data-field="tripStartDate"] > [data-field="tripEndDate"]::after {
+  content: none;
+}
+
 /* Route Details: every day is independently checked, not just day 1. */
 [data-dvi-live-route-incomplete="true"] [data-dvi-route-heading] {
   color: #b91c1c !important;
