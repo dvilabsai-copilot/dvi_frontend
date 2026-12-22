@@ -408,7 +408,7 @@ const buildInlineRoutePayloads = (basePayload: any) => {
         row.directVisit === "Yes" ? 1 : 0,
       via_route: row.via || "",
       via_routes: row.via_routes || [],
-      via_selected_hotspot_ids: (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN) ? explicitSelectedViaHotspotIds(row) : undefined,
+      via_selected_hotspot_ids: (isTravelExpertUIAccount() || [USER_ROLES.ADMIN, USER_ROLES.OPERATION].includes(getAuthenticatedRoleId())) ? explicitSelectedViaHotspotIds(row) : undefined,
     }));
 
     return {
@@ -569,7 +569,7 @@ try {
 
   // Always rebuild from the latest form state.
   // Do not save using an older cached pendingPayload.
-  const canChooseViaHotspots = isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN;
+  const canChooseViaHotspots = isTravelExpertUIAccount() || [USER_ROLES.ADMIN, USER_ROLES.OPERATION].includes(getAuthenticatedRoleId());
   const basePayload = applyVerifiedDistance(
     withSelectedViaHotspots(buildPayload(), routeDetails, canChooseViaHotspots),
   );

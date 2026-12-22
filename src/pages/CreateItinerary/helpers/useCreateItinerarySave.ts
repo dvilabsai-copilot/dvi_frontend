@@ -559,7 +559,7 @@ const routes = activeRouteDetails.map((r, index) => {
       ? []
       : r.via_routes || [],
     // Child legs must transmit explicit cleared groups too, not just nonempty selections.
-    ...(!routeChanged && (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN)
+    ...(!routeChanged && (isTravelExpertUIAccount() || [USER_ROLES.ADMIN, USER_ROLES.OPERATION].includes(getAuthenticatedRoleId()))
       ? { via_selected_hotspot_ids: explicitSelectedViaHotspotIds(r),
           via_hotspot_selections: selectedGroupsForRoute(r) }
       : {}),
