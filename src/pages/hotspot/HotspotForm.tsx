@@ -115,7 +115,7 @@ export default function HotspotForm() {
   const hotspotAi = useHotspotAiEnrichment({
     enabled: (!isEdit || editReady) && [USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS, USER_ROLES.STAFF, USER_ROLES.TRAVEL_EXPERT]
       .some(role => role === hotspotRoleId),
-    form, setForm, fitHereCity: fitHereReturn?.locationName, routeKey: location.key,
+    form, setForm, canEditDisclaimer, fitHereCity: fitHereReturn?.locationName, routeKey: location.key,
     editId: isEdit ? Number(id) : undefined,
   });
 
