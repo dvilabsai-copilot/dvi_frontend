@@ -122,7 +122,7 @@ export type HotspotAiCandidate = {
   source: HotspotAiSource;
 };
 export type HotspotAiSuggestions = Partial<Pick<HotspotFormData,
-  "name" | "type" | "description" | "address" | "landmark" | "locations" |
+  "name" | "type" | "description" | "disclaimer" | "address" | "landmark" | "locations" |
   "latitude" | "longitude" | "duration" | "rating" | "openingHours"
 >>;
 export type HotspotAiPreview = {

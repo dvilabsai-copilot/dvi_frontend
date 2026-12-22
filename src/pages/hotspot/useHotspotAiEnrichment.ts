@@ -6,6 +6,7 @@ const textFields = {
   name: "Use the canonical name",
   type: "Hotspot type",
   description: "Description",
+  disclaimer: "Hotspot Disclaimer",
   address: "Address",
   landmark: "Landmark",
   duration: "Estimated visit duration",
@@ -26,9 +27,10 @@ function displayHours(day?: HotspotFormData["openingHours"][string]) {
 }
 
 function availableSuggestions(suggestions: HotspotAiSuggestions, form: Partial<HotspotFormData>,
-  touched: ReadonlySet<string>, editing: boolean): SuggestionRow[] {
+  touched: ReadonlySet<string>, editing: boolean, canEditDisclaimer: boolean): SuggestionRow[] {
   const rows: SuggestionRow[] = [];
   for (const [field, label] of Object.entries(textFields) as [keyof typeof textFields, string][]) {
+    if (field === "disclaimer" && !canEditDisclaimer) continue;
     const value = suggestions[field];
     if (!value) continue;
     const current = form[field]?.trim();
@@ -72,11 +74,12 @@ function availableSuggestions(suggestions: HotspotAiSuggestions, form: Partial<H
 }
 
 export function useHotspotAiEnrichment({
-  enabled, form, setForm, fitHereCity, routeKey, editId,
+  enabled, form, setForm, canEditDisclaimer, fitHereCity, routeKey, editId,
 }: {
   enabled: boolean;
   form: Partial<HotspotFormData>;
   setForm: React.Dispatch<React.SetStateAction<Partial<HotspotFormData>>>;
+  canEditDisclaimer: boolean;
   fitHereCity?: string;
   routeKey: string;
   editId?: number;
@@ -86,7 +89,7 @@ export function useHotspotAiEnrichment({
   const selectedCity = form.locations?.length === 1 ? form.locations[0] : "";
   const cityHint = city.trim() || selectedCity || fitHereCity?.trim() || "";
   const name = form.name?.trim() ?? "";
-  const key = JSON.stringify([enabled, routeKey, name, form.locations ?? [], cityHint]);
+  const key = JSON.stringify([enabled, canEditDisclaimer, routeKey, name, form.locations ?? [], cityHint]);
   const active = useRef<AbortController | null>(null);
   const touched = useRef(new Set<string>());
   const [request, setRequest] = useState<{ key: string; pending?: boolean; error?: string; result?: HotspotAiPreview }>();
@@ -104,7 +107,11 @@ export function useHotspotAiEnrichment({
   const current = request?.key === key ? request : undefined;
   const result = current?.result;
   const editing = editId !== undefined;
-  const rows = result ? availableSuggestions(result.suggestions, form, touched.current, editing) : [];
+  const rows = result ? availableSuggestions(result.suggestions, form, touched.current, editing, canEditDisclaimer) : [];
+  const currentDisclaimer = form.disclaimer?.trim();
+  const disclaimerSources = canEditDisclaimer && currentDisclaimer && currentDisclaimer === result?.suggestions.disclaimer
+    ? result.fieldEvidence.find(item => item.field === "disclaimer")?.sources ?? []
+    : [];
   const priorityConfirmed = !applied || (form.priority ?? 0) === reviewedPriority;
 
   async function preview(candidateId?: string) {
@@ -119,6 +126,11 @@ export function useHotspotAiEnrichment({
         : await hotspotService.previewAiEnrichment(input, controller.signal);
       if (controller.signal.aborted) return;
       if (result.status === "ambiguous" || result.status === "not_found") setShowCityInput(true);
+      const disclaimer = result.suggestions.disclaimer?.trim();
+      if (canEditDisclaimer && !currentDisclaimer && disclaimer && result.venue &&
+        (result.status === "matched" || result.status === "partial")) {
+        setForm(previous => previous.disclaimer?.trim() ? previous : { ...previous, disclaimer });
+      }
       setRequest({ key, result });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -133,7 +145,7 @@ export function useHotspotAiEnrichment({
     if (!result || !rows.some(row => fields.has(row.id))) return;
     setForm(previous => {
       const next = { ...previous };
-      for (const row of availableSuggestions(result.suggestions, previous, touched.current, editing)) {
+      for (const row of availableSuggestions(result.suggestions, previous, touched.current, editing, canEditDisclaimer)) {
         if (!fields.has(row.id)) continue;
         const { openingHours, ...patch } = row.patch;
         Object.assign(next, patch);
@@ -149,7 +161,7 @@ export function useHotspotAiEnrichment({
 
   return {
     enabled, editing, name, city, setCity, showCityInput, cityHint, current, rows, preview, apply,
-    applied, priorityConfirmed,
+    applied, priorityConfirmed, disclaimerSources,
     markEdited: (field: "duration" | "rating") => { touched.current.add(field); },
     confirmPriority: (checked: boolean) => setReviewedPriority(checked ? form.priority ?? 0 : undefined),
   };

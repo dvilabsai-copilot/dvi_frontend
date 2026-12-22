@@ -28,6 +28,8 @@ vi.mock("@/services/hotspotService", () => ({
 }));
 
 const source = { title: "Venue operator", url: "https://museum.example/visit", retrievedAt: "2026-12-07T00:00:00.000Z" };
+const disclaimer = "Remove footwear before entering the inner courtyard.";
+const disclaimerLabel = "Hotspot Disclaimer (Optional)";
 const monday = { is24Hours: false, closed24Hours: false,
   timeSlots: [{ start: "09:00", end: "12:00" }, { start: "16:00", end: "20:00" }] };
 const venue = { id: "candidate-one", name: "Palace Museum", city: "Mysore", source };
@@ -39,11 +41,12 @@ const galleryPhotos: HotspotGalleryPhoto[] = ["Museum facade", "Museum courtyard
 const result: HotspotAiPreview = {
   status: "partial", venue, duplicates: [], candidates: [], warnings: [], usage: null, cached: false, requestId: "request-1",
   suggestions: {
-    name: venue.name, description: "A sourced description", latitude: "12.3", longitude: "76.6",
+    name: venue.name, description: "A sourced description", disclaimer, latitude: "12.3", longitude: "76.6",
     duration: "01:30", rating: 4.2, locations: ["Mysore"], type: "museum",
     openingHours: { monday, sunday: { is24Hours: true, closed24Hours: false, timeSlots: [] } },
   },
-  fieldEvidence: [{ field: "duration", status: "suggested", sources: [source] }],
+  fieldEvidence: [{ field: "duration", status: "suggested", sources: [source] },
+    { field: "disclaimer", status: "verified", sources: [source] }],
 };
 
 function Returned() {
@@ -114,12 +117,15 @@ describe("Hotspot Master AI preview", () => {
     fireEvent.click(previewButton());
     await screen.findByText(/Choose suggestions to apply/);
     expect(screen.getByText("09:00–12:00, 16:00–20:00")).toBeInTheDocument();
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue(disclaimer);
+    expect(screen.getByText("Hotspot Disclaimer sources").closest("p")).toHaveTextContent(source.title);
     expect(hotspotService.saveHotspot).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Apply selected suggestions" }));
     expect(screen.getByLabelText("Latitude *")).toHaveValue("12.3");
     expect(screen.getByLabelText("Hotspot Name *")).toHaveValue("Palace museum");
     expect(screen.getByLabelText("Duration *")).toHaveValue("01:00");
     expect(screen.getByLabelText("Hotspot Description *")).toHaveValue("Original description");
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue(disclaimer);
     expect(screen.getByLabelText("Hotspot Priority *")).toHaveValue(14);
     expect(screen.getByLabelText("Adult Entry Cost (₹)*")).toHaveValue(50);
     fireEvent.click(screen.getByRole("button", { name: "Find gallery photos and video" }));
@@ -148,13 +154,25 @@ describe("Hotspot Master AI preview", () => {
       license: galleryPhotos[0].license, licenseUrl: galleryPhotos[0].licenseUrl,
     });
     expect(hotspotService.saveHotspot).toHaveBeenCalledWith(expect.objectContaining({
-      priority: 14, adultCost: 50, toLocations: [],
+      priority: 14, adultCost: 50, toLocations: [], disclaimer,
       openingHours: expect.objectContaining({
         monday, sunday: expect.objectContaining({ is24Hours: true }),
         friday: { is24Hours: false, closed24Hours: false, timeSlots: [] },
       }),
     }));
   }, 15_000);
+
+  it.each([1, 3])("keeps a manually entered disclaimer and respects editor permissions (role %s)", async role => {
+    auth.role = role;
+    mount();
+    change("Hotspot Name *", venue.name);
+    if (role === 1) change(disclaimerLabel, "Existing visitor note");
+    fireEvent.click(previewButton());
+    fireEvent.click(await screen.findByRole("button", { name: "Apply selected suggestions" }));
+    expect(screen.queryByRole("checkbox", { name: /Hotspot Disclaimer/ })).not.toBeInTheDocument();
+    if (role === 1) expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("Existing visitor note");
+    else expect(screen.queryByLabelText(disclaimerLabel)).not.toBeInTheDocument();
+  });
 
   it("aborts and discards a late response after the name or location changes", async () => {
     let finish!: (value: HotspotAiPreview) => void;
@@ -167,12 +185,27 @@ describe("Hotspot Master AI preview", () => {
     expect(signal?.aborted).toBe(true);
     await act(async () => { finish(result); });
     expect(screen.queryByText("Apply selected suggestions")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("");
     fireEvent.click(previewButton());
     await screen.findByText("Apply selected suggestions");
     change("Hotspot From Location *", "Kochi");
     fireEvent.keyDown(screen.getByLabelText("Hotspot From Location *"), { key: "Enter" });
     expect(screen.queryByText("Apply selected suggestions")).not.toBeInTheDocument();
     expect(hotspotService.previewAiEnrichment).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a visitor note entered during a lookup or before a repeat lookup", async () => {
+    let finish!: (value: HotspotAiPreview) => void;
+    vi.mocked(hotspotService.previewAiEnrichment).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    mount();
+    change("Hotspot Name *", venue.name);
+    fireEvent.click(previewButton());
+    change(disclaimerLabel, "My visitor note");
+    await act(async () => { finish(result); });
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("My visitor note");
+    fireEvent.click(previewButton());
+    await screen.findByText("Apply selected suggestions");
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("My visitor note");
   });
 
   it("uses the Fit Here city for Travel Expert and returns an existing duplicate without a new save", async () => {
@@ -202,8 +235,10 @@ describe("Hotspot Master AI preview", () => {
     change("Hotspot Name *", venue.name);
     fireEvent.click(previewButton());
     expect(await screen.findByLabelText("City for AI search")).toBeInTheDocument();
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "Select venue" }));
     await screen.findByText("Apply selected suggestions");
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue(disclaimer);
     expect(hotspotService.previewAiEnrichment).toHaveBeenLastCalledWith(
       { name: venue.name, cityHint: undefined, candidateId: venue.id }, expect.any(AbortSignal),
     );
@@ -252,6 +287,7 @@ describe("Hotspot Master AI preview", () => {
       payload: {
         id: 5, hotspot_name: venue.name, hotspot_type: "museum", hotspot_priority: 14,
         hotspot_description: "Existing description", hotspot_landmark: null, hotspot_address: "Original address",
+        hotspot_disclaimer: "Existing visitor note",
         hotspot_duration: "03:00", hotspot_location_list: ["Mysore"], hotspot_to_location_list: ["Kochi"],
         hotspot_adult_entry_cost: 25, hotspot_latitude: null, hotspot_longitude: null,
         gallery: [{ id: 4, name: "image.jpg" }], parkingCharges: [{ id: "38", vehicleTypeId: 1, charge: 90 }],
@@ -287,6 +323,12 @@ describe("Hotspot Master AI preview", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Description.*Existing description.*A sourced description/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Monday.*07:00–10:00.*09:00–12:00/ }));
     fireEvent.click(apply);
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("Existing visitor note");
+    const disclaimerSuggestion = screen.getByRole("checkbox", { name: /Hotspot Disclaimer.*Existing visitor note/ });
+    expect(disclaimerSuggestion).not.toBeChecked();
+    fireEvent.click(disclaimerSuggestion);
+    fireEvent.click(apply);
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue(disclaimer);
     expect(screen.getByLabelText("Hotspot Description *")).toHaveValue("A sourced description");
     expect(screen.getByLabelText("Duration *")).toHaveValue("03:00");
     expect(screen.getByLabelText("Hotspot Priority *")).toHaveValue(14);
@@ -320,7 +362,7 @@ describe("Hotspot Master AI preview", () => {
     );
     const [updated, baseline] = vi.mocked(hotspotService.saveHotspotEdits).mock.calls[0];
     expect(updated).toMatchObject({ id: 5, address: "Original address", duration: "03:00", priority: 14,
-      adultCost: 25, parkingCharges: { "1": 90 }, toLocations: ["Kochi"], openingHours: { monday } });
+      adultCost: 25, disclaimer, parkingCharges: { "1": 90 }, toLocations: ["Kochi"], openingHours: { monday } });
     expect(updated.openingHours.sunday).toBe(baseline.openingHours.sunday);
     expect(updated.galleryImages).toBe(baseline.galleryImages);
     expect(hotspotService.saveHotspot).not.toHaveBeenCalled();

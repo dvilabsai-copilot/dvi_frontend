@@ -94,6 +94,11 @@ export function HotspotAiPanel({ ai, disabled, onUseExisting, className }: {
           </p>
         )}
         {result?.warnings.map(warning => <p key={warning} className="text-muted-foreground">{warning}</p>)}
+        {ai.disclaimerSources.length > 0 && (
+          <p className="flex flex-wrap gap-x-2"><strong>Hotspot Disclaimer sources</strong>
+            {ai.disclaimerSources.map(source => <SourceLink source={source} key={source.url} />)}
+          </p>
+        )}
         {result?.venue && result.status !== "duplicate" && result.accessNote && (
           <p><strong>Published visitor access</strong> · {result.accessNote.text} · <SourceLink source={result.accessNote.source} /></p>
         )}
