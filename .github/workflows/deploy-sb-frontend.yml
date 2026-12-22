@@ -39,7 +39,7 @@ jobs:
           VITE_ADMIN_ORIGIN: https://sb.dvi.travel
           VITE_IMPERSONATION_ORIGIN: https://sb.dvi.travel
           VITE_IMPERSONATION_API_BASE_URL: https://sb.dvi.travel
-        run: npm run build
+        run: npm run build -- --mode staging
 
       - name: Publish frontend to sb.dvi.travel
         env:

@@ -74,7 +74,7 @@ jobs:
           VITE_ADMIN_ORIGIN: ${{ steps.release.outputs.origin }}
           VITE_IMPERSONATION_ORIGIN: ${{ steps.release.outputs.origin }}
           VITE_IMPERSONATION_API_BASE_URL: ${{ steps.release.outputs.origin }}
-        run: npm run build
+        run: npm run build -- --mode ${{ steps.release.outputs.target == 'staging' && 'staging' || 'production' }}
 
       - name: Publish frontend to Hostinger
         env:

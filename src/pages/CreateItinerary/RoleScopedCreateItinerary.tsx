@@ -17,7 +17,8 @@ export function RoleScopedCreateItinerary(props: Props) {
   }
   // DVI_SUPERADMIN_AGENT_UI_20261112: Agent UI for Super Admin Create Itinerary only.
   // Authentication and Super Admin agent selection remain unchanged.
-  if ((getAuthenticatedRoleId() === USER_ROLES.ADMIN || getAuthenticatedRoleId() === USER_ROLES.ACCOUNTS) &&
+  if ((getAuthenticatedRoleId() === USER_ROLES.ADMIN || getAuthenticatedRoleId() === USER_ROLES.ACCOUNTS ||
+       getAuthenticatedRoleId() === USER_ROLES.OPERATION) &&
       (props.pageMode === undefined || props.pageMode === "create-itinerary")) {
     return <AgentExpertCreateItinerary {...props} />;
   }

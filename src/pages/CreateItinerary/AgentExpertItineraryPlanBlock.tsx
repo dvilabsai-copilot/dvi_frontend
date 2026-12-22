@@ -343,7 +343,7 @@ setTransportEarlyArrivalRestMinutes,
 // and only when the Hotel-only preference is selected.
 const authenticatedTravelExpertUser = getAuthenticatedUser();
 const actualHotelDisplayRole = getAuthenticatedRoleId(authenticatedTravelExpertUser);
-const authenticatedTravelExpertRole = actualHotelDisplayRole === USER_ROLES.ACCOUNTS
+const authenticatedTravelExpertRole = (actualHotelDisplayRole === USER_ROLES.ACCOUNTS || actualHotelDisplayRole === USER_ROLES.OPERATION)
   ? USER_ROLES.ADMIN
   : actualHotelDisplayRole;
 const isTravelExpertHotelMode =
@@ -359,7 +359,7 @@ const isMobile = useIsMobile();
 const today = new Date();
 
 const actualItineraryDisplayRole = getAuthenticatedRoleId();
-const authenticatedRole = actualItineraryDisplayRole === USER_ROLES.ACCOUNTS
+const authenticatedRole = (actualItineraryDisplayRole === USER_ROLES.ACCOUNTS || actualItineraryDisplayRole === USER_ROLES.OPERATION)
   ? USER_ROLES.ADMIN
   : actualItineraryDisplayRole;
 const isAgentModeTabs = (authenticatedRole === USER_ROLES.AGENT || authenticatedRole === USER_ROLES.ADMIN) && pageMode === "create-itinerary";
@@ -428,7 +428,7 @@ useEffect(() => {
     document.removeEventListener("keydown", handleEscape);
   };
 }, [isToursChildPopupOpen, showTravelExpertToursCounters]);
-const canUseAgentSelectionPopup = canQuickOnboardAgent() || getAuthenticatedRoleId() === USER_ROLES.ACCOUNTS;
+const canUseAgentSelectionPopup = canQuickOnboardAgent() || getAuthenticatedRoleId() === USER_ROLES.ACCOUNTS || getAuthenticatedRoleId() === USER_ROLES.OPERATION;
 
 const [isStartTimeOpen, setIsStartTimeOpen] = useState(false);
 const [isEndTimeOpen, setIsEndTimeOpen] = useState(false);

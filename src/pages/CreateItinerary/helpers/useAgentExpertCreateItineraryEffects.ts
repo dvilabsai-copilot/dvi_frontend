@@ -419,7 +419,7 @@ setTransportEarlyArrivalRestMinutes(
             );
 
        if (chainRoutes.length) {
-  const restoreHotspotSelections = getAuthenticatedRoleId() === USER_ROLES.ADMIN;
+  const restoreHotspotSelections = getAuthenticatedRoleId() === USER_ROLES.ADMIN || getAuthenticatedRoleId() === USER_ROLES.OPERATION;
   setRouteDetails(
     chainRoutes.map((r: any, idx: number): RouteRow => ({
     id: idx + 1,
@@ -908,7 +908,7 @@ useEffect(() => {
     itineraryPreference === "vehicle" &&
     typeof window !== "undefined" &&
     window.location.pathname.startsWith("/create-itinerary") &&
-    ((authenticatedRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedRole === USER_ROLES.AGENT || authenticatedRole === USER_ROLES.ADMIN || authenticatedRole === USER_ROLES.ACCOUNTS)) ||
+    ((authenticatedRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedRole === USER_ROLES.AGENT || authenticatedRole === USER_ROLES.ADMIN || authenticatedRole === USER_ROLES.ACCOUNTS || authenticatedRole === USER_ROLES.OPERATION)) ||
       (authenticatedRole === USER_ROLES.STAFF &&
         Number(authenticatedUser?.permissionRoleId ?? 0) === 3 &&
         Number(authenticatedUser?.staffId ?? authenticatedUser?.staff_id ?? 0) > 0));
@@ -919,7 +919,7 @@ useEffect(() => {
     itineraryPreference === "both" &&
     typeof window !== "undefined" &&
     window.location.pathname.startsWith("/create-itinerary") &&
-    ((authenticatedRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedRole === USER_ROLES.AGENT || authenticatedRole === USER_ROLES.ADMIN || authenticatedRole === USER_ROLES.ACCOUNTS)) ||
+    ((authenticatedRole === USER_ROLES.TRAVEL_EXPERT || (authenticatedRole === USER_ROLES.AGENT || authenticatedRole === USER_ROLES.ADMIN || authenticatedRole === USER_ROLES.ACCOUNTS || authenticatedRole === USER_ROLES.OPERATION)) ||
       (authenticatedRole === USER_ROLES.STAFF &&
         Number(authenticatedUser?.permissionRoleId ?? 0) === 3 &&
         Number(authenticatedUser?.staffId ?? authenticatedUser?.staff_id ?? 0) > 0));

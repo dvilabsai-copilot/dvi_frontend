@@ -305,7 +305,7 @@ const continueFromPlanId =
   }
   const loggedInUser = getLoggedInUserContext();
   const dviFreezeApprovedRole = (pageMode === "create-itinerary") &&
-    (loggedInUser.role === USER_ROLES.ADMIN || loggedInUser.role === USER_ROLES.ACCOUNTS ||
+    (loggedInUser.role === USER_ROLES.ADMIN || loggedInUser.role === USER_ROLES.ACCOUNTS || loggedInUser.role === USER_ROLES.OPERATION ||
      loggedInUser.role === USER_ROLES.AGENT || loggedInUser.role === USER_ROLES.TRAVEL_EXPERT);
   const isVehicleAgentLogin = isVehicleAgentUser(loggedInUser as any);
   const isAgentLogin = loggedInUser.role === USER_ROLES.AGENT || isVehicleAgentLogin;

@@ -127,6 +127,7 @@ export function canQuickOnboardAgent(
 
   return (
     role === USER_ROLES.ADMIN ||
+    role === USER_ROLES.OPERATION ||
     role === USER_ROLES.TRAVEL_EXPERT ||
     (role === USER_ROLES.STAFF &&
       permissionRoleId ===
@@ -646,12 +647,20 @@ const cleanPath =
 
 if (role === USER_ROLES.OPERATION) {
   return cleanPath === "/restricted" || cleanPath === "/operation" ||
+    isPath(cleanPath, "/create-itinerary") ||
+    isPath(cleanPath, "/itinerary-details") ||
     isPath(cleanPath, "/transport-allocation") ||
     isPath(cleanPath, "/hotels") ||
     isPath(cleanPath, "/vendor") ||
     isPath(cleanPath, "/driver") ||
     isPath(cleanPath, "/drivers") ||
     isPath(cleanPath, "/vehicle-availability") ||
+    isPath(cleanPath, "/hotspots") ||
+    isPath(cleanPath, "/hotspot-distance-cache") ||
+    isPath(cleanPath, "/parking-charge-bulk-import") ||
+    isPath(cleanPath, "/activities") ||
+    isPath(cleanPath, "/locations") ||
+    isPath(cleanPath, "/toll-charge") ||
     isPath(cleanPath, "/settings/vehicle-type");
 }
 if (isPath(cleanPath, "/operation")) return false;

@@ -1109,8 +1109,8 @@ const profileInitial = (isAgent ? agentSidebarFullName : profileName).trim().cha
   const roleFilteredMenuItems = menuItems.filter(
     (item) => {
   if (isOperation) {
-    return ["dashboard", "transport-allocation", "hotels", "tbo-master-hotels",
-      "axisrooms-hotels", "vendor-management"].includes(item.id);
+    return ["dashboard", "create-itinerary", "transport-allocation", "hotels", "tbo-master-hotels",
+      "axisrooms-hotels", "vendor-management", "hotspot", "activity", "locations", "settings"].includes(item.id);
   }
   if (item.id === "transport-allocation") {
     return role === USER_ROLES.ADMIN;
@@ -1349,6 +1349,12 @@ const filteredMenuItems =
   filterMenuItemsForStaff(
     accountsScopedMenuItems.map((item) => isOperation && item.id === "dashboard"
       ? { ...item, path: "/operation" }
+      : isOperation && item.id === "vendor-management"
+      ? { ...item, children: item.children?.filter((child) => child.id !== "vendor-vehicle-type") }
+      : isOperation && item.id === "hotspot"
+      ? { ...item, children: item.children?.filter((child) => ["new-hotspot", "parking-charge"].includes(child.id)) }
+      : isOperation && item.id === "settings"
+      ? { ...item, children: item.children?.filter((child) => child.id === "vehicle-type") }
       : item.id === "settings" && role !== USER_ROLES.ADMIN
       ? { ...item, children: item.children?.filter((child) => child.id !== "agent-advertisements") }
       : item),
