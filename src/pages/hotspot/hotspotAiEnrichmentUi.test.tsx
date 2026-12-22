@@ -117,7 +117,8 @@ describe("Hotspot Master AI preview", () => {
     fireEvent.click(previewButton());
     await screen.findByText(/Choose suggestions to apply/);
     expect(screen.getByText("09:00–12:00, 16:00–20:00")).toBeInTheDocument();
-    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("");
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue(disclaimer);
+    expect(screen.getByText("Hotspot Disclaimer sources").closest("p")).toHaveTextContent(source.title);
     expect(hotspotService.saveHotspot).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Apply selected suggestions" }));
     expect(screen.getByLabelText("Latitude *")).toHaveValue("12.3");
@@ -184,12 +185,27 @@ describe("Hotspot Master AI preview", () => {
     expect(signal?.aborted).toBe(true);
     await act(async () => { finish(result); });
     expect(screen.queryByText("Apply selected suggestions")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("");
     fireEvent.click(previewButton());
     await screen.findByText("Apply selected suggestions");
     change("Hotspot From Location *", "Kochi");
     fireEvent.keyDown(screen.getByLabelText("Hotspot From Location *"), { key: "Enter" });
     expect(screen.queryByText("Apply selected suggestions")).not.toBeInTheDocument();
     expect(hotspotService.previewAiEnrichment).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a visitor note entered during a lookup or before a repeat lookup", async () => {
+    let finish!: (value: HotspotAiPreview) => void;
+    vi.mocked(hotspotService.previewAiEnrichment).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    mount();
+    change("Hotspot Name *", venue.name);
+    fireEvent.click(previewButton());
+    change(disclaimerLabel, "My visitor note");
+    await act(async () => { finish(result); });
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("My visitor note");
+    fireEvent.click(previewButton());
+    await screen.findByText("Apply selected suggestions");
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("My visitor note");
   });
 
   it("uses the Fit Here city for Travel Expert and returns an existing duplicate without a new save", async () => {
@@ -219,8 +235,10 @@ describe("Hotspot Master AI preview", () => {
     change("Hotspot Name *", venue.name);
     fireEvent.click(previewButton());
     expect(await screen.findByLabelText("City for AI search")).toBeInTheDocument();
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "Select venue" }));
     await screen.findByText("Apply selected suggestions");
+    expect(screen.getByLabelText(disclaimerLabel)).toHaveValue(disclaimer);
     expect(hotspotService.previewAiEnrichment).toHaveBeenLastCalledWith(
       { name: venue.name, cityHint: undefined, candidateId: venue.id }, expect.any(AbortSignal),
     );

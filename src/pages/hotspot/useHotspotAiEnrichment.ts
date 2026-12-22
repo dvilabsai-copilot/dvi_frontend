@@ -89,7 +89,7 @@ export function useHotspotAiEnrichment({
   const selectedCity = form.locations?.length === 1 ? form.locations[0] : "";
   const cityHint = city.trim() || selectedCity || fitHereCity?.trim() || "";
   const name = form.name?.trim() ?? "";
-  const key = JSON.stringify([enabled, routeKey, name, form.locations ?? [], cityHint]);
+  const key = JSON.stringify([enabled, canEditDisclaimer, routeKey, name, form.locations ?? [], cityHint]);
   const active = useRef<AbortController | null>(null);
   const touched = useRef(new Set<string>());
   const [request, setRequest] = useState<{ key: string; pending?: boolean; error?: string; result?: HotspotAiPreview }>();
@@ -108,6 +108,10 @@ export function useHotspotAiEnrichment({
   const result = current?.result;
   const editing = editId !== undefined;
   const rows = result ? availableSuggestions(result.suggestions, form, touched.current, editing, canEditDisclaimer) : [];
+  const currentDisclaimer = form.disclaimer?.trim();
+  const disclaimerSources = canEditDisclaimer && currentDisclaimer && currentDisclaimer === result?.suggestions.disclaimer
+    ? result.fieldEvidence.find(item => item.field === "disclaimer")?.sources ?? []
+    : [];
   const priorityConfirmed = !applied || (form.priority ?? 0) === reviewedPriority;
 
   async function preview(candidateId?: string) {
@@ -122,6 +126,11 @@ export function useHotspotAiEnrichment({
         : await hotspotService.previewAiEnrichment(input, controller.signal);
       if (controller.signal.aborted) return;
       if (result.status === "ambiguous" || result.status === "not_found") setShowCityInput(true);
+      const disclaimer = result.suggestions.disclaimer?.trim();
+      if (canEditDisclaimer && !currentDisclaimer && disclaimer && result.venue &&
+        (result.status === "matched" || result.status === "partial")) {
+        setForm(previous => previous.disclaimer?.trim() ? previous : { ...previous, disclaimer });
+      }
       setRequest({ key, result });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -152,7 +161,7 @@ export function useHotspotAiEnrichment({
 
   return {
     enabled, editing, name, city, setCity, showCityInput, cityHint, current, rows, preview, apply,
-    applied, priorityConfirmed,
+    applied, priorityConfirmed, disclaimerSources,
     markEdited: (field: "duration" | "rating") => { touched.current.add(field); },
     confirmPriority: (checked: boolean) => setReviewedPriority(checked ? form.priority ?? 0 : undefined),
   };
