@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
-  Eye,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   XCircle,
@@ -37,7 +37,7 @@ import { VendorBookingStatusBadge } from '@/pages/vendor/VendorBookingStatusBadg
 import { ItineraryTypeBadge } from
   "@/components/ItineraryTypeBadge";
 
-import { createCombinedVoucherPdf } from
+import { createCombinedVoucherPdf, type VoucherBrand } from
   "@/services/combinedVoucherPdf";
 
 // Utility function to format dates
@@ -623,98 +623,49 @@ const voucherBusyRef = useRef(false);
 
 const handleCombinedVoucher = async (
   itinerary: ConfirmedItinerary,
+  branding: VoucherBrand,
 ) => {
-  if (voucherBusyRef.current) return;
+  if (voucherBusyRef.current || isVendor) return;
 
-  // Preserve the separate Vendor workflow.
-  if (isVendor) return;
-
-  const planId = Number(
-    itinerary.itinerary_plan_ID,
-  );
-
-  const preference = Number(
-    itinerary.itinerary_preference,
-  );
+  const planId = Number(itinerary.itinerary_plan_ID);
+  const preference = Number(itinerary.itinerary_preference);
 
   if (!Number.isSafeInteger(planId) || planId <= 0) {
     toast.error("Invalid itinerary ID.");
     return;
   }
-
   if (![1, 2, 3].includes(preference)) {
     toast.error("Itinerary type is unavailable.");
     return;
   }
 
-  const preview = window.open("", "_blank");
-
-  if (!preview) {
-    toast.error(
-      "Please allow popups to open the voucher.",
-    );
-    return;
-  }
-
-  preview.opener = null;
-  preview.document.title = "Preparing Voucher";
-
-  preview.document.body.textContent =
-    "Preparing your combined voucher PDF...";
-
   voucherBusyRef.current = true;
-
-  setDocumentDownloadKey(
-    `combined:${planId}`,
-  );
-
+  setDocumentDownloadKey(`combined:${planId}`);
   let objectUrl: string | undefined;
 
   try {
-    objectUrl = await createCombinedVoucherPdf(
-      planId,
-      preference,
-    );
-
-    if (preview.closed) {
-      URL.revokeObjectURL(objectUrl);
-      return;
+    objectUrl = await createCombinedVoucherPdf(planId, preference, branding);
+    const quote = String(itinerary.booking_quote_id || planId)
+      .replace(/[^a-zA-Z0-9_-]+/g, "-");
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = `${branding}-voucher-${quote}.pdf`;
+    document.body.appendChild(anchor);
+    try {
+      anchor.click();
+    } finally {
+      anchor.remove();
     }
 
-    preview.location.replace(objectUrl);
-
-    const pdfUrl = objectUrl;
-
-    const cleanup = window.setInterval(() => {
-      if (preview.closed) {
-        URL.revokeObjectURL(pdfUrl);
-        window.clearInterval(cleanup);
-      }
-    }, 1000);
-
-    toast.success(
-      "Combined voucher opened successfully.",
-    );
-
+    const downloadedUrl = objectUrl;
+    window.setTimeout(() => URL.revokeObjectURL(downloadedUrl), 30000);
+    objectUrl = undefined;
+    toast.success("Voucher downloaded successfully.");
   } catch (error) {
-    preview.close();
-
-    if (objectUrl) {
-      URL.revokeObjectURL(objectUrl);
-    }
-
-    console.error(
-      "Combined voucher generation failed",
-      error,
-    );
-
-    toast.error(
-      error instanceof Error
-        ? error.message
-        : "Unable to generate combined voucher.",
-    );
-
+    console.error("Combined voucher generation failed", error);
+    toast.error(error instanceof Error ? error.message : "Unable to download voucher.");
   } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
     voucherBusyRef.current = false;
     setDocumentDownloadKey(null);
   }
@@ -1162,7 +1113,17 @@ const totalPages =
                                 title="Open full confirmed itinerary in a new tab">
                                 {itinerary.booking_quote_id}
                               </a>
-                                                     ) : itinerary.booking_quote_id}
+                                                     ) : !isVendor ? (
+                              <a
+                                href={confirmedTicketPath(itinerary.booking_quote_id || String(itinerary.itinerary_plan_ID))}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold cursor-pointer underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600"
+                                title="View Itinerary"
+                              >
+                                {itinerary.booking_quote_id}
+                              </a>
+                            ) : itinerary.booking_quote_id}
 
                             <div className="mt-1 leading-none">
                               <ItineraryTypeBadge
@@ -1176,46 +1137,39 @@ const totalPages =
   <TableCell>
     <div className="flex items-center gap-1">
 
-      {/* Combined Voucher PDF */}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        className={DOCUMENT_ACTION_CLASS}
-        title="Open Combined Voucher PDF"
-        aria-label={`Open Combined Voucher for ${itinerary.booking_quote_id}`}
-        disabled={
-          documentDownloadKey !== null ||
-          ![1, 2, 3].includes(
-            Number(itinerary.itinerary_preference)
-          )
-        }
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          void handleCombinedVoucher(itinerary);
-        }}
-      >
-        {documentDownloadKey ===
-        `combined:${itinerary.itinerary_plan_ID}` ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <FileText className="h-4 w-4" />
-        )}
-      </Button>
-
-      {/* View Itinerary */}
-      <Button asChild size="sm" variant="ghost" className="h-8 w-8 p-0">
-        <a
-          href={confirmedTicketPath(itinerary.booking_quote_id || String(itinerary.itinerary_plan_ID))}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="View Latest Itinerary Ticket"
-          aria-label="View Latest Itinerary Ticket"
-        >
-          <Eye className="h-4 w-4 text-[#d546ab]" />
-        </a>
-      </Button>
+      {/* Branded voucher downloads */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={`${DOCUMENT_ACTION_CLASS} w-auto gap-1 px-1.5`}
+            title="Download Voucher"
+            aria-label={`Download voucher for ${itinerary.booking_quote_id}`}
+            disabled={
+              documentDownloadKey !== null ||
+              ![1, 2, 3].includes(Number(itinerary.itinerary_preference))
+            }
+            onClick={(event) => event.stopPropagation()}
+          >
+            {documentDownloadKey === `combined:${itinerary.itinerary_plan_ID}` ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4" />
+            )}
+            <ChevronDown className="h-3 w-3" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onSelect={() => void handleCombinedVoucher(itinerary, "agent")}>
+            Download Agent Voucher
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void handleCombinedVoucher(itinerary, "dvi")}>
+            Download DVI Voucher
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       {/* Cancel Itinerary */}
       {!isVehicleAgent && (
