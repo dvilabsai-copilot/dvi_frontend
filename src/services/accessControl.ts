@@ -127,6 +127,7 @@ export function canQuickOnboardAgent(
 
   return (
     role === USER_ROLES.ADMIN ||
+    role === USER_ROLES.OPERATION ||
     role === USER_ROLES.TRAVEL_EXPERT ||
     (role === USER_ROLES.STAFF &&
       permissionRoleId ===
@@ -647,6 +648,7 @@ const cleanPath =
 if (role === USER_ROLES.OPERATION) {
   return cleanPath === "/restricted" || cleanPath === "/operation" ||
     isPath(cleanPath, "/create-itinerary") ||
+    isPath(cleanPath, "/itinerary-details") ||
     isPath(cleanPath, "/transport-allocation") ||
     isPath(cleanPath, "/hotels") ||
     isPath(cleanPath, "/vendor") ||

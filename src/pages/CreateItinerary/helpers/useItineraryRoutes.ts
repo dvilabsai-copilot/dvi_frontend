@@ -591,7 +591,7 @@ if (!checkData?.success) {
   ...activeViaRouteRow,
   via: viaText,
   via_routes: viaRoutesArray,
-  via_hotspot_selections: (isTravelExpertUIAccount() || getAuthenticatedRoleId() === USER_ROLES.ADMIN)
+  via_hotspot_selections: (isTravelExpertUIAccount() || [USER_ROLES.ADMIN, USER_ROLES.OPERATION].includes(getAuthenticatedRoleId()))
     ? Object.fromEntries(selectedOptions.map((option) => {
         const viaId = String(option.id);
         const chosen = selectedViaHotspots[viaId] ?? [];
