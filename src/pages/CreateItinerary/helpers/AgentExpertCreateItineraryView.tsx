@@ -102,7 +102,7 @@ transportEarlyArrivalRestMinutes, setTransportEarlyArrivalRestMinutes,
   // Travel Expert hotel-search view. Never change other roles or modes.
   const hotelFlowUser = getHotelFlowUser();
   const actualHotelFlowDisplayRole = getHotelFlowRoleId(hotelFlowUser);
-const hotelFlowRole = actualHotelFlowDisplayRole === HOTEL_FLOW_ROLES.ACCOUNTS
+const hotelFlowRole = (actualHotelFlowDisplayRole === HOTEL_FLOW_ROLES.ACCOUNTS || actualHotelFlowDisplayRole === USER_ROLES.OPERATION)
   ? HOTEL_FLOW_ROLES.ADMIN
   : actualHotelFlowDisplayRole;
   const hideLegacyItineraryForTravelExpertHotel =
@@ -1135,7 +1135,7 @@ const isVehicleRestrictionError = Boolean(
 
 // DVI_CABS_LAYOUT_MOVE_V1: use the same Travel Expert eligibility as the navbar.
 const actualRouteDisplayRole = getAuthenticatedRoleId();
-const layoutRole = actualRouteDisplayRole === USER_ROLES.ACCOUNTS
+const layoutRole = (actualRouteDisplayRole === USER_ROLES.ACCOUNTS || actualRouteDisplayRole === USER_ROLES.OPERATION)
   ? USER_ROLES.ADMIN
   : actualRouteDisplayRole;
 const layoutUser = getAuthenticatedUser();
@@ -1728,7 +1728,7 @@ useEffect(() => {
 const authenticatedFreezeRole = getAuthenticatedRoleId();
 const freezeEnabledForRole =
   (pageMode === undefined || pageMode === "create-itinerary") &&
-  (authenticatedFreezeRole === USER_ROLES.ADMIN || authenticatedFreezeRole === USER_ROLES.ACCOUNTS ||
+  (authenticatedFreezeRole === USER_ROLES.ADMIN || authenticatedFreezeRole === USER_ROLES.ACCOUNTS || authenticatedFreezeRole === USER_ROLES.OPERATION ||
    authenticatedFreezeRole === USER_ROLES.AGENT);
 // DVI_SAVE_FREEZE_V7: lock immediately on a *valid* Save & Continue click, not only after backend saving starts.
 const [dviFreezeClickPending, setDviFreezeClickPending] = useState(false);
@@ -1788,7 +1788,7 @@ useEffect(() => {
   return () => { for (const el of controls) if (el) el.inert = false; };
 }, [isItinerarySaveFrozen]);
 return (
-  <div data-dvi-admin-tours-ui={actualRouteDisplayRole === USER_ROLES.ADMIN && isTravelExpertTours ? "true" : undefined} className={`w-full min-w-0 max-w-full py-4 space-y-4 ${pageMode === "smart-booking" ? "px-4" : "px-0"} ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
+  <div data-dvi-admin-tours-ui={(actualRouteDisplayRole === USER_ROLES.ADMIN || actualRouteDisplayRole === USER_ROLES.OPERATION) && isTravelExpertTours ? "true" : undefined} className={`w-full min-w-0 max-w-full py-4 space-y-4 ${pageMode === "smart-booking" ? "px-4" : "px-0"} ${isTravelExpertCabs ? "dvi-te-cabs" : ""}`}>
 {continueFromPlanId && continuationPlan && (
   <section className="rounded-2xl border border-[#f1e1ed] bg-white shadow-sm">
 

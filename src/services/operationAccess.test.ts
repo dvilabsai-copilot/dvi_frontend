@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { USER_ROLES } from "@/constants/systemRoles";
-import { canCurrentUserAccessRoute } from "./accessControl";
+import { canCurrentUserAccessRoute, canQuickOnboardAgent } from "./accessControl";
 
 type AuthUser = NonNullable<
   Parameters<typeof canCurrentUserAccessRoute>[1]
@@ -15,6 +15,15 @@ describe("Operation panel route permissions", () => {
     "/operation",
     "/restricted",
     "/transport-allocation",
+    "/create-itinerary",
+    "/itinerary-details/DVI123",
+    "/hotspots",
+    "/hotspots/new",
+    "/parking-charge-bulk-import",
+    "/activities",
+    "/locations",
+    "/locations/between-hotspots",
+    "/toll-charge",
     "/hotels",
     "/hotels/tbo-master",
     "/hotels/axisrooms",
@@ -28,7 +37,6 @@ describe("Operation panel route permissions", () => {
 
   it.each([
     "/staff",
-    "/create-itinerary",
     "/confirmed-itinerary",
     "/wallet",
     "/settings/global-settings",
@@ -40,6 +48,10 @@ describe("Operation panel route permissions", () => {
 
   it("denies Operation dashboard to unauthenticated users", () => {
     expect(canCurrentUserAccessRoute("/operation", null)).toBe(false);
+  });
+
+  it("permits Operation to add a partner from Create Itinerary", () => {
+    expect(canQuickOnboardAgent(operation)).toBe(true);
   });
 
   it.each(

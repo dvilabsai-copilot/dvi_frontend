@@ -178,7 +178,7 @@ export const ViaRouteDialog = ({
   const selectedIds = rows.filter(row => row.selectedId).map(row => row.selectedId);
   const legacyMode = legacyViaMode(
     selectedIds, buildInitialRows().filter(row => row.selectedId).map(row => row.selectedId),
-    initialHotspotSelections, isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN,
+    initialHotspotSelections, isTravelExpert || [USER_ROLES.ADMIN, USER_ROLES.OPERATION].includes(getAuthenticatedRoleId()),
   );
   // Consent belongs only to this open dialog/day, retained groups and route membership.
   const automaticScope = JSON.stringify([activeRoute?.day, activeRoute?.date, activeRoute?.source,
@@ -417,7 +417,7 @@ const handleSubmit = () => {
     const selectedViaHotspots = automaticConfirmed ? {} : preserveSavedViaHotspots(
       result.slice(0, effectiveMaxRoutes).map(option => String(option.id)),
       initialHotspotSelections,
-      isTravelExpert || getAuthenticatedRoleId() === USER_ROLES.ADMIN,
+      isTravelExpert || [USER_ROLES.ADMIN, USER_ROLES.OPERATION].includes(getAuthenticatedRoleId()),
     );
 
     void onSubmit(result.slice(0, effectiveMaxRoutes), selectedViaHotspots);

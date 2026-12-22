@@ -56,8 +56,9 @@ it('keeps the exact Via Route checkbox even when one hotspot matches two vias', 
   });
 it.each([
   [USER_ROLES.ADMIN, { "92": [15] }],
+  [USER_ROLES.OPERATION, { "92": [15] }],
   [USER_ROLES.AGENT, undefined],
-] as const)("restores saved Via Route groups only for Super Admin in the shared editor (role %i)", async (role, expectedGroups) => {
+] as const)("restores saved Via Route groups for privileged itinerary editors (role %i)", async (role, expectedGroups) => {
   const roleLookup = vi.spyOn(accessControl, "getAuthenticatedRoleId").mockReturnValue(role);
   const setRouteDetails = vi.fn<(routes: RouteRow[]) => void>();
   const setSavedLegHydration = vi.fn();
@@ -106,7 +107,7 @@ it.each([
     expect(draftRows[0].via_hotspot_selections).toEqual(expectedGroups);
 
     const payload = { routes: [{ itinerary_route_date: savedRoute.itinerary_route_date, via_routes: savedRoute.via_routes }] };
-    const unchangedSave = withSelectedViaHotspots(payload, draftRows, role === USER_ROLES.ADMIN);
+    const unchangedSave = withSelectedViaHotspots(payload, draftRows, [USER_ROLES.ADMIN, USER_ROLES.OPERATION].includes(role));
     expect(unchangedSave.routes[0]).toEqual(expectedGroups ? {
       ...payload.routes[0],
       via_selected_hotspot_ids: [15],

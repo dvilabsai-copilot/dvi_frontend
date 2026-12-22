@@ -1,4 +1,4 @@
-import { ArrowRight, Hotel, Truck, Users } from "lucide-react";
+import { ArrowRight, FileText, Hotel, Truck, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useOperationName } from "@/hooks/useOperationName";
 
@@ -10,7 +10,6 @@ const workAreas = [
     links: [
       { label: "Transport Allocation", path: "/transport-allocation" },
       { label: "Vehicle Availability Chart", path: "/vehicle-availability" },
-      { label: "Vehicle Type", path: "/settings/vehicle-type" },
     ],
   },
   {
@@ -30,6 +29,18 @@ const workAreas = [
     links: [
       { label: "Vendor", path: "/vendor" },
       { label: "Driver", path: "/driver" },
+    ],
+  },
+  {
+    title: "Planning & places",
+    description: "Create itineraries and manage destinations.",
+    icon: FileText,
+    links: [
+      { label: "Create Itinerary", path: "/create-itinerary" },
+      { label: "Hotspot", path: "/hotspots" },
+      { label: "Activity", path: "/activities" },
+      { label: "Locations", path: "/locations" },
+      { label: "Vehicle Type", path: "/settings/vehicle-type" },
     ],
   },
 ] as const;
