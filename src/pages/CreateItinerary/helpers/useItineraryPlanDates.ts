@@ -7,6 +7,7 @@ import {
 } from "./itineraryPlanBlock.utils";
 
 type UseItineraryPlanDatesArgs = {
+  autoApply?: boolean;
   tripStartDate: string;
   tripEndDate: string;
   setTripStartDate: (value: string) => void;
@@ -14,6 +15,7 @@ type UseItineraryPlanDatesArgs = {
 };
 
 export function useItineraryPlanDates({
+  autoApply = false,
   tripStartDate,
   tripEndDate,
   setTripStartDate,
@@ -177,7 +179,7 @@ export function useItineraryPlanDates({
     setTripEndDate(clickedDate);
     setHoveredToDate(undefined);
 
-    // Keep the popup open so the selected range can be confirmed explicitly.
+    if (autoApply) setIsTripDatesOpen(false);
   };
 
   const clearTripDates = () => {

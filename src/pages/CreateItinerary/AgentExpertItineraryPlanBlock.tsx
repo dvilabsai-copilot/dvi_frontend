@@ -767,6 +767,7 @@ const {
   handleTripDatesOpenChange,
   disablePastAndToday,
 } = useItineraryPlanDates({
+  autoApply: centeredCabsCalendar,
   tripStartDate,
   tripEndDate,
   setTripStartDate,
@@ -926,6 +927,7 @@ useEffect(() => {
 // are unavailable while choosing the end. Other roles retain their rules.
 const isDviTeCabsDateBeforeStart = (day: Date): boolean =>
   Boolean(
+    !centeredCabsCalendar &&
     isTravelExpertCabsDatePicker &&
     isSelectingDeparture &&
     tripStartDateObj &&
@@ -2693,7 +2695,7 @@ compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} optio
 <TripDatesContent
   {...(centeredCabsCalendar ? {
     overlayClassName: "z-[9998] bg-slate-950/50",
-    className: "z-[9999] w-[min(660px,calc(100vw-20px))] max-w-[calc(100vw-20px)] sm:max-w-[660px] max-h-[calc(100dvh-20px)] gap-0 overflow-y-auto rounded-xl border border-[#dbeafe] bg-white p-3 shadow-2xl",
+    className: "z-[9999] w-[calc(100vw-20px)] max-w-[660px] sm:max-w-[660px] max-h-[calc(100dvh-20px)] min-w-0 grid-cols-[minmax(0,1fr)] gap-0 overflow-x-hidden overflow-y-auto rounded-xl border border-[#e5d7f6] bg-white p-3 shadow-2xl",
   } : {
     "data-dvi-trip-dates": "true",
     "data-dvi-te-cabs-calendar": isTravelExpertCabsDatePicker ? "true" : undefined,
@@ -2705,13 +2707,14 @@ compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} optio
 {centeredCabsCalendar && <DialogTitle className="sr-only">Select trip dates</DialogTitle>}
 
 {centeredCabsCalendar ? (
-  <div className="border-b border-slate-100 px-2 pb-3 pt-2">
+  <div className="border-b border-slate-100 px-2 pb-2 pt-2">
     <div className="pr-6 text-sm font-semibold text-[#44375f]">Select trip dates</div>
-    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#7139b2]" aria-live="polite">
-      <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1">Arrival: {previewArrivalDateLabel}</span>
-      <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1">Departure: {previewDepartureDateLabel}</span>
-      <span className="rounded-full bg-[#f3ebff] px-2.5 py-1">{previewNoOfNights} Nights</span>
-      <span className="rounded-full bg-[#f3ebff] px-2.5 py-1">{tripStartDateObj ? previewNoOfDays : 0} Days</span>
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2" aria-live="polite">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1 text-xs font-semibold text-[#7139b2]">Arrival: {tripStartDateObj ? format(tripStartDateObj, "dd/MM/yyyy") : "Select date"}</span>
+        <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1 text-xs font-semibold text-[#7139b2]">Departure: {tripEndDateObj ? format(tripEndDateObj, "dd/MM/yyyy") : "Select date"}</span>
+      </div>
+      <div className="ml-auto whitespace-nowrap rounded-md bg-[#f3e8ff] px-2.5 py-1 text-lg font-bold text-[#581c87] tabular-nums">{previewNoOfNights} {previewNoOfNights === 1 ? "Night" : "Nights"} | {tripStartDateObj ? previewNoOfDays : 0} {tripStartDateObj && previewNoOfDays === 1 ? "Day" : "Days"}</div>
     </div>
   </div>
 ) : (
@@ -2743,13 +2746,13 @@ compactSmartBooking ? <CompactSmartBookingCategories value={hotelCategory} optio
   showOutsideDays={false}
 
   // Month and year can now be changed from dropdowns.
-  captionLayout="dropdown-buttons"
+  captionLayout={centeredCabsCalendar ? "buttons" : "dropdown-buttons"}
   fromYear={today.getFullYear()}
   toYear={today.getFullYear() + 10}
 
    modifiers={{
-  dviTeCabsStart: isTravelExpertCabsDatePicker && previewRange?.from ? previewRange.from : [],
-  dviTeCabsEnd: isTravelExpertCabsDatePicker && previewRange?.to ? previewRange.to : [],
+  dviTeCabsStart: !centeredCabsCalendar && isTravelExpertCabsDatePicker && previewRange?.from ? previewRange.from : [],
+  dviTeCabsEnd: !centeredCabsCalendar && isTravelExpertCabsDatePicker && previewRange?.to ? previewRange.to : [],
 }}
 modifiersClassNames={{
   dviTeCabsStart: "dvi-te-cabs-range-start",
@@ -2790,7 +2793,7 @@ className="p-2"
   );
 
   // Keep Admin, Agent, hotel and Smart Booking rendering unchanged.
-  if (!isTravelExpertCabsDatePicker) return festivalContent;
+  if (centeredCabsCalendar || !isTravelExpertCabsDatePicker) return festivalContent;
 
   const dayKey = format(date, "yyyy-MM-dd");
   const fromKey = previewRange?.from
@@ -2887,6 +2890,22 @@ day:
 
     day_hidden:
       "invisible",
+    ...(centeredCabsCalendar ? {
+      months: "flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-5 space-y-0 sm:space-x-0",
+      month: "w-[252px] shrink-0 space-y-3",
+      caption: "relative flex h-9 items-center justify-center",
+      caption_label: "text-sm font-medium",
+      table: "w-[252px] table-fixed border-collapse",
+      head_row: "grid grid-cols-7",
+      head_cell: "flex h-9 w-9 items-center justify-center text-xs text-slate-500",
+      row: "mt-1 grid grid-cols-7",
+      cell: "relative h-9 w-9 p-0 text-center text-sm",
+      day: "h-9 w-9 rounded-md p-0 font-medium hover:bg-blue-100 aria-selected:opacity-100",
+      day_range_start: "!rounded-md !bg-[#0b8ff6] !text-white",
+      day_range_end: "!rounded-md !bg-[#0b8ff6] !text-white",
+      day_selected: "!bg-[#0b8ff6] !text-white",
+      day_range_middle: "!rounded-none !bg-[#DDEFFE] !text-[#075985]",
+    } : {}),
    }}
  />
    <FestivalCalendarLegend
@@ -2894,13 +2913,13 @@ day:
      isLoading={visibleEventsQuery.isLoading}
      isError={visibleEventsQuery.isError}
    />
-   <div className="grid grid-cols-2 gap-2 border-t border-[#efe7fb] bg-white px-3 py-3">
-     <Button type="button" variant="outline" className="h-10 min-w-0 border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff] hover:text-[#5b21b6]" onClick={clearTripDates} disabled={!tripStartDate && !tripEndDate}>
+   <div className={centeredCabsCalendar ? "flex justify-start border-t border-slate-100 px-2 pt-2 pb-1" : "grid grid-cols-2 gap-2 border-t border-[#efe7fb] bg-white px-3 py-3"}>
+     <Button type="button" variant="outline" className={centeredCabsCalendar ? "h-8 px-3 text-xs border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff]" : "h-10 min-w-0 border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff] hover:text-[#5b21b6]"} onClick={clearTripDates} disabled={!tripStartDate && !tripEndDate}>
        Clear Dates
      </Button>
-     <Button type="button" className="h-10 min-w-0 bg-[#075fbf] text-white hover:bg-[#064d9b]" onClick={confirmTripDates} disabled={!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj}>
+     {!centeredCabsCalendar && <Button type="button" className="h-10 min-w-0 bg-[#075fbf] text-white hover:bg-[#064d9b]" onClick={confirmTripDates} disabled={!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj}>
        Confirm Dates
-     </Button>
+     </Button>}
    </div>
    </TripDatesContent>
 </TripDatesRoot>
