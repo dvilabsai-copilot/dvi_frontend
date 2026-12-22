@@ -39,6 +39,7 @@ import {
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
+import { HotelBookingButton } from "@/components/create-itinerary/HotelBookingButton";
 import {
   Sheet,
   SheetContent,
@@ -365,34 +366,37 @@ function TravelExpertPreferenceNav({
 
   return (
     <>
-      {options.map(({ value, label, Icon }) => (
-        <button
-          key={value}
-          type="button"
-          aria-label={label}
-          aria-pressed={selected === value && currentPath.startsWith("/create-itinerary")}
-          onClick={() => {
-            setSelected(value);
-            if (currentPath.startsWith("/create-itinerary")) {
-              navigate(`/create-itinerary?dviPreference=${value}`);
-              window.dispatchEvent(new CustomEvent("dvi-travel-expert-preference", { detail: value }));
-            } else {
-              navigate(`/create-itinerary?dviPreference=${value}`);
-            }
-          }}
-          className={cn(
-            "relative flex h-[58px] w-[94px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1 text-center transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400",
-            selected === value && currentPath.startsWith("/create-itinerary")
-              ? "border-fuchsia-300/40 bg-gradient-to-br from-fuchsia-600 to-violet-700 font-semibold text-white shadow-sm"
-              : "border-transparent text-[#0b5fc8] hover:border-white/20 hover:bg-white/10"
-          )}
-        >
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/10">
-            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-          </span>
-          <span className="w-full min-w-0 whitespace-normal break-words text-center text-[11px] font-semibold leading-[1.18]">{label}</span>
-        </button>
-      ))}
+      {options.map(({ value, label, Icon }) => {
+        const ModeButton = value === "hotel" ? HotelBookingButton : "button";
+        return (
+          <ModeButton
+            key={value}
+            type="button"
+            aria-label={label}
+            aria-pressed={selected === value && currentPath.startsWith("/create-itinerary")}
+            onClick={() => {
+              setSelected(value);
+              if (currentPath.startsWith("/create-itinerary")) {
+                navigate(`/create-itinerary?dviPreference=${value}`);
+                window.dispatchEvent(new CustomEvent("dvi-travel-expert-preference", { detail: value }));
+              } else {
+                navigate(`/create-itinerary?dviPreference=${value}`);
+              }
+            }}
+            className={cn(
+              "relative flex h-[58px] w-[94px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1 text-center transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400",
+              selected === value && currentPath.startsWith("/create-itinerary")
+                ? "border-fuchsia-300/40 bg-gradient-to-br from-fuchsia-600 to-violet-700 font-semibold text-white shadow-sm"
+                : "border-transparent text-[#0b5fc8] hover:border-white/20 hover:bg-white/10"
+            )}
+          >
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/10">
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </span>
+            <span className="w-full min-w-0 whitespace-normal break-words text-center text-[11px] font-semibold leading-[1.18]">{label}</span>
+          </ModeButton>
+        );
+      })}
     </>
   );
 }
