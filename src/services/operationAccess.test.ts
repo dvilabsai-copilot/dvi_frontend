@@ -15,6 +15,14 @@ describe("Operation panel route permissions", () => {
     "/operation",
     "/restricted",
     "/transport-allocation",
+    "/create-itinerary",
+    "/hotspots",
+    "/hotspots/new",
+    "/parking-charge-bulk-import",
+    "/activities",
+    "/locations",
+    "/locations/between-hotspots",
+    "/toll-charge",
     "/hotels",
     "/hotels/tbo-master",
     "/hotels/axisrooms",
@@ -28,7 +36,6 @@ describe("Operation panel route permissions", () => {
 
   it.each([
     "/staff",
-    "/create-itinerary",
     "/confirmed-itinerary",
     "/wallet",
     "/settings/global-settings",

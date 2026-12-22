@@ -63,8 +63,8 @@ export default function HotspotForm() {
   const { id } = useParams();
   const isEdit = !!id;
   const hotspotRoleId = getAuthenticatedRoleId();
-  const canEditDisclaimer = hotspotRoleId === USER_ROLES.ADMIN;
-  const hideAdminAccountsHotspotFields = hotspotRoleId === USER_ROLES.ADMIN || hotspotRoleId === USER_ROLES.ACCOUNTS || isTravelExpertUIAccount(); // DVI HOTSPOT SA ACCOUNTS HIDE V2; DVI HOTSPOT TE PARITY V9
+  const canEditDisclaimer = hotspotRoleId === USER_ROLES.ADMIN || hotspotRoleId === USER_ROLES.OPERATION;
+  const hideAdminAccountsHotspotFields = hotspotRoleId === USER_ROLES.ADMIN || hotspotRoleId === USER_ROLES.OPERATION || hotspotRoleId === USER_ROLES.ACCOUNTS || isTravelExpertUIAccount(); // DVI HOTSPOT SA ACCOUNTS HIDE V2; DVI HOTSPOT TE PARITY V9
   type FitHereReturnContext = {
     returnTo: string;
     planId: number | null;
@@ -113,7 +113,7 @@ export default function HotspotForm() {
   const editBaseline = useRef<Partial<HotspotFormData> | null>(null);
   const editReady = isEdit && form.id === Number(id) && editBaseline.current?.id === form.id;
   const hotspotAi = useHotspotAiEnrichment({
-    enabled: (!isEdit || editReady) && [USER_ROLES.ADMIN, USER_ROLES.ACCOUNTS, USER_ROLES.STAFF, USER_ROLES.TRAVEL_EXPERT]
+    enabled: (!isEdit || editReady) && [USER_ROLES.ADMIN, USER_ROLES.OPERATION, USER_ROLES.ACCOUNTS, USER_ROLES.STAFF, USER_ROLES.TRAVEL_EXPERT]
       .some(role => role === hotspotRoleId),
     form, setForm, fitHereCity: fitHereReturn?.locationName, routeKey: location.key,
     editId: isEdit ? Number(id) : undefined,
