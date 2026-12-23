@@ -130,6 +130,8 @@ export function ElasticSmartAddPanel({
     if (!selectedPreview || !option || option.status === 'provisional' || !canInspect) return;
     const { draftId, version, stateHash, previewId } = selectedPreview;
     const { optionId } = option;
+    setCombinedReviewWorkspace(true);
+    automaticReviewKey.current = previewId + "/" + optionId;
     const controller = new AbortController();
     reviewRead.current?.abort();
     reviewRead.current = controller;
@@ -202,6 +204,8 @@ export function ElasticSmartAddPanel({
   const [picking, setPicking] = useState(false);
   const pickRead = useRef<AbortController>();
   const [mapInitially, setMapInitially] = useState(false);
+  const [combinedReviewWorkspace, setCombinedReviewWorkspace] = useState(true);
+  const automaticReviewKey = useRef<string>();
   const [photos, setPhotos] = useState<Record<number, string>>({});
   const reviewButton = useRef<HTMLButtonElement>(null);
   const center = useRef<HTMLElement>(null);
@@ -292,6 +296,9 @@ export function ElasticSmartAddPanel({
   const timingAllowed = !!current?.bounds && (current.bounds.earliest < current.start ||
     (current.bounds.latestStart ?? current.start) > current.start || current.bounds.latest > current.deadline);
   const returnToOptions = (edit = false) => {
+    setCombinedReviewWorkspace(false);
+    reviewRead.current?.abort();
+    setReviewing(false);
     setReview(undefined);
     setManual(edit);
     setHoursOnly(false);
@@ -308,91 +315,28 @@ export function ElasticSmartAddPanel({
     setTab('Options');
     requestAnimationFrame(() => center.current?.querySelector('[data-manual-editor]')?.scrollIntoView({ block: 'nearest' }));
   };
-  return (
-    <div className="sa-work" data-tab={tab}>
-      {routeMapRequest && <ElasticRouteMapDialog plan={plan} route={route} request={routeMapRequest}
-        dismiss={() => setRouteMapRequest(undefined)} />}
-      {night && proof && (
-        <NightReview
-          plan={plan}
-          route={route}
-          proof={proof}
-          offer={night}
-          quote={workflow.quote}
-          applyImmediately={applyNightImmediately}
-          busy={savingNight}
-          setBusy={setSavingNight}
-          back={() => setNight(undefined)}
-          labels={labels}
-          requested={pendingIds}
-          mapInitially={mapInitially}
-          edit={() => { setNight(undefined); returnToOptions(true); }}
-        />
-      )}
-      {exact && (
-        <ElasticExactReview
-          key={exact.reviewId}
-          review={exact}
-          busy={workflow.busy}
-          labels={labels}
-          option={selectedOption}
-          error={reviewError}
-          mapInitially={mapInitially}
-          close={close}
-          dismiss={() => returnToOptions()}
-          manual={() => returnToOptions(true)}
-          confirm={confirm}
-        />
-      )}
-      <div className="sa-select" hidden={!!exact || !!night}>
-        {!exact && !night && (
-          <header className="sa-head">
-            <Sparkles />
-            <div>
-              <DialogTitle>AI Smart Add – {date}</DialogTitle>
-              <DialogDescription>
-                {anchor?.destination} · Select places, compare routes and review before saving.
-              </DialogDescription>
-            </div>
-            <nav>
-              {(['stay', 'day'] as const).map((mode) => (
-                <Button
-                  key={mode}
-                  variant="outline"
-                  aria-pressed={editor.mode === mode}
-                  disabled={editor.pending || reviewing || picking}
-                  onClick={() => {
-                    editor.setMode(mode);
-                    setVisible(route);
-                  }}
-                >
-                  {mode === 'day' ? date + ' only' : 'Whole stay'}
-                </Button>
-              ))}
-            </nav>
-            <Button variant="ghost" aria-label="Close" disabled={workflow.busy} onClick={close}>
-              <X size={20} />
-            </Button>
-          </header>
-        )}
-        <nav className="sa-tabs">
-          {['Places', 'Options', 'Checks'].map((t) => (
-            <Button key={t} variant="ghost" aria-pressed={tab === t} onClick={() => setTab(t)}>
-              {t}
-            </Button>
-          ))}
-        </nav>
-        {editor.error && (
-          <div role="alert">
-            {editor.error}{' '}
-            <Button variant="link" onClick={editor.reload}>
-              Refresh draft
-            </Button>
-          </div>
-        )}
-        {editor.loading && !open && <p role="status">Loading the itinerary and catalogue…</p>}
-        {open && (
-          <div className="sa-grid">
+  useEffect(() => {
+    if (
+      !combinedReviewWorkspace ||
+      night ||
+      exact ||
+      reviewing ||
+      picking ||
+      !canReview ||
+      !selectedPreview ||
+      !selectedOption
+    ) return;
+
+    const key = selectedPreview.previewId + "/" +
+      selectedOption.optionId;
+
+    if (automaticReviewKey.current === key) return;
+
+    automaticReviewKey.current = key;
+    void inspect(selectedOption, true);
+  });
+
+  const catalogue = open ? (
             <aside className="sa-left" aria-label="Hotspot catalogue">
               <div className="sa-tools">
                 <strong>
@@ -470,7 +414,288 @@ export function ElasticSmartAddPanel({
                 </div>
               )}
             </aside>
+  ) : null;
+
+  return (
+    <div className="sa-work" data-tab={tab}>
+      {routeMapRequest && <ElasticRouteMapDialog plan={plan} route={route} request={routeMapRequest}
+        dismiss={() => setRouteMapRequest(undefined)} />}
+      {night && proof && (
+        <NightReview
+          plan={plan}
+          route={route}
+          proof={proof}
+          offer={night}
+          quote={workflow.quote}
+          applyImmediately={applyNightImmediately}
+          busy={savingNight}
+          setBusy={setSavingNight}
+          back={() => setNight(undefined)}
+          labels={labels}
+          requested={pendingIds}
+          mapInitially={mapInitially}
+          edit={() => { setNight(undefined); returnToOptions(true); }}
+        />
+      )}
+      {combinedReviewWorkspace && !night && (
+        <section className="sa-combined">
+          <header className="sa-head">
+            <Sparkles />
+            <div>
+              <DialogTitle>Review Selected Plan</DialogTitle>
+              <DialogDescription>
+                Select hotspots and review the timeline and map.
+              </DialogDescription>
+            </div>
+
+            {exact && (
+              <strong className="sa-pill">
+                {exact.required.length
+                  ? 'Approval required'
+                  : 'Route verified'}
+              </strong>
+            )}
+
+            <Button
+              variant="ghost"
+              aria-label="Close"
+              disabled={workflow.busy}
+              onClick={close}
+            >
+              <X size={20} />
+            </Button>
+          </header>
+
+          <div className="sa-combined-body">
+            {catalogue ?? (
+              <aside className="sa-left">
+                <p role="status">Loading hotspots...</p>
+              </aside>
+            )}
+
+            <div className="sa-combined-main">
+              {exact ? (
+                <ElasticExactReview
+                  onOptimizeRoute={!blocked && !editor.pending && !reviewing && !planner.checking && !previewExpired ? () => {
+                    reviewRead.current?.abort();
+                    setReview(undefined);
+                    setReviewError('');
+                    setReviewing(false);
+                    planner.compare();
+                  } : undefined}
+                  onTimelineActions={actions => { reviewRead.current?.abort(); setReview(undefined); editor.edit(actions); }}
+                  timingEditor={(routeId) => {
+                    const day = days.find(d => d.routeId === routeId);
+
+                    if (
+                      !open?.manualEditing ||
+                      !editor.draft ||
+                      !day?.bounds ||
+                      day.protectedBy.length
+                    ) return null;
+
+                    return (
+                      <fieldset disabled={
+                        blocked || editor.pending || reviewing || workflow.busy
+                      }>
+                        <ManualControls
+                          draft={editor.draft}
+                          days={[day]}
+                          labels={labels}
+                          hoursOnly
+                          edit={actions => {
+                            reviewRead.current?.abort();
+                            setReview(undefined);
+                            editor.edit(actions);
+                          }}
+                        />
+                      </fieldset>
+                    );
+                  }}
+                  embedded
+                  key={exact.reviewId}
+                  review={exact}
+                  busy={workflow.busy}
+                  labels={labels}
+                  option={selectedOption}
+                  error={reviewError}
+                  mapInitially={true}
+                  close={close}
+                  dismiss={() => returnToOptions()}
+                  manual={() => returnToOptions(true)}
+                  confirm={confirm}
+                />
+              ) : (
+                <section className="sa-review">
+                  <div className="sa-scroll">
+                    {editor.error && (
+                      <div role="alert">
+                        {editor.error}
+                        <Button variant="link" onClick={editor.reload}>
+                          Refresh draft
+                        </Button>
+                      </div>
+                    )}
+
+                    {(editor.loading || editor.pending ||
+                      planner.checking || reviewing) && (
+                      <p role="status" className="sa-notice">
+                        Checking the latest itinerary and route...
+                      </p>
+                    )}
+
+                    {planner.error && (
+                      <p role="alert">
+                        {planner.error}
+                        <Button variant="link" onClick={planner.retry}>
+                          Retry
+                        </Button>
+                      </p>
+                    )}
+
+                    {reviewError && (
+                      <p role="alert">
+                        {reviewError}
+                        <Button
+                          variant="link"
+                          disabled={!canReview}
+                          onClick={() => void inspect(selectedOption, true)}
+                        >
+                          Retry review
+                        </Button>
+                      </p>
+                    )}
+
+                    <div className="sa-card">
+                      <h3>Saved Itinerary Timeline</h3>
+                    {selectedPreview?.blockers?.map((blocker, i) => <p role="alert" key={i}>{blocker.reason}</p>)}
+                {Boolean(editor.draft?.timeline?.length) && (
+                  <div className="sa-notice" role="status">
+                    The edited timings require a new verified route.
+                    <Button variant="outline" disabled={editor.pending || blocked}
+                      onClick={() => editor.edit([{ type: 'timeline-clear', routeId: null }])}>
+                      Reset timeline edits
+                    </Button>
+                  </div>
+                )}
+
+                      <p className="text-sm">
+                        {newIds.length
+                          ? 'The saved itinerary remains visible until the new route is verified.'
+                          : 'Select hotspots to generate an updated timeline and map.'}
+                      </p>
+
+                      {current && (
+                        <SmartAddTimeline
+                          key={current.routeId}
+                          dayNumber={current.day}
+                          before={current}
+                          review={null}
+                          reload={editor.reload}
+                          mapShown={true}
+                          savedMap={open?.manualEditing
+                            ? { plan, route: current.routeId }
+                            : undefined}
+                        />
+                      )}
+                    </div>
+
+                    {selectedPreview && !canReview &&
+                      !reviewing && !editor.pending && (
+                      <p className="sa-notice">
+                        Open the route options if no verified
+                        route is available.
+                      </p>
+                    )}
+                  </div>
+
+                  <footer className="sa-foot">
+                    <Button
+                      variant="outline"
+                      onClick={() => returnToOptions()}
+                      disabled={workflow.busy}
+                    >
+                      Back to options
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      onClick={() => returnToOptions(true)}
+                      disabled={workflow.busy}
+                    >
+                      Edit manually
+                    </Button>
+
+                    <Button className="sa-primary" disabled>
+                      Apply this plan
+                    </Button>
+                  </footer>
+                </section>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+      <div className="sa-select" hidden={combinedReviewWorkspace || !!exact || !!night}>
+        {!exact && !night && (
+          <header className="sa-head">
+            <Sparkles />
+            <div>
+              <DialogTitle>AI Smart Add – {date}</DialogTitle>
+              <DialogDescription>
+                {anchor?.destination} · Select places, compare routes and review before saving.
+              </DialogDescription>
+            </div>
+            <nav>
+              {(['stay', 'day'] as const).map((mode) => (
+                <Button
+                  key={mode}
+                  variant="outline"
+                  aria-pressed={editor.mode === mode}
+                  disabled={editor.pending || reviewing || picking}
+                  onClick={() => {
+                    editor.setMode(mode);
+                    setVisible(route);
+                  }}
+                >
+                  {mode === 'day' ? date + ' only' : 'Whole stay'}
+                </Button>
+              ))}
+            </nav>
+            <Button variant="ghost" aria-label="Close" disabled={workflow.busy} onClick={close}>
+              <X size={20} />
+            </Button>
+          </header>
+        )}
+        <nav className="sa-tabs">
+          {['Places', 'Options', 'Checks'].map((t) => (
+            <Button key={t} variant="ghost" aria-pressed={tab === t} onClick={() => setTab(t)}>
+              {t}
+            </Button>
+          ))}
+        </nav>
+        {editor.error && (
+          <div role="alert">
+            {editor.error}{' '}
+            <Button variant="link" onClick={editor.reload}>
+              Refresh draft
+            </Button>
+          </div>
+        )}
+        {editor.loading && !open && <p role="status">Loading the itinerary and catalogue…</p>}
+        {open && (
+          <div className="sa-grid">
+            {!combinedReviewWorkspace && catalogue}
             <main ref={center} className="sa-center">
+                {Boolean(editor.draft?.timeline?.length) && (
+                  <div className="sa-notice" role="status">
+                    The edited timings require a new verified route.
+                    <Button variant="outline" disabled={editor.pending || blocked}
+                      onClick={() => editor.edit([{ type: 'timeline-clear', routeId: null }])}>
+                      Reset timeline edits
+                    </Button>
+                  </div>
+                )}
               {days.length > 1 && (
                 <nav className="sa-line">
                   {days.map((d) => (

@@ -10,8 +10,14 @@ const duration = (m: number) => (m < 0 ? "−" : "") + Math.floor(Math.abs(m) / 
 const distance = (km: number | null) => km == null ? "—" : km.toFixed(2) + " km";
 const money = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR" });
 
-function SavedMap({ plan, route }: { plan: number; route: number }) {
-  const [shown, setShown] = useState(false);
+function SavedMap({
+  plan, route, initiallyShown = false
+}: {
+  plan: number;
+  route: number;
+  initiallyShown?: boolean;
+}) {
+  const [shown, setShown] = useState(initiallyShown);
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<Awaited<ReturnType<typeof elasticSmartAdd.savedMap>>>();
   const [failed, setFailed] = useState(false);
@@ -75,7 +81,7 @@ export function SmartAddTimeline({ savedMap, dayNumber, before, review, reload, 
     {showCosts && after && before.entry != null && after.entry != null && before.parking != null && after.parking != null &&
       <p className="rounded-lg border p-2 text-xs">Entry {money(before.entry)} → {money(after.entry)} · Parking {money(before.parking)} → {money(after.parking)}</p>}
     {!mapShown && map && !!after?.mapStops?.length && <ProposedRouteMap expanded stops={after.mapStops} selectedIds={additions} roads={review?.roads} onRetry={reload} clock={clock} />}
-    {!after && savedMap && <SavedMap key={savedMap.route} {...savedMap}/>}
+    {!after && savedMap && <SavedMap key={savedMap.route} {...savedMap} initiallyShown={mapShown}/>}
     {day.warnings.map(w => <p className="text-xs text-amber-900" key={w}>{w}</p>)}
     {after && <details><summary className="cursor-pointer text-sm font-medium text-violet-800">Saved timeline · {distance(previous)}</summary>
       <Rows day={before} /></details>}

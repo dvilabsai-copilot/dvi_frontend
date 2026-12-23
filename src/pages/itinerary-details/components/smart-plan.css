@@ -716,3 +716,61 @@
 .sa-check p {
   margin: 4px 0;
 }
+
+
+/* AI Smart Add combined hotspot and timeline workspace */
+.sa-combined {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sa-combined-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(300px, 38%) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.sa-work .sa-combined-body > .sa-left {
+  display: block;
+  max-width: none;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b4a9d2 transparent;
+  border-right: 1px solid var(--line);
+}
+
+.sa-combined-main {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sa-combined-main .sa-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.sa-review-embedded .sa-split {
+  display: block;
+}
+
+@media (max-width: 820px) {
+  .sa-combined-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(180px, 36%) minmax(0, 1fr);
+  }
+
+  .sa-work .sa-combined-body > .sa-left {
+    display: block;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+}

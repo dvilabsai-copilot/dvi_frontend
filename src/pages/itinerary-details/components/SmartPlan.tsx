@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowRight, Car, Landmark, MapPin, Utensils } from 'lucide-react';
 import { hotspotService } from '@/services/hotspotService';
-import type { ElasticPreviewDay } from '@/services/elasticSmartAddContract';
+import type { ElasticPreviewDay, ElasticTimelineField } from '@/services/elasticSmartAddContract';
 import { clock } from '../utils/smartAddTime';
 import {
   dateLabel,
@@ -156,68 +156,83 @@ export function Gallery({ option, labels }: { option: PlanOption; labels: Labels
     </>
   );
 }
-export function Timeline({ day }: { day: ElasticPreviewDay }) {
-  function gap(start: number, end: number) {
+export type TimelineEditRequest = {
+  ref: string; field: ElasticTimelineField; value: number; label: string;
+  minutes?: boolean; offset?: number;
+};
+
+export function Timeline({ day, onEditDeparture, onTimelineEdit }: {
+  day: ElasticPreviewDay;
+  onEditDeparture?: () => void;
+  onTimelineEdit?: (edit: TimelineEditRequest) => void;
+}) {
+  function cell(display: string, request?: TimelineEditRequest) {
+    return request && onTimelineEdit ? (
+      <button type="button"
+        className="rounded border border-violet-200 bg-white px-1 text-violet-900 hover:bg-violet-100"
+        title={request.label} aria-label={request.label} onClick={() => onTimelineEdit(request)}>
+        {display}
+      </button>
+    ) : display;
+  }
+  function gap(start: number, end: number, ref: string | undefined, field: 'wait-drive' | 'wait-visit') {
     if (end <= start) return null;
     const lunch = day.lunch;
-    const wait = (a: number, b: number) =>
-      b > a && (
-        <li>
-          <time>
-            {clock(a)}–{clock(b)}
-          </time>
-          Waiting · {duration(b - a)}
-        </li>
-      );
-    if (!lunch || lunch.start < start || lunch.end > end) return wait(start, end);
-    return (
-      <>
-        {wait(start, lunch.start)}
-        <li>
-          <time>
-            {clock(lunch.start)}–{clock(lunch.end)}
-          </time>
-          Lunch break
-        </li>
-        {wait(lunch.end, end)}
-      </>
+    const wait = (a: number, b: number, editable: boolean) => b > a && (
+      <li>
+        <time>{cell(clock(a) + '–' + clock(b), editable && ref ? {
+          ref, field, value: b-a, minutes: true, label: 'Edit waiting duration (minutes)',
+        } : undefined)}</time>
+        Waiting · {duration(b-a)}
+      </li>
     );
+    if (!lunch || lunch.start < start || lunch.end > end) return wait(start,end,true);
+    return <>
+      {wait(start,lunch.start,false)}
+      <li><time>{clock(lunch.start)}–{clock(lunch.end)}</time>Lunch break</li>
+      {wait(lunch.end,end,false)}
+    </>;
   }
   return (
     <ol className="sa-rail">
       <li>
-        <time>{clock(day.start)}</time>
+        <time>{onEditDeparture ? <button type="button"
+          className="rounded border border-violet-300 px-1" onClick={onEditDeparture}>{clock(day.start)} ✎</button> : clock(day.start)}</time>
         <strong>Start · {day.pickup ?? 'Pickup'}</strong>
       </li>
-      {day.stops.map((s, i) => (
-        <li key={i} className="sa-leg">
-          <ol>
-            {gap(day.stops[i - 1]?.end ?? day.start, s.departPrevious)}
-            <li className="sa-drive">
-              <time>
-                {clock(s.departPrevious)}–{clock(s.arrive)}
-              </time>
-              <Car size={16} />
-              {s.km.toFixed(2)} km · {duration(s.roadMinutes ?? s.arrive - s.departPrevious)} drive
-              {s.roadMinutes != null &&
-                s.arrive - s.departPrevious > s.roadMinutes &&
-                ' + ' + duration(s.arrive - s.departPrevious - s.roadMinutes) + ' buffer'}
-            </li>
-            {gap(s.arrive, s.start)}
-            <li>
-              <time>
-                {clock(s.start)}
-                {s.end > s.start && '–' + clock(s.end)}
-              </time>
-              <strong>
-                {s.kind === 'end' ? 'End · ' : ''}
-                {s.name}
-              </strong>
-              {s.end > s.start && <small>{duration(s.end - s.start)}</small>}
-            </li>
-          </ol>
-        </li>
-      ))}
+      {day.stops.map((s,i) => {
+        const ref=s.ref;
+        const measured=s.roadMinutes;
+        const arrivalEdit = ref && measured !== undefined ? {
+          ref, field: 'drive-buffer' as const, value:s.arrive, offset:s.departPrevious+measured,
+          label: 'Edit scheduled arrival (travel buffer only)',
+        } : undefined;
+        return <li key={ref ?? i} className="sa-leg"><ol>
+          {gap(day.stops[i-1]?.end ?? day.start,s.departPrevious,ref,'wait-drive')}
+          <li className="sa-drive">
+            <time>
+              {cell(clock(s.departPrevious),ref ? {ref,field:'drive-start',value:s.departPrevious,label:'Edit drive departure to '+s.name}:undefined)}
+              –{cell(clock(s.arrive),arrivalEdit)}
+            </time>
+            <Car size={16} />
+            {s.km.toFixed(2)} km · {duration(s.roadMinutes ?? s.arrive - s.departPrevious)} drive
+            {s.roadMinutes != null && s.arrive-s.departPrevious>s.roadMinutes &&
+              ' + '+duration(s.arrive-s.departPrevious-s.roadMinutes)+' buffer'}
+          </li>
+          {gap(s.arrive,s.start,ref,'wait-visit')}
+          <li>
+            <time>
+              {cell(clock(s.start),ref && s.editableVisit ? {ref,field:'visit-start',value:s.start,label:'Edit start of '+s.name}:
+                s.kind==='end' ? arrivalEdit : undefined)}
+              {s.end>s.start && <>–{cell(clock(s.end),ref && s.editableVisit ? {
+                ref,field:'visit-duration',value:s.end,offset:s.start,label:'Edit end of '+s.name,
+              }:undefined)}</>}
+            </time>
+            <strong>{s.kind==='end'?'End · ':''}{s.name}</strong>
+            {s.end>s.start && <small>{duration(s.end-s.start)}</small>}
+          </li>
+        </ol></li>;
+      })}
     </ol>
   );
 }
