@@ -43,15 +43,19 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
     /Elastica Stop 10/, /Elastica Stop 09/,
   ]);
   await page.getByRole('button', { name: / only$/ }).click();
-  await page.getByRole('button', { name: 'Review selected plan' }).click({ timeout: 12_000 });
   const exact = page.getByRole('region', { name: 'Exact route review' });
   await expect(exact).toBeVisible({ timeout: 12_000 });
-  await exact.getByRole('button', { name: 'Show map for Day 1' }).click();
-  await expect(exact.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
-  await expect(exact.locator('[data-review-map]')).toBeInViewport();
+  const inlineMap = exact.getByRole('figure', { name: 'Proposed route map' });
+  await expect(inlineMap.getByText(/OpenStreetMap contributors/)).toBeVisible();
+  await inlineMap.scrollIntoViewIfNeeded();
+  await expect(inlineMap).toBeInViewport();
   await page.screenshot({ path: info.outputPath('exact-map.png'), fullPage: true });
-  for (const checkbox of await exact.getByRole('checkbox').all()) await checkbox.check();
-  await exact.getByRole('button', { name: 'Apply this plan' }).click();
+  await page.getByRole('button', { name: 'Apply this plan' }).click();
+  const approval = page.getByRole('dialog', { name: 'Confirm plan changes' });
+  if (await approval.isVisible()) {
+    for (const checkbox of await approval.getByRole('checkbox').all()) await checkbox.check();
+    await approval.getByRole('button', { name: 'Confirm and apply' }).click();
+  }
   await expect(page.getByRole('button', { name: 'Undo Smart Add' })).toBeVisible({ timeout: 12_000 });
 
   const saved = await (await request.get(api + '/fixture/state?plan=' + fixture.plan)).json();
@@ -117,17 +121,19 @@ test('reopened drafts show the exact museum move without a separate timing actio
     await page.getByRole('button', { name: 'AI Smart Add', exact: true }).click();
     const options = page.getByRole('button', { name: 'Options', exact: true });
     if (await options.isVisible()) await options.click();
-    await expect(page.getByRole('button', { name: 'Review selected plan' })).toBeEnabled({ timeout: 20_000 });
+    await expect(page.getByRole('region', { name: 'Exact route review' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/Move Elastica Stop 01 from/)).toBeVisible();
     await expect(page.getByRole('button', { name: /Keep saved visit time|Reconsider changing the time/i })).toHaveCount(0);
   };
   await show();
   await page.reload();
   await show();
-  await page.getByRole('button', { name: 'Review selected plan' }).click();
   const exact = page.getByRole('region', { name: 'Exact route review' });
-  await expect(exact.getByRole('checkbox', { name: /Approve moving Elastica Stop 01/ })).not.toBeChecked();
-  await expect(exact.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Apply this plan' }).click();
+  const approval = page.getByRole('dialog', { name: 'Confirm plan changes' });
+  await expect(approval.getByRole('checkbox', { name: /Approve moving Elastica Stop 01/ })).not.toBeChecked();
+  await expect(approval.getByRole('button', { name: 'Confirm and apply' })).toBeDisabled();
+  await approval.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(exact.getByRole('button', { name: /Keep saved visit time|Reconsider changing the time/i })).toHaveCount(0);
   expect(await state()).toEqual(original);
 });
@@ -141,14 +147,14 @@ test('priced vehicle review shows charges and a measured map, then Undo restores
   await page.getByRole('button', { name: 'AI Smart Add' }).click();
   await page.getByRole('button', { name: / only$/ }).click();
   await page.getByRole('checkbox', { name: 'Elastica Stop 13', exact: true }).check();
-  await page.getByRole('button', { name: 'Review selected plan' }).click({ timeout: 15_000 });
   const review = page.getByRole('region', { name: 'Exact route review' });
-  await expect(review.getByText(/Vehicle total \(includes parking\)/)).toContainText('₹3,300.00');
-  await review.getByRole('button', { name: 'Show map for Day 2' }).click();
   await expect(review.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
-  const confirm = review.getByRole('button', { name: 'Apply this plan' });
-  const price = review.getByRole('checkbox', { name: 'Approve the reviewed charge changes' });
-  for (const consent of await review.getByRole('checkbox').all()) await consent.check();
+  await page.getByRole('button', { name: 'Apply this plan' }).click({ timeout: 15_000 });
+  const approval = page.getByRole('dialog', { name: 'Confirm plan changes' });
+  await expect(approval.getByText(/Vehicle total \(includes parking\)/)).toContainText('₹3,300.00');
+  const confirm = approval.getByRole('button', { name: 'Confirm and apply' });
+  const price = approval.getByRole('checkbox', { name: 'Approve the reviewed charge changes' });
+  for (const consent of await approval.getByRole('checkbox').all()) await consent.check();
   await price.uncheck();
   await expect(confirm).toBeDisabled();
   await price.check();
@@ -236,27 +242,24 @@ test('T23 T25 T27 T33 real itinerary page opens one planner and reviews ordered 
   expect(picked.venueIds).toHaveLength(5);
   if(await options.isVisible()) await options.click();
   await expect(page.getByRole('region', { name: /^Option \d ·/ })).toHaveCount(3);
-  const review = page.getByRole('button',{name:'Review selected plan'});
-  await expect(review).toBeEnabled({timeout:20000});
+  const apply = page.getByRole('button',{name:'Apply this plan'});
+  await expect(apply).toBeEnabled({timeout:20000});
   await expect(page.getByRole('region',{name:'Requested hotspots'}).getByRole('listitem')).toHaveCount(5);
   const sizes = info.project.name==='local-mobile' ? [[390,844]] : [[1536,1024],[1366,936],[1366,768],[1024,768],[1600,900]];
   const capture = async (step:string)=>{
     for(const [width,height] of sizes){
       await page.setViewportSize({width,height});
-      await expect(page.getByRole('button',{name:step==='options'?'Review selected plan':'Apply this plan'})).toBeInViewport();
+      await expect(apply).toBeInViewport();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({path:info.outputPath(step+'-'+width+'.png'),scale:'css'});
     }
   };
-  await capture('options');
-  await review.click();
-  await expect(page.getByRole('heading',{name:'Review Selected Plan'})).toBeVisible({timeout:20000});
-  await capture('review');
+  await expect(page.getByRole('region',{name:'Exact route review'})).toBeVisible({timeout:20000});
+  await capture('workspace');
   await page.getByRole('button',{name:'Edit manually'}).click();
   const move = page.getByRole('button',{name:/Move .* down/}).first();
   await move.click();
-  await expect(review).toBeDisabled();
-  await expect(review).toBeEnabled({timeout:20000});
+  await expect(apply).toBeEnabled({timeout:20000});
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await state()).toEqual(original);

@@ -3,7 +3,7 @@ import { elasticSmartAdd } from '@/services/elasticSmartAdd';
 import type { ElasticDraft, ElasticMode, ElasticPreviewResponse } from '@/services/elasticSmartAddContract';
 
 export function useElasticPreview(plan: number, route: number, mode: ElasticMode, draft?: ElasticDraft, paused = false,
-  aiAvailable = false) {
+  aiAvailable = false, lunchOnly = false) {
   const [preview, setPreview] = useState<ElasticPreviewResponse>();
   const [choice, setChoice] = useState<string>();
   const [error, setError] = useState('');
@@ -18,7 +18,8 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
   const newRequests = draft?.requests.filter(item => !draft.confirmed?.includes(item.venueId)).length ?? 0;
   const deeper = search.deeper || newRequests >= 5;
   const matches = !paused && preview && preview.draftId === id && preview.version === draftVersion &&
-    preview.stateHash === hash && preview.mode === mode && preview.requestedIds.join(',') === ordered;
+    preview.stateHash === hash && preview.mode === mode && Boolean(preview.lunchOnly) === lunchOnly &&
+    preview.requestedIds.join(',') === ordered;
   useEffect(() => {
     setPreview(undefined);
     setChoice(undefined);
@@ -27,17 +28,18 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
     setError('');
     // Version 0 has no previous requests to restore. Every saved edit, even a
     // final deselection, issues a new preview after the mutation queue drains.
-    if (paused || !id || !hash || !draftVersion) return;
+    if (paused || !id || !hash || draftVersion == null || (!draftVersion && !lunchOnly)) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
         const request = async (expanded: boolean) => {
           const result = await elasticSmartAdd.preview(plan, route, id, {
             mode, version: draftVersion, stateHash: hash, alternatives: search.alternatives, deeper: expanded,
+            ...(lunchOnly && { lunchOnly }),
           }, controller.signal);
           if (controller.signal.aborted) return;
           if (result.draftId !== id || result.mode !== mode || result.version !== draftVersion ||
-              result.stateHash !== hash || result.requestedIds.join(',') !== ordered) {
+              result.stateHash !== hash || Boolean(result.lunchOnly) !== lunchOnly || result.requestedIds.join(',') !== ordered) {
             throw new Error('A newer selection needs to be checked.');
           }
           return result;
@@ -54,9 +56,9 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
       }
     }, 350);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [plan, route, mode, id, draftVersion, hash, ordered, paused, search, deeper, newRequests]);
+  }, [plan, route, mode, id, draftVersion, hash, ordered, paused, search, deeper, newRequests, lunchOnly]);
   useEffect(() => {
-    if (!matches || !preview || !aiAvailable || !preview.requestedIds.length) return;
+    if (!matches || !preview || !aiAvailable || preview.lunchOnly || !preview.requestedIds.length) return;
     const { previewId, draftId, version, stateHash } = preview;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
@@ -80,7 +82,7 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
     showingAdvice: useAdvice,
     showAdvice: (value: boolean) => { setUseAdvice(value); setChoice(undefined); },
     error,
-    checking: !paused && Boolean(draftVersion) && !matches && !error,
+    checking: !paused && (Boolean(draftVersion) || lunchOnly) && !matches && !error,
     compare: () => setSearch(prev => ({ ...prev, round: prev.round + 1, alternatives: true })),
     retry: () => setSearch(prev => ({ ...prev, round: prev.round + 1, deeper: true })),
   };

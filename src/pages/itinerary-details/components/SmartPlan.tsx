@@ -72,7 +72,7 @@ export function Changes({ option, labels, omissionAction }: { option: PlanOption
       ))}
       {option.removed.map((r) => (
         <p className="sa-notice" key={r.rowId}>
-          Remove {r.name ?? name(r.venueId)}
+          This plan skips {r.name ?? name(r.venueId)}
           {r.oldStart != null && r.oldEnd != null && ` (${clock(r.oldStart)}–${clock(r.oldEnd)})`} · {r.reason}
         </p>
       ))}
@@ -161,8 +161,9 @@ export type TimelineEditRequest = {
   minutes?: boolean; offset?: number;
 };
 
-export function Timeline({ day, onEditDeparture, onTimelineEdit }: {
+export function Timeline({ day, onEditDeparture, onTimelineEdit, photos }: {
   day: ElasticPreviewDay;
+  photos?: Record<number, string>;
   onEditDeparture?: () => void;
   onTimelineEdit?: (edit: TimelineEditRequest) => void;
 }) {
@@ -195,7 +196,7 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit }: {
   }
   return (
     <ol className="sa-rail">
-      <li>
+      <li tabIndex={-1} data-map-stop={"start-" + day.start}>
         <time>{onEditDeparture ? <button type="button"
           className="rounded border border-violet-300 px-1" onClick={onEditDeparture}>{clock(day.start)} ✎</button> : clock(day.start)}</time>
         <strong>Start · {day.pickup ?? 'Pickup'}</strong>
@@ -220,7 +221,7 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit }: {
               ' + '+duration(s.arrive-s.departPrevious-s.roadMinutes)+' buffer'}
           </li>
           {gap(s.arrive,s.start,ref,'wait-visit')}
-          <li>
+          <li tabIndex={-1} data-map-stop={s.id != null ? 'visit-' + s.id : s.kind + '-' + s.start}>
             <time>
               {cell(clock(s.start),ref && s.editableVisit ? {ref,field:'visit-start',value:s.start,label:'Edit start of '+s.name}:
                 s.kind==='end' ? arrivalEdit : undefined)}
@@ -228,6 +229,7 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit }: {
                 ref,field:'visit-duration',value:s.end,offset:s.start,label:'Edit end of '+s.name,
               }:undefined)}</>}
             </time>
+            {photos && s.id != null && <Photo image={photos[s.id] ?? photos[s.venueId ?? s.id]} />}
             <strong>{s.kind==='end'?'End · ':''}{s.name}</strong>
             {s.end>s.start && <small>{duration(s.end-s.start)}</small>}
           </li>

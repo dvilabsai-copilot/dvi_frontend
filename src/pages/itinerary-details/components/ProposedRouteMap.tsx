@@ -61,8 +61,16 @@ function plot(stops: MapStop[], roads: (RoadShape | null)[], detour?: DetourOver
   return { pins: markers, legs, detourPaths, detourPin };
 }
 
-export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedIds, clock, saved = false, overLimit = false, expanded = false, mapId, detour }: {
+export function focusRouteStop(timeline: HTMLElement | null, stop: MapStop) {
+  const key = stop.hotspotId ? 'visit-' + stop.hotspotId : stop.kind + '-' + stop.start;
+  const row = timeline?.querySelector<HTMLElement>('[data-map-stop="' + key + '"]');
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView?.({ block: 'nearest' });
+}
+
+export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedIds, clock, saved = false, overLimit = false, expanded = false, mapId, detour, onStopSelect }: {
   mapId?: string;
+  onStopSelect?: (stop: MapStop) => void;
   detour?: DetourOverlay;
   overLimit?: boolean;
   expanded?: boolean;
@@ -90,7 +98,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
     <div className={"grid items-start gap-3 p-3 " + (expanded ? "lg:grid-cols-[minmax(0,1fr)_minmax(14rem,29%)]" : "lg:grid-cols-[3fr_2fr]")}>
       <div className="min-w-0 rounded-lg bg-slate-50">
         {(points.length > 0 || detourPin) && <svg viewBox="0 0 520 300" className={"block w-full rounded-t-lg bg-white" +
-          (expanded ? " h-auto lg:max-h-[clamp(12rem,calc(96dvh_-_31rem),30rem)]" : "")} role="img"
+          (expanded ? " h-auto lg:max-h-[clamp(12rem,calc(96dvh_-_31rem),30rem)]" : "")} role={onStopSelect ? "group" : "img"}
           aria-label={detour && detourPin ? 'Road map with ' + detour.name + ' marked as the requested detour stop' : 'Numbered stops at their route coordinates'}>
           <defs><pattern id={figureId + '-grid'} width="20" height="20" patternUnits="userSpaceOnUse">
             <path d="M20 0H0V20" fill="none" stroke="#e2e8f0" strokeWidth="0.8" />
@@ -121,7 +129,14 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
                 paintOrder="stroke" fill={color}>{roads?.[i]?.km} km</text>
             </g>;
           })}
-          {points.map((p, i) => p && <g key={i}>
+          {points.map((p, i) => p && <g key={i}
+            role={onStopSelect ? 'button' : undefined} tabIndex={onStopSelect ? 0 : undefined}
+            aria-label={onStopSelect ? 'Show ' + stops[i].name + ' in timeline' : undefined}
+            className={onStopSelect ? 'cursor-pointer' : undefined}
+            onClick={onStopSelect ? () => onStopSelect(stops[i]) : undefined}
+            onKeyDown={onStopSelect ? event => {
+              if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onStopSelect(stops[i]); }
+            } : undefined}>
             <title>{labels[i]} · {stops[i].name}</title>
             <line x1={p.x} y1={p.y} x2={p.pin.x} y2={p.pin.y} stroke="#64748b" />
             <circle cx={p.x} cy={p.y} r="2" fill="#334155" />

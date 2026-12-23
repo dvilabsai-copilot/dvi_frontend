@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Component, type ReactNode } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { CalendarDays, MapPin, Sparkles } from 'lucide-react';
@@ -34,7 +35,7 @@ import type {
   ElasticAction,
 } from '@/services/elasticSmartAddContract';
 import { clock } from '../utils/smartAddTime';
-import { ProposedRouteMap } from './ProposedRouteMap';
+import { focusRouteStop, ProposedRouteMap } from './ProposedRouteMap';
 import { routeMap } from '../utils/elasticRouteMap';
 
 function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse, option?: PlanOption, labels?: Labels) {
@@ -104,6 +105,8 @@ export function ElasticExactReview({
   onTimelineActions,
   timingEditor,
   embedded = false,
+  mapInitially = false,
+  applyHost,
   close,
 }: {
   manual?: () => void;
@@ -111,6 +114,7 @@ export function ElasticExactReview({
   option?: PlanOption;
   error?: string;
   mapInitially?: boolean;
+  applyHost?: HTMLElement | null;
   onOptimizeRoute?: () => void;
   onTimelineActions?: (actions: ElasticAction[]) => void;
   timingEditor?: (routeId: number) => ReactNode;
@@ -127,6 +131,7 @@ export function ElasticExactReview({
   const [lineEdit, setLineEdit] = useState<TimelineEditRequest>();
   const [lineValue, setLineValue] = useState('');
   const [showDayTiming, setShowDayTiming] = useState(false);
+  const timeline = useRef<HTMLDivElement>(null);
   const [mapId, setMapId] = useState<number | undefined>();
   const [approvalOpen, setApprovalOpen] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -179,6 +184,18 @@ export function ElasticExactReview({
 
   const places = labels ?? { existing: [], confirmed: [], names: {}, photos: {} };
   const total = review.days.reduce((n, d) => n + visits(d).length, 0);
+  const applyButton = (
+    <Button
+      ref={applyTrigger}
+      type="button"
+      className="sa-primary"
+      disabled={busy || expired || !day}
+      aria-haspopup={review.required.length ? 'dialog' : undefined}
+      onClick={() => { if (review.required.length) setApprovalOpen(true); else submit(); }}
+    >
+      {busy ? 'Saving…' : 'Apply this plan'}
+    </Button>
+  );
   return (
     <section
       className={embedded ? "sa-review sa-review-embedded" : "sa-review"}
@@ -318,11 +335,22 @@ export function ElasticExactReview({
                     </div>
                   </form>
                 )}
-                <Timeline day={day}
-                  onEditDeparture={timingControl && !busy && !expired
-                    ? () => setShowDayTiming(value => !value)
-                    : undefined}
-                 onTimelineEdit={canEditLine ? openLineEdit : undefined} />
+                <div className={mapInitially ? "sa-route-columns" : undefined}>
+                  <div ref={timeline}>
+                    <Timeline day={day} photos={mapInitially ? places.photos : undefined}
+                      onEditDeparture={timingControl && !busy && !expired
+                        ? () => setShowDayTiming(value => !value)
+                        : undefined}
+                      onTimelineEdit={canEditLine ? openLineEdit : undefined} />
+                  </div>
+                  {mapInitially && map && <aside className="sa-inline-map">
+                    <MapBoundary key={day.routeId}>
+                      <ProposedRouteMap stops={map.stops} roads={map.legs} clock={clock}
+                        onStopSelect={stop => focusRouteStop(timeline.current, stop)}
+                        onRetry={dismiss} mapId={'elastic-review-inline-' + day.routeId} />
+                    </MapBoundary>
+                  </aside>}
+                </div>
 
                 {showDayTiming && timingControl && (
                   <div className="mt-3 rounded-lg border bg-white p-3">
@@ -451,17 +479,9 @@ export function ElasticExactReview({
             Edit manually
           </Button>
         )}
-        <Button
-          ref={applyTrigger}
-          type="button"
-          className="sa-primary"
-          disabled={busy || expired || !day}
-          aria-haspopup={review.required.length ? 'dialog' : undefined}
-          onClick={() => { if (review.required.length) setApprovalOpen(true); else submit(); }}
-        >
-          {busy ? 'Saving…' : 'Apply this plan'}
-        </Button>
+        {!applyHost && applyButton}
       </footer>
+      {applyHost && createPortal(applyButton, applyHost)}
     </section>
   );
 }
