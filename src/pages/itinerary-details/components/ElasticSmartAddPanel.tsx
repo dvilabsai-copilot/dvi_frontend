@@ -69,6 +69,7 @@ export function ElasticSmartAddPanel({
   workflow: SmartWorkflow;
 }) {
   const editor = useElasticSmartAdd(plan, route);
+  const [lunchOnly, setLunchOnly] = useState(false);
   const planner = useElasticPreview(
     plan,
     route,
@@ -76,6 +77,7 @@ export function ElasticSmartAddPanel({
     editor.draft,
     editor.pending || editor.loading || Boolean(editor.error),
     editor.open?.aiAvailable,
+    lunchOnly,
   );
   const [visible, setVisible] = useState(route);
   const open = editor.open;
@@ -226,6 +228,9 @@ export function ElasticSmartAddPanel({
   });
   const otherDays = pendingIds.length - newIds.length;
   const capacity = (open?.selectionLimit ?? 0) - pendingIds.length;
+  const canCheckLunch = !!anchor && !!editor.draft && !anchor.protectedBy?.length && !blocked &&
+    !editor.pending && !reviewing && !picking && !pendingIds.length && selected.length === confirmed.length &&
+    !editor.draft.hours?.length && !editor.draft.order?.length && !Object.keys(editor.draft.placements ?? {}).length;
   useEffect(() => {
     setPicking(false);
     return () => pickRead.current?.abort();
@@ -276,7 +281,7 @@ export function ElasticSmartAddPanel({
     else if (checkedNight && 'reason' in checkedNight) extraNight = { state: 'unavailable', reason: checkedNight.reason };
     else extraNight = { state: 'pending' };
   }
-  const nightProof = !blocked && !editor.pending && open?.manualEditing && workflow.elasticUsage ? proof : undefined;
+  const nightProof = !lunchOnly && !blocked && !editor.pending && open?.manualEditing && workflow.elasticUsage ? proof : undefined;
   const active = cards.findIndex(card => card.optionIds.includes(selectedOption?.optionId ?? ''));
   const canInspect = !!workflow.commitElastic && !blocked && !reviewing && !editor.pending && !previewExpired;
   const canReview = !!selectedOption && selectedOption.status !== 'provisional' && canInspect && !nightSelected;
@@ -293,6 +298,7 @@ export function ElasticSmartAddPanel({
     (current.bounds.latestStart ?? current.start) > current.start || current.bounds.latest > current.deadline);
   const returnToOptions = (edit = false) => {
     setReview(undefined);
+    if (edit) setLunchOnly(false);
     setManual(edit);
     setHoursOnly(false);
     setTab('Options');
@@ -362,6 +368,7 @@ export function ElasticSmartAddPanel({
                   aria-pressed={editor.mode === mode}
                   disabled={editor.pending || reviewing || picking}
                   onClick={() => {
+                    setLunchOnly(false);
                     editor.setMode(mode);
                     setVisible(route);
                   }}
@@ -377,10 +384,23 @@ export function ElasticSmartAddPanel({
         )}
         <nav className="sa-tabs">
           {['Places', 'Options', 'Checks'].map((t) => (
-            <Button key={t} variant="ghost" aria-pressed={tab === t} onClick={() => setTab(t)}>
+            <Button key={t} variant="ghost" aria-pressed={tab === t} onClick={() => {
+              if (t === 'Places') setLunchOnly(false);
+              setTab(t);
+            }}>
               {t}
             </Button>
           ))}
+          <Button variant="outline" disabled={!canCheckLunch} onClick={() => {
+            editor.setMode('day');
+            setVisible(route);
+            setNightSelection(undefined);
+            setManual(false);
+            setHoursOnly(false);
+            if (lunchOnly) planner.retry();
+            setLunchOnly(true);
+            setTab('Options');
+          }}>Check flexible lunch</Button>
         </nav>
         {editor.error && (
           <div role="alert">
@@ -571,7 +591,7 @@ export function ElasticSmartAddPanel({
                 </fieldset>
               )}
               <h3>
-                <Sparkles size={19} /> AI Route Combinations (3 options)
+                <Sparkles size={19} /> {lunchOnly ? 'Flexible lunch' : 'AI Route Combinations (3 options)'}
               </h3>
               {planner.checking && (
                 <p role="status">Still checking opening hours, roads and route combinations…</p>
@@ -614,7 +634,13 @@ export function ElasticSmartAddPanel({
                   ))}
                 </>
               )}
-              {comparisonChoices.slice(0, 2).map(({ kind, number, title }, index) => {
+              {lunchOnly && selectedPreview && (selectedOption ? (
+                <section className="sa-card sa-option" aria-label="Flexible lunch with saved visits" data-active="true">
+                  <p>All saved visits are retained.</p>
+                  <Gallery option={selectedOption} labels={labels} />
+                </section>
+              ) : <p>No flexible lunch slot could be verified with all saved visits retained.</p>)}
+              {!lunchOnly && comparisonChoices.slice(0, 2).map(({ kind, number, title }, index) => {
                 const card = cards[index];
                 const candidates = card.optionIds.flatMap(id => options.filter(option => option.optionId === id));
                 const preferred = candidates.find(option => option.optionId === card.preferredOptionId) ?? candidates[0];
@@ -709,7 +735,7 @@ export function ElasticSmartAddPanel({
                   </section>
                 );
               })}
-              <NightChoice
+              {!lunchOnly && <NightChoice
                 key={nightKey ?? 'no-draft'}
                 plan={plan}
                 route={route}
@@ -730,7 +756,7 @@ export function ElasticSmartAddPanel({
                   setNight(offer);
                 }}
                 labels={labels}
-              />
+              />}
               {current && (
                 <details open={!selected.length && !selectedOption}>
                   <summary>Saved Day {current.day} · Timeline and map</summary>
@@ -838,6 +864,8 @@ export function ElasticSmartAddPanel({
           <strong aria-live="polite">
             {editor.pending
               ? 'Saving requests…'
+              : lunchOnly
+                ? selectedOption ? 'Flexible lunch · All saved visits retained' : 'Flexible lunch'
               : nightSelected
                 ? 'Option 3 · Add 1 Night'
                 : selectedOption && active >= 0
