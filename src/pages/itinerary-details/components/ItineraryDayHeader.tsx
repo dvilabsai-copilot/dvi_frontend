@@ -62,7 +62,7 @@ const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     0,
   );
 
-const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
+const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
 
   return (
 <div
