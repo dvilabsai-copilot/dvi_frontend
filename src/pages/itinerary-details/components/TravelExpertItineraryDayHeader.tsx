@@ -71,7 +71,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     ...(itinerary?.days ?? []).map((d: any) => Number(d.dayNumber || 0)),
     0,
   );
-  const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
+  const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
   const location = useLocation();
   const premiumLatest = location.pathname.toLowerCase().startsWith("/itinerary-details/") &&
     (new URLSearchParams(location.search).get("dviFrom") ?? "latest") === "latest" && !itinerary?.isConfirmed;
