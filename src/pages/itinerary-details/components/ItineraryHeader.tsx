@@ -508,7 +508,7 @@ return (
             {isExpiredItinerary && (
               <div className="mb-3 rounded-lg border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-800" role="status">
                 <span className="mr-2 rounded bg-slate-700 px-2 py-1 text-xs font-bold tracking-wide text-white">ARCHIVED</span>
-                This itinerary has expired. Persisted database details are shown for reference; editing and quotation confirmation are disabled.
+                This itinerary has expired. Route times may be corrected; other editing and quotation confirmation are disabled.
               </div>
             )}
 
