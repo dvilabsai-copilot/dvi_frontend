@@ -31,6 +31,8 @@ import { toast } from 'sonner';
 import { CancelItineraryModal } from '@/components/modals/CancelItineraryModal';
 import { getAuthenticatedRoleId, getAuthenticatedUser, isTravelExpertUIAccount } from '@/services/accessControl';
 import { USER_ROLES } from '@/constants/systemRoles';
+import { isImpersonationBrowserSession } from '@/lib/api';
+import { canViewHotelInvoice as canViewInvoice, hasConfirmedHotelInvoice } from './confirmed-itineraries/hotelInvoiceAccess';
 import { VendorConfirmedActions } from '@/pages/vendor/VendorConfirmedActions';
 import { VendorBookingStatusBadge } from '@/pages/vendor/VendorBookingStatusBadge';
 
@@ -95,6 +97,7 @@ const DOCUMENT_ACTION_CLASS =
 
 export const ConfirmedItineraries: React.FC = () => {
  const role = getAuthenticatedRoleId(getAuthenticatedUser());
+  const canViewHotelInvoice = canViewInvoice(role, isImpersonationBrowserSession());
 
 const isAgent =
   role === USER_ROLES.AGENT;
@@ -163,6 +166,7 @@ const [
   ] = useState<string | null>(null);
 
 const voucherBusyRef = useRef(false);
+const hotelInvoiceBusyRef = useRef(false);
 
   /*
     Mirrors VoucherDetailsModal:
@@ -617,6 +621,26 @@ const voucherBusyRef = useRef(false);
         "Unable to download DVI Transport Voucher. Please try again.",
       );
     } finally {
+      setDocumentDownloadKey(null);
+    }
+  };
+
+  const handleHotelInvoiceDownload = async (itinerary: ConfirmedItinerary) => {
+    const confirmedId = Number(itinerary.confirmed_itinerary_plan_ID);
+    if (!canViewHotelInvoice || !hasConfirmedHotelInvoice(itinerary) ||
+        documentDownloadKey || hotelInvoiceBusyRef.current) return;
+    hotelInvoiceBusyRef.current = true;
+    setDocumentDownloadKey(`hotel-invoice:${confirmedId}`);
+    try {
+      await ItineraryService.downloadAuthenticatedFile(
+        `itineraries/confirmed/${confirmedId}/hotel-profit-invoice.pdf`,
+        `itinerary-invoice-${confirmedId}.pdf`,
+      );
+      toast.success('Invoice downloaded successfully');
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'Unable to download invoice.');
+    } finally {
+      hotelInvoiceBusyRef.current = false;
       setDocumentDownloadKey(null);
     }
   };
@@ -1076,6 +1100,7 @@ const totalPages =
                      <TableHead>S.NO</TableHead>
                       <TableHead>BOOKING/QUOTE ID</TableHead>
                       {!isVendor && <TableHead>ACTION</TableHead>}
+                      {canViewHotelInvoice && <TableHead>INVOICE</TableHead>}
                       <TableHead>CREATED BY</TableHead>
                       <TableHead>CREATED ON</TableHead>
                       <TableHead>ARRIVAL</TableHead>
@@ -1092,7 +1117,7 @@ const totalPages =
                     {itineraries.length === 0 ? (
                       <TableRow>
                         <TableCell
-  colSpan={11}
+  colSpan={canViewHotelInvoice ? 12 : 11}
   className="text-center py-8"
 >
   <p className="text-sm text-[#6c6c6c]">
@@ -1190,6 +1215,30 @@ const totalPages =
     </div>
   </TableCell>
 )}
+                          {canViewHotelInvoice && (
+                            <TableCell>
+                              {hasConfirmedHotelInvoice(itinerary) ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className={`${DOCUMENT_ACTION_CLASS} w-auto gap-1.5 px-2 whitespace-nowrap`}
+                                  disabled={documentDownloadKey !== null}
+                                  aria-label={`Download invoice for ${itinerary.booking_quote_id}`}
+                                  onClick={() => void handleHotelInvoiceDownload(itinerary)}
+                                >
+                                  {documentDownloadKey === `hotel-invoice:${itinerary.confirmed_itinerary_plan_ID}` ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <FileText className="h-4 w-4" />
+                                  )}
+                                  Invoice PDF
+                                </Button>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                          )}
                           <TableCell>{itinerary.agent_name}</TableCell>
                           <TableCell>{formatDate(itinerary.created_on)}</TableCell>
                           <TableCell>{itinerary.arrival_location || 'N/A'}</TableCell>
