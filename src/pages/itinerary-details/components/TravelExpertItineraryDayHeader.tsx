@@ -12,7 +12,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { TimePickerPopover } from "@/components/itinerary/TimePickerPopover";
 import { formatHeaderDate } from "../utils/timeline.utils";
 import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay";
-import { getLaterFirstDrive } from "../utils/dayFirstDrive";
 import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
 
 export interface ItineraryDayHeaderProps { context: Record<string, any>; }
@@ -38,6 +37,7 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     addHotspotCta,
     addHotspotLocationName,
     readOnly,
+    routeTimeReadOnly = readOnly,
     isWholeItineraryGuideMode,
     handleWholeItineraryGuideClick,
     handleAddGuideClick,
@@ -72,7 +72,6 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     0,
   );
   const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day);
-  const firstDrive = getLaterFirstDrive(day);
   const location = useLocation();
   const premiumLatest = location.pathname.toLowerCase().startsWith("/itinerary-details/") &&
     (new URLSearchParams(location.search).get("dviFrom") ?? "latest") === "latest" && !itinerary?.isConfirmed;
@@ -129,13 +128,13 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
       <div className="contents">
         <div className="order-3 flex min-h-8 w-fit flex-wrap items-center gap-1.5 rounded-full border border-[#e5d9f2] bg-white px-2 shadow-sm xl:col-start-3 xl:row-start-1 xl:justify-self-center dvi-day-times">
           <Clock className="h-5 w-5 shrink-0 text-[#d546ab]" />
-          <Popover>
+          <Popover open={routeTimeReadOnly || day.dayNumber === lastDayNumber ? false : undefined}>
             <PopoverTrigger asChild>
               <button
-                type="button"
+                type="button" disabled={routeTimeReadOnly || day.dayNumber === lastDayNumber}
                 className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
               >
-                {firstDrive && <span className="mr-1 text-xs font-medium text-[#625a70]">Day start</span>}
+                <span className="mr-1 text-xs font-medium text-[#625a70]">Day Start</span>
                 {day.startTime}
               </button>
             </PopoverTrigger>
@@ -160,13 +159,13 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
 
           <ArrowRight className="h-4 w-4 shrink-0 text-[#d546ab]" />
 
-          <Popover>
+          <Popover open={routeTimeReadOnly || day.dayNumber === lastDayNumber ? false : undefined}>
             <PopoverTrigger asChild>
               <button
-                type="button"
+                type="button" disabled={routeTimeReadOnly || day.dayNumber === lastDayNumber}
                 className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
               >
-                {day.endTime}
+                <span className="mr-1 text-xs font-medium text-[#625a70]">Day end</span>{day.endTime}
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
@@ -188,17 +187,12 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
             </PopoverContent>
              </Popover>
 
-          {firstDrive && (
-            <span className="whitespace-nowrap border-l border-[#e5dfe6] pl-2 text-xs text-[#625a70]">
-              First drive <strong className="text-[#242133]">{firstDrive}</strong>
-            </span>
-          )}
 
           <FinalDepartureTimeControl
             day={day}
             planId={itinerary.planId || 0}
             isFinalDay={day.dayNumber === lastDayNumber}
-            readOnly={readOnly}
+            readOnly={routeTimeReadOnly}
             disabled={isRebuilding}
             onSave={handleUpdateRouteTimesDirect}
           />
