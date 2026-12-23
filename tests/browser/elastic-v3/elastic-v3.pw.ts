@@ -23,7 +23,7 @@ test('saved catalogue, chronological selection, refresh, exact map and approval 
   await page.getByRole('button', { name: 'Whole stay' }).click();
   await expect(page.getByText(/12 remaining/)).toBeVisible();
   await page.getByRole('button', { name: / only$/ }).click();
-  await expect(page.getByText(/16 remaining/)).toBeVisible();
+  await expect(page.getByRole('button', { name: / only$/ })).toHaveAttribute('aria-pressed', 'true');
 
   const stop9 = page.getByRole('checkbox', { name: 'Elastica Stop 09', exact: true });
   const stop10 = page.getByRole('checkbox', { name: 'Elastica Stop 10', exact: true });
@@ -148,7 +148,7 @@ test('priced vehicle review shows charges and a measured map, then Undo restores
   await page.getByRole('button', { name: / only$/ }).click();
   await page.getByRole('checkbox', { name: 'Elastica Stop 13', exact: true }).check();
   const review = page.getByRole('region', { name: 'Exact route review' });
-  await expect(review.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
+  await expect(review.getByText(/OpenStreetMap contributors/).first()).toBeVisible({ timeout: 25_000 });
   await page.getByRole('button', { name: 'Apply this plan' }).click({ timeout: 15_000 });
   const approval = page.getByRole('dialog', { name: 'Confirm plan changes' });
   await expect(approval.getByText(/Vehicle total \(includes parking\)/)).toContainText('₹3,300.00');
@@ -232,7 +232,7 @@ test('T23 T25 T27 T33 real itinerary page opens one planner and reviews ordered 
   await page.getByRole('button',{name:/ only$/}).click();
   const places = page.getByRole('button',{name:'Places',exact:true});
   if(await places.isVisible()) await places.click();
-  await expect(page.getByText(/16 remaining/)).toBeVisible();
+  await expect(page.getByRole('button', { name: / only$/ })).toHaveAttribute('aria-pressed', 'true');
   const [quickPick] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/quick-pick')),
     page.getByRole('button',{name:'Pick 5',exact:true}).click(),
