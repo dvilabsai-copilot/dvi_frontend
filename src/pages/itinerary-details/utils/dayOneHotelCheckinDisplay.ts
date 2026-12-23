@@ -25,8 +25,9 @@ const parseTime = (value: unknown): number | null => {
 
 export function getDayOneHotelCheckinDisplay(
   day: Pick<ItineraryDay, "dayNumber" | "startTime" | "segments">,
+  lastDayNumber: number,
 ): DayOneHotelCheckinDisplay | null {
-  if (Number(day.dayNumber) !== 1) return null;
+  if (Number(day.dayNumber) >= lastDayNumber) return null;
 
   const segments = day.segments ?? [];
 
