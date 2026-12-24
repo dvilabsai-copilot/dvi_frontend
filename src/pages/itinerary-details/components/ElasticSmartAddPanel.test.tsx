@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
@@ -73,7 +73,7 @@ it('shows inserted and restored hotspots alongside the removed visit before Appl
     ] }],
   }]);
   const option = within(await screen.findByRole('region', { name: /Option 1/ }));
-  expect(await option.findByText(/Remove Alagar Koyil/)).toBeVisible();
+  expect(await option.findByText(/This plan skips Alagar Koyil/)).toBeVisible();
   expect(option.getByText(/Insert Thiruparankundram Murugan Temple/)).toBeVisible();
   expect(option.getByText(/Restore Meenakshi Amman Temple/)).toBeVisible();
 });
@@ -92,9 +92,8 @@ it('opens the clicked option map in a separate popup and preserves the selected 
   expect(commit).not.toHaveBeenCalled();
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(within(first).getByRole('radio')).toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: 'Review Selected Plan' }));
   expect(await screen.findByRole('button', { name: 'Show map for Day 1' })).toBeVisible();
-  expect(screen.queryByRole('figure', { name: 'Proposed route map' })).toBeNull();
+  expect(screen.getByRole('figure', { name: 'Proposed route map' })).toBeVisible();
 });
 
 it('shows the verified extra-night route in the sidebar even when the current-hours preview found no route', async () => {
@@ -219,7 +218,7 @@ it('offers the map shortcut only for reviewable route cards', async () => {
   showPanel([current, { ...timing, status: 'provisional' }]);
   expect(await screen.findByRole('button', { name: 'Show Map for Option 1' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Show Map for Option 2' })).toBeNull();
-  expect(elasticSmartAdd.review).not.toHaveBeenCalled();
+  expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'current', expect.anything(), expect.anything());
 });
 
 it('names the saved visit restored by Option 2 and opens a review before any save', async () => {
@@ -231,7 +230,7 @@ it('names the saved visit restored by Option 2 and opens a review before any sav
   const option = within(await screen.findByRole('region', { name: /Option 2/ }));
   expect((await option.findByText('Restored from Option 1:')).parentElement).toHaveTextContent('Museum');
   fireEvent.click(option.getByRole('button', { name: 'Apply New Timing' }));
-  expect(await screen.findByRole('heading', { name: 'Finalized Timeline' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeEnabled());
   expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'early', expect.anything(), expect.any(AbortSignal));
   expect(commit).not.toHaveBeenCalled();
 });

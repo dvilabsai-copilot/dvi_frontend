@@ -716,3 +716,88 @@
 .sa-check p {
   margin: 4px 0;
 }
+
+
+.sa-review-embedded .sa-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sa-route-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 10px 18px;
+  flex-wrap: wrap;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.sa-route-toolbar button span {
+  font-size: .75rem;
+}
+.sa-timeline-workspace .sa-grid {
+  grid-template-columns: minmax(12rem, 22%) minmax(0, 1fr);
+}
+.sa-timeline-workspace .sa-grid .sa-left,
+.sa-timeline-workspace .sa-grid .sa-center {
+  display: block;
+}
+.sa-timeline-workspace .sa-center .sa-right {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  overflow: visible;
+}
+.sa-opening-timeline {
+  margin-block: 12px 20px;
+}
+.sa-route-columns {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+}
+.sa-inline-map {
+  position: sticky;
+  top: 0;
+}
+.sa-inline-map figure > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sa-inline-map figure ol {
+  max-height: 11rem;
+  overflow: auto;
+}
+.sa-opening-timeline .sa-review-embedded {
+  height: auto;
+}
+.sa-opening-timeline .sa-review-embedded .sa-scroll {
+  overflow: visible;
+  padding: 0;
+}
+.sa-rail [data-map-stop]:focus {
+  background: #eee4ff;
+}
+@media (max-width: 900px) {
+  .sa-timeline-workspace .sa-grid {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+  .sa-timeline-workspace .sa-grid .sa-left {
+    max-height: 15rem;
+  }
+  .sa-timeline-workspace .sa-grid .sa-center {
+    overflow: visible;
+  }
+  .sa-route-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sa-inline-map {
+    position: static;
+    grid-row: 1;
+  }
+}
+
+.sa-opening-timeline .sa-rail .sa-photo {
+  width: 58px;
+  height: 46px;
+  flex: 0 0 58px;
+}

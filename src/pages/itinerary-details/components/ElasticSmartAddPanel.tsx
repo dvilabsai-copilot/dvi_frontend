@@ -40,7 +40,7 @@ function Venue({
       <span>
         <strong>{item.name}</strong>
         <span>
-          {item.type?.replace(/_/g, ' ')} · Priority {item.priority || '—'}
+          {item.type?.replace(/_/g, ' ')}
         </span>
         {item.availability.map((a) => (
           <span key={a.routeId}>
@@ -85,6 +85,8 @@ export function ElasticSmartAddPanel({
   const current = open?.beforeDays.find((item) => item.routeId === visible) ?? open?.beforeDays[0];
   const [names, setNames] = useState<Record<number, string>>({});
   const [review, setReview] = useState<ElasticReviewResponse>();
+  const [lastVerified, setLastVerified] = useState<{ review: ElasticReviewResponse; mode: 'day' | 'stay'; lunchOnly: boolean }>();
+  const applyHost = useRef<HTMLDivElement>(null);
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [expiredOption, setExpiredOption] = useState<string>();
@@ -132,6 +134,7 @@ export function ElasticSmartAddPanel({
     if (!selectedPreview || !option || option.status === 'provisional' || !canInspect) return;
     const { draftId, version, stateHash, previewId } = selectedPreview;
     const { optionId } = option;
+    automaticReviewKey.current = previewId + "/" + optionId;
     const controller = new AbortController();
     reviewRead.current?.abort();
     reviewRead.current = controller;
@@ -156,6 +159,7 @@ export function ElasticSmartAddPanel({
         throw new Error('The route changed. Review the latest option.');
       }
       setReview(result);
+      setLastVerified({ review: result, mode: editor.mode, lunchOnly });
     } catch (error) {
       if (!controller.signal.aborted)
         setReviewError(error instanceof Error ? error.message : 'Unable to verify this route.');
@@ -196,7 +200,6 @@ export function ElasticSmartAddPanel({
     version: editor.draft.version,
     stateHash: editor.draft.stateHash,
   };
-  const [tab, setTab] = useState('Places');
   const [manual, setManual] = useState(false);
   const [hoursOnly, setHoursOnly] = useState(false);
   const [availability, setAvailability] = useState(false);
@@ -204,6 +207,7 @@ export function ElasticSmartAddPanel({
   const [picking, setPicking] = useState(false);
   const pickRead = useRef<AbortController>();
   const [mapInitially, setMapInitially] = useState(false);
+  const automaticReviewKey = useRef<string>();
   const [photos, setPhotos] = useState<Record<number, string>>({});
   const reviewButton = useRef<HTMLButtonElement>(null);
   const center = useRef<HTMLElement>(null);
@@ -230,7 +234,7 @@ export function ElasticSmartAddPanel({
   const capacity = (open?.selectionLimit ?? 0) - pendingIds.length;
   const canCheckLunch = !!anchor && !!editor.draft && !anchor.protectedBy?.length && !blocked &&
     !editor.pending && !reviewing && !picking && !pendingIds.length && selected.length === confirmed.length &&
-    !editor.draft.hours?.length && !editor.draft.order?.length && !Object.keys(editor.draft.placements ?? {}).length;
+    !editor.draft.hours?.length && !editor.draft.order?.length && !editor.draft.timeline?.some(edit => edit.routeId === route) && !Object.keys(editor.draft.placements ?? {}).length;
   useEffect(() => {
     setPicking(false);
     return () => pickRead.current?.abort();
@@ -246,7 +250,10 @@ export function ElasticSmartAddPanel({
       const result = await elasticSmartAdd.quickPick(plan, route, draftId, { ...version, count, mode: editor.mode, search }, request.signal);
       if (request.signal.aborted) return;
       if (result.version !== version.version || result.stateHash !== version.stateHash) throw new Error('The selection changed. Check it again.');
-      if (result.venueIds.length) editor.edit(result.venueIds.map(venueId => ({ type: 'add', venueId })));
+      if (result.venueIds.length) {
+        setLunchOnly(false);
+        editor.edit(result.venueIds.map(venueId => ({ type: 'add', venueId })));
+      }
       setPickMessage(result.reason ?? '');
     } catch (error) {
       if (!request.signal.aborted) setPickMessage(error instanceof Error ? error.message : 'Quick pick could not check this group.');
@@ -259,6 +266,10 @@ export function ElasticSmartAddPanel({
   const name = (id: number) => names[id] ?? 'Place #' + id;
   const cards = comparisonCards(selectedPreview);
   const options = selectedPreview?.options ?? [];
+  const checkingRoute = planner.checking || reviewing || editor.pending;
+  const previousReview = checkingRoute && lastVerified?.mode === editor.mode && lastVerified.lunchOnly === lunchOnly
+    ? lastVerified.review : undefined;
+  const shownReview = exact ?? previousReview;
   const currentHoursOption = options.find(option => option.optionId === (cards[0].optionIds.includes(selectedOption?.optionId ?? '')
     ? selectedOption?.optionId : cards[0].preferredOptionId));
   const nightKey = proof && [proof.draftId, proof.version, proof.stateHash, editor.mode].join('/');
@@ -297,122 +308,45 @@ export function ElasticSmartAddPanel({
   const timingAllowed = !!current?.bounds && (current.bounds.earliest < current.start ||
     (current.bounds.latestStart ?? current.start) > current.start || current.bounds.latest > current.deadline);
   const returnToOptions = (edit = false) => {
+    reviewRead.current?.abort();
+    setReviewing(false);
     setReview(undefined);
     if (edit) setLunchOnly(false);
+    automaticReviewKey.current = selectedPreview && selectedOption ? selectedPreview.previewId + "/" + selectedOption.optionId : undefined;
     setManual(edit);
     setHoursOnly(false);
-    setTab('Options');
     setReviewError('');
     requestAnimationFrame(() => {
-      if (edit) center.current?.querySelector('[data-manual-editor]')?.scrollIntoView({ block: 'nearest' });
+      if (edit) center.current?.querySelector('[data-manual-editor]')?.scrollIntoView?.({ block: 'nearest' });
       else reviewButton.current?.focus();
     });
   };
   const editOptions = () => {
     setManual(true);
     setHoursOnly(true);
-    setTab('Options');
-    requestAnimationFrame(() => center.current?.querySelector('[data-manual-editor]')?.scrollIntoView({ block: 'nearest' }));
+    requestAnimationFrame(() => center.current?.querySelector('[data-manual-editor]')?.scrollIntoView?.({ block: 'nearest' }));
   };
-  return (
-    <div className="sa-work" data-tab={tab}>
-      {routeMapRequest && <ElasticRouteMapDialog plan={plan} route={route} request={routeMapRequest}
-        dismiss={() => setRouteMapRequest(undefined)} />}
-      {night && proof && (
-        <NightReview
-          plan={plan}
-          route={route}
-          proof={proof}
-          offer={night}
-          quote={workflow.quote}
-          applyImmediately={applyNightImmediately}
-          busy={savingNight}
-          setBusy={setSavingNight}
-          back={() => setNight(undefined)}
-          labels={labels}
-          requested={pendingIds}
-          mapInitially={mapInitially}
-          edit={() => { setNight(undefined); returnToOptions(true); }}
-        />
-      )}
-      {exact && (
-        <ElasticExactReview
-          key={exact.reviewId}
-          review={exact}
-          busy={workflow.busy}
-          labels={labels}
-          option={selectedOption}
-          error={reviewError}
-          mapInitially={mapInitially}
-          close={close}
-          dismiss={() => returnToOptions()}
-          manual={() => returnToOptions(true)}
-          confirm={confirm}
-        />
-      )}
-      <div className="sa-select" hidden={!!exact || !!night}>
-        {!exact && !night && (
-          <header className="sa-head">
-            <Sparkles />
-            <div>
-              <DialogTitle>AI Smart Add – {date}</DialogTitle>
-              <DialogDescription>
-                {anchor?.destination} · Select places, compare routes and review before saving.
-              </DialogDescription>
-            </div>
-            <nav>
-              {(['stay', 'day'] as const).map((mode) => (
-                <Button
-                  key={mode}
-                  variant="outline"
-                  aria-pressed={editor.mode === mode}
-                  disabled={editor.pending || reviewing || picking}
-                  onClick={() => {
-                    setLunchOnly(false);
-                    editor.setMode(mode);
-                    setVisible(route);
-                  }}
-                >
-                  {mode === 'day' ? date + ' only' : 'Whole stay'}
-                </Button>
-              ))}
-            </nav>
-            <Button variant="ghost" aria-label="Close" disabled={workflow.busy} onClick={close}>
-              <X size={20} />
-            </Button>
-          </header>
-        )}
-        <nav className="sa-tabs">
-          {['Places', 'Options', 'Checks'].map((t) => (
-            <Button key={t} variant="ghost" aria-pressed={tab === t} onClick={() => {
-              if (t === 'Places') setLunchOnly(false);
-              setTab(t);
-            }}>
-              {t}
-            </Button>
-          ))}
-          <Button variant="outline" disabled={!canCheckLunch} onClick={() => {
-            editor.setMode('day');
-            setVisible(route);
-            setNightSelection(undefined);
-            setManual(false);
-            setHoursOnly(false);
-            if (lunchOnly) planner.retry();
-            setLunchOnly(true);
-            setTab('Options');
-          }}>Check flexible lunch</Button>
-        </nav>
-        {editor.error && (
-          <div role="alert">
-            {editor.error}{' '}
-            <Button variant="link" onClick={editor.reload}>
-              Refresh draft
-            </Button>
-          </div>
-        )}
-        {editor.loading && !open && <p role="status">Loading the itinerary and catalogue…</p>}
-        {open && (
-          <div className="sa-grid">
+  useEffect(() => {
+    if (
+      night ||
+      exact ||
+      reviewing ||
+      picking ||
+      !canReview ||
+      !selectedPreview ||
+      !selectedOption
+    ) return;
+
+    const key = selectedPreview.previewId + "/" +
+      selectedOption.optionId;
+
+    if (automaticReviewKey.current === key) return;
+
+    automaticReviewKey.current = key;
+    void inspect(selectedOption, true);
+  });
+
+  const catalogue = open ? (
             <aside className="sa-left" aria-label="Hotspot catalogue">
               <div className="sa-tools">
                 <strong>
@@ -467,7 +401,7 @@ export function ElasticSmartAddPanel({
                   checked={newIds.includes(item.id) || confirmed.includes(item.id)}
                   disabled={blocked || picking || (selected.includes(item.id) && !newIds.includes(item.id)) ||
                     (!selected.includes(item.id) && (!item.requestable || capacity <= 0))}
-                  toggle={() => editor.toggle(item.id)}
+                  toggle={() => { setLunchOnly(false); editor.toggle(item.id); }}
                 />
               ))}
               {!open.catalogue.length && <p>No places found.</p>}
@@ -490,7 +424,110 @@ export function ElasticSmartAddPanel({
                 </div>
               )}
             </aside>
+  ) : null;
+
+  return (
+    <div className="sa-work sa-timeline-workspace">
+      {routeMapRequest && <ElasticRouteMapDialog plan={plan} route={route} request={routeMapRequest}
+        dismiss={() => setRouteMapRequest(undefined)} />}
+      {night && proof && (
+        <NightReview
+          plan={plan}
+          route={route}
+          proof={proof}
+          offer={night}
+          quote={workflow.quote}
+          applyImmediately={applyNightImmediately}
+          busy={savingNight}
+          setBusy={setSavingNight}
+          back={() => setNight(undefined)}
+          labels={labels}
+          requested={pendingIds}
+          mapInitially={mapInitially}
+          edit={() => { setNight(undefined); returnToOptions(true); }}
+        />
+      )}
+      <div className="sa-select" hidden={!!night}>
+        {!night && (
+          <header className="sa-head">
+            <Sparkles />
+            <div>
+              <DialogTitle>AI Smart Add – {date}</DialogTitle>
+              <DialogDescription>
+                {anchor?.destination} · Select places, compare routes and review before saving.
+              </DialogDescription>
+            </div>
+            <nav>
+              {(['stay', 'day'] as const).map((mode) => (
+                <Button
+                  key={mode}
+                  variant="outline"
+                  aria-pressed={editor.mode === mode}
+                  disabled={editor.pending || reviewing || picking}
+                  onClick={() => {
+                    setLunchOnly(false);
+                    editor.setMode(mode);
+                    setVisible(route);
+                  }}
+                >
+                  {mode === 'day' ? date + ' only' : 'Whole stay'}
+                </Button>
+              ))}
+            </nav>
+            <Button variant="ghost" aria-label="Close" disabled={workflow.busy} onClick={close}>
+              <X size={20} />
+            </Button>
+          </header>
+        )}
+        <nav className="sa-route-toolbar" aria-label="Route options">
+          {comparisonChoices.map(({ kind, number, title }, index) => (
+            <Button key={kind} type="button" variant="outline"
+              aria-pressed={index === 2 ? nightSelected : !lunchOnly && !nightSelected && active === index}
+              onClick={() => {
+                setLunchOnly(false);
+                const preferred = cards[index]?.preferredOptionId;
+                if (index === 2 && nightProof) setNightSelection(nightKey);
+                if (preferred && !lunchOnly) selectRoute(preferred);
+                else center.current?.querySelector('[data-option-number="' + number + '"]')?.scrollIntoView?.({ block: 'nearest' });
+              }}>
+              <span>Option {number}</span><strong>{title}</strong>
+            </Button>
+          ))}
+          <Button variant="outline" aria-pressed={lunchOnly} disabled={!canCheckLunch} onClick={() => {
+            reviewRead.current?.abort();
+            setReview(undefined);
+            setReviewing(false);
+            editor.setMode('day');
+            setVisible(route);
+            setNightSelection(undefined);
+            setManual(false);
+            setHoursOnly(false);
+            if (lunchOnly) planner.retry();
+            setLunchOnly(true);
+          }}>Check flexible lunch</Button>
+        </nav>
+        {editor.error && (
+          <div role="alert">
+            {editor.error}{' '}
+            <Button variant="link" onClick={editor.reload}>
+              Refresh draft
+            </Button>
+          </div>
+        )}
+        {editor.loading && !open && <p role="status">Loading the itinerary and catalogue…</p>}
+        {open && (
+          <div className="sa-grid">
+            {catalogue}
             <main ref={center} className="sa-center">
+                {Boolean(editor.draft?.timeline?.length) && (
+                  <div className="sa-notice" role="status">
+                    The edited timings require a new verified route.
+                    <Button variant="outline" disabled={editor.pending || blocked}
+                      onClick={() => editor.edit([{ type: 'timeline-clear', routeId: null }])}>
+                      Reset timeline edits
+                    </Button>
+                  </div>
+                )}
               {days.length > 1 && (
                 <nav className="sa-line">
                   {days.map((d) => (
@@ -523,6 +560,29 @@ export function ElasticSmartAddPanel({
                     onChange={event => editor.edit([{ type: 'keep-all', value: event.target.checked }])} />
                   Keep all saved visits
                 </label>
+              </div>
+              <div className="sa-opening-timeline">
+                {checkingRoute && <p role="status">{previousReview && !exact
+                  ? 'Checking the latest route. Showing the last verified timeline and map.'
+                  : 'Checking the latest route…'}</p>}
+                {shownReview ? (
+                  <ElasticExactReview embedded key={shownReview.reviewId} review={shownReview}
+                    option={exact ? selectedOption : undefined} labels={labels}
+                    busy={workflow.busy || !exact} error={reviewError} applyHost={applyHost.current}
+                    dismiss={() => returnToOptions()} manual={() => returnToOptions(true)}
+                    confirm={confirm} mapInitially
+                    onOptimizeRoute={exact && !lunchOnly && !blocked && !editor.pending ? planner.compare : undefined}
+                    onTimelineActions={!exact || lunchOnly ? undefined : editor.edit}
+                    timingEditor={routeId => {
+                      const selectedDay = days.find(item => item.routeId === routeId);
+                      if (lunchOnly || !editor.draft || !open.manualEditing || !selectedDay?.bounds || selectedDay.protectedBy.length) return null;
+                      return <ManualControls draft={editor.draft} days={[selectedDay]} labels={labels} hoursOnly edit={editor.edit} />;
+                    }} />
+                ) : current && (
+                  <SmartAddTimeline savedMap={open.manualEditing ? { plan, route: current.routeId } : undefined}
+                    key={current.routeId} dayNumber={current.day} before={current}
+                    review={null} reload={editor.reload} mapShown photos={photos} />
+                )}
               </div>
               <section className="sa-band sa-blue">
                 <h3>
@@ -652,7 +712,7 @@ export function ElasticSmartAddPanel({
                     : shown.status !== 'provisional' && shown.timeChanges.length ? 'Possible with time change' : status(shown);
                 return (
                   <section key={kind} className="sa-card sa-option" aria-label={`Option ${number} · ${title}`}
-                    data-active={Boolean(chosen)} data-level={number === 1 && card.state === 'available' ? 'ok' : 'warn'}>
+                    data-option-number={number} data-active={Boolean(chosen)} data-level={number === 1 && card.state === 'available' ? 'ok' : 'warn'}>
                     <div className="sa-option-head">
                       <label className="sa-line">
                         <input type="radio" name="route" checked={Boolean(chosen)} disabled={!preferred || editor.pending || blocked}
@@ -735,7 +795,7 @@ export function ElasticSmartAddPanel({
                   </section>
                 );
               })}
-              {!lunchOnly && <NightChoice
+              {!lunchOnly && <div data-option-number="3"><NightChoice
                 key={nightKey ?? 'no-draft'}
                 plan={plan}
                 route={route}
@@ -756,21 +816,7 @@ export function ElasticSmartAddPanel({
                   setNight(offer);
                 }}
                 labels={labels}
-              />}
-              {current && (
-                <details open={!selected.length && !selectedOption}>
-                  <summary>Saved Day {current.day} · Timeline and map</summary>
-                  <SmartAddTimeline
-                    savedMap={open.manualEditing ? { plan, route: current.routeId } : undefined}
-                    key={current.routeId}
-                    dayNumber={current.day}
-                    before={current}
-                    review={null}
-                    reload={editor.reload}
-                  />
-                </details>
-              )}
-            </main>
+              /></div>}
             <aside className="sa-right" aria-label="Route feasibility and changes">
               <Evidence
                 option={selectedOption}
@@ -829,8 +875,7 @@ export function ElasticSmartAddPanel({
                 disabled={!selectedPreview || editor.pending || blocked}
                   onClick={() => {
                     planner.compare();
-                    setTab('Options');
-                  }}
+                                  }}
                 >
                   <Sparkles size={19} /><span>Re-Optimize Plan<small>Compare routes using your preference</small></span><ChevronRight size={16} />
                 </Button>
@@ -857,6 +902,7 @@ export function ElasticSmartAddPanel({
                 </details>
               )}
             </aside>
+            </main>
           </div>
         )}
         {reviewError && <p role="alert">{reviewError}</p>}
@@ -880,7 +926,7 @@ export function ElasticSmartAddPanel({
                   ' requested'
                 : newIds.length + ' requested'}
           </strong>
-          <Button
+          {!shownReview && <Button
             variant="ghost"
             disabled={!canReview && !(nightProof && availableNight?.maps?.length)}
             onClick={() => {
@@ -889,7 +935,7 @@ export function ElasticSmartAddPanel({
             }}
           >
             <MapIcon size={16} /> View Full Plan (Timeline &amp; Map)
-          </Button>
+          </Button>}
           <Button
             variant="ghost"
             disabled={!open || editor.pending || editor.discarding || workflow.busy}
@@ -908,7 +954,8 @@ export function ElasticSmartAddPanel({
           >
             Cancel
           </Button>
-          <Button
+          <div ref={applyHost} />
+          {!shownReview && <Button
             ref={reviewButton}
             className="sa-primary"
             disabled={!canReview && !(nightProof && availableNight)}
@@ -918,7 +965,7 @@ export function ElasticSmartAddPanel({
             }}
           >
             {reviewing ? 'Verifying…' : 'Review Selected Plan'}
-          </Button>
+          </Button>}
         </footer>
       </div>
     </div>
