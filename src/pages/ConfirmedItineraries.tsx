@@ -98,6 +98,7 @@ const DOCUMENT_ACTION_CLASS =
 export const ConfirmedItineraries: React.FC = () => {
  const role = getAuthenticatedRoleId(getAuthenticatedUser());
   const canViewHotelInvoice = canViewInvoice(role, isImpersonationBrowserSession());
+  const canViewBookingInvoice = canViewHotelInvoice;
 
 const isAgent =
   role === USER_ROLES.AGENT;
@@ -166,6 +167,7 @@ const [
   ] = useState<string | null>(null);
 
 const voucherBusyRef = useRef(false);
+  const bookingInvoiceBusyRef = useRef(false);
 const hotelInvoiceBusyRef = useRef(false);
 
   /*
@@ -645,7 +647,24 @@ const hotelInvoiceBusyRef = useRef(false);
     }
   };
 
-const handleCombinedVoucher = async (
+const handleBookingInvoiceDownload = async (itinerary: ConfirmedItinerary) => {
+    const id = Number(itinerary.confirmed_itinerary_plan_ID);
+    if (!canViewBookingInvoice || documentDownloadKey || bookingInvoiceBusyRef.current) return;
+    if (!Number.isSafeInteger(id) || id <= 0) { toast.error('Confirmed booking ID unavailable'); return; }
+    bookingInvoiceBusyRef.current = true;
+    setDocumentDownloadKey(`booking-invoice:${id}`);
+    try {
+      await ItineraryService.downloadAuthenticatedFile(`itineraries/confirmed/${id}/booking-invoices/ALL.pdf`, `booking-invoices-${id}.pdf`);
+      toast.success('Booking invoice PDF downloaded');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to download booking invoice');
+    } finally {
+      bookingInvoiceBusyRef.current = false;
+      setDocumentDownloadKey(null);
+    }
+  };
+
+  const handleCombinedVoucher = async (
   itinerary: ConfirmedItinerary,
   branding: VoucherBrand,
 ) => {
@@ -1101,6 +1120,7 @@ const totalPages =
                       <TableHead>BOOKING/QUOTE ID</TableHead>
                       {!isVendor && <TableHead>ACTION</TableHead>}
                       {canViewHotelInvoice && <TableHead>PNL</TableHead>}
+                      {canViewBookingInvoice && <TableHead>BOOKING INVOICE</TableHead>}
                       <TableHead>CREATED BY</TableHead>
                       <TableHead>CREATED ON</TableHead>
                       <TableHead>ARRIVAL</TableHead>
@@ -1117,7 +1137,7 @@ const totalPages =
                     {itineraries.length === 0 ? (
                       <TableRow>
                         <TableCell
-  colSpan={canViewHotelInvoice ? 12 : 11}
+  colSpan={(canViewHotelInvoice ? 12 : 11) + (canViewBookingInvoice ? 1 : 0)}
   className="text-center py-8"
 >
   <p className="text-sm text-[#6c6c6c]">
@@ -1237,6 +1257,13 @@ const totalPages =
                               ) : (
                                 <span className="text-muted-foreground">—</span>
                               )}
+                            </TableCell>
+                          )}
+                          {canViewBookingInvoice && (
+                            <TableCell>
+                              <Button type="button" size="sm" variant="outline" className={`${DOCUMENT_ACTION_CLASS} w-auto gap-1.5 px-2 whitespace-nowrap`} disabled={documentDownloadKey !== null} onClick={() => void handleBookingInvoiceDownload(itinerary)}>
+                                {documentDownloadKey === `booking-invoice:${Number(itinerary.confirmed_itinerary_plan_ID)}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Invoice PDF
+                              </Button>
                             </TableCell>
                           )}
                           <TableCell>{itinerary.agent_name}</TableCell>

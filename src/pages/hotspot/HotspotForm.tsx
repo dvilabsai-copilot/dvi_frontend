@@ -63,7 +63,9 @@ export default function HotspotForm() {
   const { id } = useParams();
   const isEdit = !!id;
   const hotspotRoleId = getAuthenticatedRoleId();
-  const canEditDisclaimer = hotspotRoleId === USER_ROLES.ADMIN || hotspotRoleId === USER_ROLES.OPERATION;
+  const canEditDisclaimer =
+    hotspotRoleId === USER_ROLES.ADMIN ||
+    isTravelExpertUIAccount();
   const hideAdminAccountsHotspotFields = hotspotRoleId === USER_ROLES.ADMIN || hotspotRoleId === USER_ROLES.OPERATION || hotspotRoleId === USER_ROLES.ACCOUNTS || isTravelExpertUIAccount(); // DVI HOTSPOT SA ACCOUNTS HIDE V2; DVI HOTSPOT TE PARITY V9
   type FitHereReturnContext = {
     returnTo: string;
