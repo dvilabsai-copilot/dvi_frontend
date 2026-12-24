@@ -89,7 +89,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
     return String(++visit);
   });
   // Use the side margins for callouts so close city-centre stops can have distinct labels.
-  const callouts = points.map((pin, i) => ({ pin, i })).filter(item => item.pin);
+  const callouts = points.map((pin, i) => ({ pin, i })).filter(item => item.pin && !['start', 'end'].includes(stops[item.i].kind));
   const sides = [callouts.filter(item => item.pin!.pin.x < 260), callouts.filter(item => item.pin!.pin.x >= 260)];
   const figureId = mapId ?? (saved ? 'learn-route-map' : 'fit-route-map');
   const detourLabel = detour && (detour.name.length > 38 ? detour.name.slice(0, 37).trimEnd() + '…' : detour.name);
@@ -149,7 +149,7 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
             const sorted = [...side].sort((a, b) => a.pin!.pin.y - b.pin!.pin.y);
             let previous = 0;
             return sorted.map(({ pin, i }, rank) => {
-              const y = Math.min(284 - 30 * (sorted.length - rank - 1), Math.max(40, previous + 30, pin!.pin.y));
+              const y = Math.min(252 - 30 * (sorted.length - rank - 1), Math.max(48, previous + 30, pin!.pin.y));
               previous = y;
               const x = sideIndex ? 514 : 6;
               const name = stops[i].name;
@@ -159,6 +159,22 @@ export function ProposedRouteMap({ stops, roads, onRetry, selectedId, selectedId
                 <tspan>{labels[i]} · {title}</tspan><tspan x={x} dy="11" fontWeight="normal">{time(stops[i].start)}</tspan>
               </text>;
             });
+          })}
+          {points.map((p, i) => {
+            const stop = stops[i];
+            if (!p || (stop.kind !== 'start' && stop.kind !== 'end')) return null;
+            const end = stop.kind === 'end';
+            const y = end ? 18 : 274;
+            const x = Math.max(115, Math.min(405, p.pin.x));
+            const color = end ? '#b91c1c' : '#047857';
+            const name = stop.name.length > 39 ? stop.name.slice(0, 38) + '…' : stop.name;
+            return <g key={'endpoint-' + i}>
+              <title>{stop.name}</title>
+              <line x1={p.pin.x} y1={p.pin.y} x2={x} y2={y} stroke={color} strokeWidth="1.3" strokeDasharray="3 2" />
+              <rect x={x-110} y={y-12} width="220" height="29" rx="5" fill="white" stroke={color}/>
+              <text x={x} y={y-1} textAnchor="middle" fontSize="9" fontWeight="bold" fill={color}>{end ? 'End' : 'Start'} · {name}</text>
+              <text x={x} y={y+10} textAnchor="middle" fontSize="9" fill="#334155">{time(stop.start)}</text>
+            </g>;
           })}
           {detourPin && detour && <g>
             <title>{detour.name}</title>
