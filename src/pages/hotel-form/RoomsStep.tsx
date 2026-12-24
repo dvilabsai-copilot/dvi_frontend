@@ -180,9 +180,8 @@ export default function RoomsStep({
     queryFn: () =>
       api
         .apiGetFirst([
+          "/api/v1/hotels/meta/gst/percentages",
           "/api/v1/meta/gst/percentages",
-          "/api/v1/gst/percentages",
-          "/api/v1/meta/gst/percents",
         ])
         .catch(() => [
           { id: 4, name: "5%", value: 5 },
