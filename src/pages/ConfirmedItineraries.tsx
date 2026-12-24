@@ -1100,7 +1100,7 @@ const totalPages =
                      <TableHead>S.NO</TableHead>
                       <TableHead>BOOKING/QUOTE ID</TableHead>
                       {!isVendor && <TableHead>ACTION</TableHead>}
-                      {canViewHotelInvoice && <TableHead>INVOICE</TableHead>}
+                      {canViewHotelInvoice && <TableHead>PNL</TableHead>}
                       <TableHead>CREATED BY</TableHead>
                       <TableHead>CREATED ON</TableHead>
                       <TableHead>ARRIVAL</TableHead>
@@ -1232,7 +1232,7 @@ const totalPages =
                                   ) : (
                                     <FileText className="h-4 w-4" />
                                   )}
-                                  Invoice PDF
+                                  PNL PDF
                                 </Button>
                               ) : (
                                 <span className="text-muted-foreground">—</span>
