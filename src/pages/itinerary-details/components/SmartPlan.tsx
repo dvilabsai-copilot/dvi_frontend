@@ -161,9 +161,10 @@ export type TimelineEditRequest = {
   minutes?: boolean; offset?: number;
 };
 
-export function Timeline({ day, onEditDeparture, onTimelineEdit, photos }: {
+export function Timeline({ day, onEditDeparture, onTimelineEdit, photos, newlyAddedIds }: {
   day: ElasticPreviewDay;
   photos?: Record<number, string>;
+  newlyAddedIds?: number[];
   onEditDeparture?: () => void;
   onTimelineEdit?: (edit: TimelineEditRequest) => void;
 }) {
@@ -229,8 +230,7 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, photos }: {
                 ref,field:'visit-duration',value:s.end,offset:s.start,label:'Edit end of '+s.name,
               }:undefined)}</>}
             </time>
-            {photos && s.id != null && <Photo image={photos[s.id] ?? photos[s.venueId ?? s.id]} />}
-            <strong>{s.kind==='end'?'End · ':''}{s.name}</strong>
+            <strong>{s.kind==='end'?'End · ':''}{s.name}{s.kind !== 'end' && newlyAddedIds?.includes(s.venueId ?? s.id ?? -1) && <span className="ml-2 inline-block rounded bg-green-100 px-2 py-1 text-xs font-semibold text-green-800">Newly added</span>}</strong>
             {s.end>s.start && <small>{duration(s.end-s.start)}</small>}
           </li>
         </ol></li>;

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X, BedDouble, CalendarDays, Clock3, ChevronRight, PlusCircle, Map as MapIcon, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { StayVenue } from '@/services/smartAdd';
-import { Changes, Gallery, Photo } from './SmartPlan';
+import { Changes, Gallery, Photo, Timeline } from './SmartPlan';
 import { comparisonCards, comparisonChoices, dateLabel, duration, restoredVisits, status, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
 import { Evidence, ManualControls, Tip, type ExtraNightEvidence } from './SmartPlanControls';
 import { NightChoice, NightReview } from './SmartNight';
@@ -11,13 +11,15 @@ import type { NightOffer, NightPreview } from '@/services/elasticSmartAddContrac
 import './smart-plan.css';
 import { useElasticSmartAdd } from '../hooks/useElasticSmartAdd';
 import { clock } from '../utils/smartAddTime';
-import { SmartAddTimeline } from './SmartAddTimeline';
 import { useElasticPreview } from '../hooks/useElasticPreview';
+import { ProposedRouteMap } from './ProposedRouteMap';
+import { routeMap } from '../utils/elasticRouteMap';
 import { ElasticExactReview } from './ElasticExactReview';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
 import type {
   ElasticConfirmInput,
   ElasticReviewResponse,
+  ElasticPreviewResponse,
 } from '@/services/elasticSmartAddContract';
 import { ELASTIC_PREFERENCES, type ElasticPreference } from '@/services/elasticSmartAddContract';
 import type { SmartWorkflow } from '../hooks/useSmartAdd';
@@ -55,6 +57,38 @@ function Venue({
     </label>
   );
 }
+
+// Compare verified routes conservatively: never trade away visits or commitments.
+type OptimizationBaseline = Pick<ElasticReviewResponse, 'days' | 'required'> & { reviewId?: string };
+function safeOptimization(before: OptimizationBaseline, after: ElasticReviewResponse) {
+  if (before.days.length !== after.days.length) return false;
+  const signature = (d: ElasticReviewResponse['days'][number]) => JSON.stringify({
+    route: [d.routeId, d.date, d.pickup, d.destination, d.start, d.cutoff, d.target, d.lunch],
+    visits: d.stops.map(s => JSON.stringify([s.kind, s.ref, s.id, s.venueId, s.name, s.end - s.start,
+      ...(s.kind !== 'visit' ? [s.start, s.end] : [])])).sort(),
+  });
+  return before.days.every(d => after.days.some(a => signature(d) === signature(a) && a.arrival <= d.arrival)) &&
+    after.required.every(a => before.required.some(b => JSON.stringify(a) === JSON.stringify(b)));
+}
+const routeTotals = (r: OptimizationBaseline) => r.days.reduce((a, d) => ({km: a.km + d.roadKm, minutes: a.minutes + d.roadMinutes, waiting: a.waiting + d.waiting}), {km: 0, minutes: 0, waiting: 0});
+
+
+function SmartAddLoadingSkeleton({ catalogue = false }: { catalogue?: boolean }) {
+  const bar = (width: string, height = 12) => <span className="dvi-sa-skeleton-bar" style={{ width, height }} />;
+  return <div className="dvi-sa-skeleton" role="status" aria-label={catalogue ? 'Loading hotspots' : 'Preparing timeline'}>
+    <style>{`@keyframes dvi-sa-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    .dvi-sa-skeleton-bar { display:block; max-width:100%; border-radius:6px; background:linear-gradient(100deg,#eceaf0 20%,#f9f8fb 48%,#eceaf0 76%); background-size:200% 100%; animation:dvi-sa-shimmer 1.5s linear infinite; }
+    .dvi-sa-skeleton { padding:16px; display:grid; gap:16px; } .dvi-sa-skeleton-row { display:flex; align-items:center; gap:12px; min-width:0; } .dvi-sa-skeleton-lines { flex:1; min-width:0; display:grid; gap:9px; }
+    @media(prefers-reduced-motion:reduce){.dvi-sa-skeleton-bar{animation:none}}`}</style>
+    {catalogue ? <>{bar('65%')}{bar('45%')}{bar('100%',38)}<div className="dvi-sa-skeleton-row">{bar('22%',34)}{bar('22%',34)}{bar('36%',34)}</div>
+      {Array.from({length:6},(_,i)=><div className="dvi-sa-skeleton-row" key={i} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}>{bar('27%',76)}<div className="dvi-sa-skeleton-lines">{bar('85%',15)}{bar('58%')}{bar('72%')}</div>{bar('18px',18)}</div>)}</> : <>
+      <div className="dvi-sa-skeleton-row">{bar('34%',22)}<div style={{flex:1}}/>{bar('20%',36)}{bar('20%',36)}</div>
+      <div className="dvi-sa-skeleton-row">{bar('24%',34)}{bar('24%',34)}</div>
+      {Array.from({length:6},(_,i)=><div key={i} style={{display:'grid',gap:12}}><div className="dvi-sa-skeleton-row">{bar('12px',12)}{bar('16%',20)}{bar(i%2?'42%':'55%',18)}</div>{i<5&&<div style={{paddingLeft:24}}>{bar('100%',30)}</div>}</div>)}
+    </>}
+  </div>;
+}
+
 export function ElasticSmartAddPanel({
   plan,
   route,
@@ -85,8 +119,18 @@ export function ElasticSmartAddPanel({
   const current = open?.beforeDays.find((item) => item.routeId === visible) ?? open?.beforeDays[0];
   const [names, setNames] = useState<Record<number, string>>({});
   const [review, setReview] = useState<ElasticReviewResponse>();
-  const [lastVerified, setLastVerified] = useState<{ review: ElasticReviewResponse; mode: 'day' | 'stay'; lunchOnly: boolean }>();
-  const applyHost = useRef<HTMLDivElement>(null);
+  const [optimization, setOptimization] = useState<{before: OptimizationBaseline; state: 'checking' | 'done' | 'none' | 'error'; after?: ElasticReviewResponse; preview?: ElasticPreviewResponse; message?: string}>();
+  const optimizationRead = useRef<AbortController>();
+  const optimizationDialog = useRef<HTMLDialogElement>(null);
+  const optimizationOpen = Boolean(optimization);
+  useEffect(() => {
+    const dialog = optimizationDialog.current;
+    if (optimizationOpen && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [optimizationOpen]);
+  const [baselineMap, setBaselineMap] = useState(false);
+  useEffect(() => () => optimizationRead.current?.abort(), []);
+
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [expiredOption, setExpiredOption] = useState<string>();
@@ -111,6 +155,17 @@ export function ElasticSmartAddPanel({
     review?.stateHash === editor.draft?.stateHash
       ? review
       : undefined;
+  const baselineDay = selectedOption?.status !== 'provisional' ? selectedOption?.days.find(d => d.routeId === visible) ?? selectedOption?.days[0] : undefined;
+  const baseline = selectedOption && baselineDay && !previewExpired && !editor.pending ? {days: selectedOption.days, required: []} : undefined;
+  const timelineScope = JSON.stringify([plan, route, editor.mode, editor.draft?.id, lunchOnly]);
+  const [lastVerified, setLastVerified] = useState<{scope: string; review: ElasticReviewResponse}>();
+  useEffect(() => {
+    if (exact && !previewExpired) setLastVerified(previous => previous?.scope === timelineScope && previous.review === exact ? previous : {scope: timelineScope, review: exact});
+  }, [exact, previewExpired, timelineScope]);
+  const retained = lastVerified?.scope === timelineScope ? lastVerified.review : undefined;
+  const displayDay = baselineDay ?? retained?.days.find(d => d.routeId === visible) ?? retained?.days[0];
+  const showingRetained = !baselineDay && !!displayDay;
+  const unchanged = /does not change the saved itinerary/i.test(reviewError);
   function detourButton(venueId: number, reason: string, place: string, group = false) {
     const routes = selectedPreview?.detourDays?.find(item => item.venueId === venueId)?.routes;
     if (!selectedPreview || !routes?.length) return null;
@@ -134,6 +189,7 @@ export function ElasticSmartAddPanel({
     if (!selectedPreview || !option || option.status === 'provisional' || !canInspect) return;
     const { draftId, version, stateHash, previewId } = selectedPreview;
     const { optionId } = option;
+    setCombinedReviewWorkspace(true);
     automaticReviewKey.current = previewId + "/" + optionId;
     const controller = new AbortController();
     reviewRead.current?.abort();
@@ -159,7 +215,6 @@ export function ElasticSmartAddPanel({
         throw new Error('The route changed. Review the latest option.');
       }
       setReview(result);
-      setLastVerified({ review: result, mode: editor.mode, lunchOnly });
     } catch (error) {
       if (!controller.signal.aborted)
         setReviewError(error instanceof Error ? error.message : 'Unable to verify this route.');
@@ -167,6 +222,51 @@ export function ElasticSmartAddPanel({
       if (!controller.signal.aborted) setReviewing(false);
     }
   }
+  async function optimizeRoute() {
+    const before = exact ?? baseline;
+    if (!before) { setReviewError('No route is available to optimize. Retry the timeline first.'); return; }
+    if (!selectedPreview || editor.pending || workflow.busy) {
+      setOptimization({before, state: 'error', message: 'The route is being updated. Please retry after verification completes.'});
+      return;
+    }
+    const { draftId, version, stateHash } = selectedPreview;
+    const controller = new AbortController();
+    optimizationRead.current?.abort();
+    optimizationRead.current = controller;
+    setOptimization({before, state: 'checking'});
+    try {
+      if (editor.draft?.timeline?.length) {
+        setOptimization({before, state: 'none', message: 'Manual timeline edits are protected. Reset them only if you want to search for a different route.'});
+        return;
+      }
+      const candidate = await elasticSmartAdd.preview(plan, route, draftId, {mode: editor.mode, version, stateHash, alternatives: true, deeper: true}, controller.signal);
+      if (controller.signal.aborted) return;
+      if (candidate.draftId !== draftId || candidate.version !== version || candidate.stateHash !== stateHash || candidate.mode !== editor.mode || candidate.requestedIds.join(',') !== selectedPreview.requestedIds.join(',')) throw new Error('The selection changed. Please retry.');
+      const base = routeTotals(before);
+      let best: ElasticReviewResponse | undefined;
+      for (const option of candidate.options.filter(o => o.status !== 'provisional').sort((a,b) => a.days.reduce((n,d)=>n+d.roadKm,0)-b.days.reduce((n,d)=>n+d.roadKm,0))) {
+        const estimate = routeTotals({days: option.days, required: []});
+        if (estimate.km >= base.km - 0.005 && estimate.minutes >= base.minutes && estimate.waiting >= base.waiting) continue;
+        let result: ElasticReviewResponse;
+        try {
+          result = await elasticSmartAdd.review(plan, route, option.optionId, {draftId, version, stateHash, previewId: candidate.previewId}, controller.signal);
+        } catch (failure) {
+          if (failure instanceof Error && /does not change the saved itinerary/i.test(failure.message)) continue;
+          throw failure;
+        }
+        if (controller.signal.aborted) return;
+        if (result.optionId !== option.optionId || result.previewId !== candidate.previewId || result.version !== version || result.stateHash !== stateHash) throw new Error('The verified route changed. Please retry.');
+        const t = routeTotals(result);
+        if (safeOptimization(before,result) && t.km <= base.km + 0.000001 && t.minutes <= base.minutes && t.waiting <= base.waiting && (t.km < base.km - 0.005 || t.minutes < base.minutes || t.waiting < base.waiting)) {
+          if (!best || t.km < routeTotals(best).km || (t.km === routeTotals(best).km && t.minutes < routeTotals(best).minutes)) best = result;
+        }
+      }
+      if (!controller.signal.aborted) setOptimization(best ? {before, state:'done', after:best, preview:candidate} : {before, state:'none', message:'No better verified route was found without changing protected visits or commitments.'});
+    } catch (e) {
+      if (!controller.signal.aborted) setOptimization({before, state:'error', message:e instanceof Error ? e.message : 'Unable to optimize this route.'});
+    }
+  }
+  function dismissOptimization() { optimizationRead.current?.abort(); setOptimization(undefined); }
   async function confirm(input: ElasticConfirmInput) {
     if (!exact || !workflow.commitElastic || workflow.busy) return;
     setReviewError('');
@@ -207,6 +307,7 @@ export function ElasticSmartAddPanel({
   const [picking, setPicking] = useState(false);
   const pickRead = useRef<AbortController>();
   const [mapInitially, setMapInitially] = useState(false);
+  const [combinedReviewWorkspace, setCombinedReviewWorkspace] = useState(true);
   const automaticReviewKey = useRef<string>();
   const [photos, setPhotos] = useState<Record<number, string>>({});
   const reviewButton = useRef<HTMLButtonElement>(null);
@@ -267,9 +368,7 @@ export function ElasticSmartAddPanel({
   const cards = comparisonCards(selectedPreview);
   const options = selectedPreview?.options ?? [];
   const checkingRoute = planner.checking || reviewing || editor.pending;
-  const previousReview = checkingRoute && lastVerified?.mode === editor.mode && lastVerified.lunchOnly === lunchOnly
-    ? lastVerified.review : undefined;
-  const shownReview = exact ?? previousReview;
+
   const currentHoursOption = options.find(option => option.optionId === (cards[0].optionIds.includes(selectedOption?.optionId ?? '')
     ? selectedOption?.optionId : cards[0].preferredOptionId));
   const nightKey = proof && [proof.draftId, proof.version, proof.stateHash, editor.mode].join('/');
@@ -305,9 +404,55 @@ export function ElasticSmartAddPanel({
     setReviewing(false);
     planner.choose(id);
   };
+  const [dismissedFit, setDismissedFit] = useState('');
+  const fitDialog = useRef<HTMLDialogElement>(null);
+  const [fitSearch, setFitSearch] = useState<{key: string; loading: boolean; result?: ElasticPreviewResponse; error?: string}>();
+  const fitRead = useRef<AbortController>();
+  useEffect(() => () => fitRead.current?.abort(), [proof?.stateHash, proof?.version, editor.mode]);
+
+  const fitCurrent = selectedPreview && proof && selectedPreview.stateHash === proof.stateHash && selectedPreview.version === proof.version && !previewExpired && !planner.checking && !editor.pending && !blocked;
+  const fitIds = fitCurrent ? newIds.filter(id => !currentHoursOption?.included.includes(id) && (currentHoursOption?.omitted.includes(id) || selectedPreview?.reasons.some(r => r.venueId === id && ['NO_FIT','UNAVAILABLE','GROUP_CONFLICT','LIMITED'].includes(r.code)))) : [];
+  const schedulingConflict = !!fitCurrent && (!!selectedPreview?.blockers?.length || fitIds.length > 0);
+  const fitKey = fitIds.length ? `${selectedPreview?.stateHash}/${fitIds.join(',')}` : '';
+  const fitResult = fitSearch?.key === fitKey ? fitSearch : undefined;
+  async function checkFitAlternatives() {
+    if (!proof || !fitKey || fitResult?.loading) return;
+    fitRead.current?.abort();
+    const controller = new AbortController();
+    fitRead.current = controller;
+    setFitSearch({key: fitKey, loading: true});
+    try {
+      const result = await elasticSmartAdd.preview(plan, route, proof.draftId,
+        {mode: editor.mode, version: proof.version, stateHash: proof.stateHash, alternatives: true, deeper: true}, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result.draftId !== proof.draftId || result.version !== proof.version || result.stateHash !== proof.stateHash || result.mode !== editor.mode)
+        throw new Error('Selection changed. Please check again.');
+      setFitSearch({key: fitKey, loading: false, result});
+    } catch (error) {
+      if (!controller.signal.aborted) setFitSearch({key: fitKey, loading: false, error: error instanceof Error ? error.message : 'Unable to check replacements.'});
+    }
+  }
+  const fitSuggestions = fitIds.flatMap(id => {
+    const candidatePreview = fitResult?.result ?? selectedPreview;
+            const candidates = (candidatePreview?.options ?? []).filter(o => o.status !== 'provisional' && o.included.includes(id));
+            const km = (o: typeof options[number]) => o.days.reduce((sum, d) => sum + d.roadKm, 0);
+            const swaps = candidates.filter(o => o.removed.length > 0 && !o.timeChanges.length && !o.moves.length)
+              .sort((a, b) => a.removed.length - b.removed.length || a.omitted.length - b.omitted.length || km(a) - km(b));
+            const alternative = swaps[0] ?? candidates.filter(o => o.timeChanges.length > 0)
+              .sort((a, b) => a.removed.length - b.removed.length || a.omitted.length - b.omitted.length || km(a) - km(b))[0];
+    return alternative ? [{id, alternative, candidatePreview, replacement: alternative === swaps[0]}] : [];
+  });
+  const fitMissing = fitIds.filter(id => !fitSuggestions.some(s => s.id === id));
+  const fitOpen = !!fitKey && fitKey !== dismissedFit && !optimization;
+  useEffect(() => {
+    const dialog = fitDialog.current;
+    if (fitOpen && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [fitOpen]);
   const timingAllowed = !!current?.bounds && (current.bounds.earliest < current.start ||
     (current.bounds.latestStart ?? current.start) > current.start || current.bounds.latest > current.deadline);
   const returnToOptions = (edit = false) => {
+    setCombinedReviewWorkspace(false);
     reviewRead.current?.abort();
     setReviewing(false);
     setReview(undefined);
@@ -328,6 +473,8 @@ export function ElasticSmartAddPanel({
   };
   useEffect(() => {
     if (
+      !combinedReviewWorkspace ||
+      (editor.draft?.version === 0 && !editor.draft.requests.length && !lunchOnly) ||
       night ||
       exact ||
       reviewing ||
@@ -427,7 +574,95 @@ export function ElasticSmartAddPanel({
   ) : null;
 
   return (
-    <div className="sa-work sa-timeline-workspace">
+    <div className="sa-work">
+      {fitOpen && <dialog ref={fitDialog} aria-label="Hotspot availability" onCancel={event => {event.preventDefault(); setDismissedFit(fitKey);}} onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) setDismissedFit(fitKey);
+      }} className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-2xl overflow-auto rounded-xl border bg-background p-6 text-foreground shadow-xl backdrop:bg-black/50">
+        <div className="sticky top-0 z-10 -mt-2 mb-2 flex items-center justify-between gap-3 bg-background py-2">
+          <h2 className="text-lg font-semibold text-amber-800">Hotspot does not fit current hours</h2>
+          <Button type="button" variant="ghost" className="shrink-0" aria-label="Close hotspot availability" onClick={() => setDismissedFit(fitKey)}><X size={20}/><span>Close</span></Button>
+        </div>
+        {fitSuggestions.map(({id, alternative, candidatePreview, replacement}) => <section key={id} className="my-3 rounded-lg border p-3">
+          <strong>{name(id)}</strong>
+          <p className="text-sm">{currentHoursOption?.omissionReasons?.find(r => r.venueId === id)?.reason ?? selectedPreview?.reasons.find(r => r.venueId === id)?.reason ?? 'This place is not included in the current-hours route.'}</p>
+          {(() => {
+            return <div className="my-2 space-y-2 rounded-md border border-emerald-200 p-3 text-sm">
+              <strong>{replacement ? 'Suggested replacement' : 'Suggested revised hours'}</strong>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+                {alternative.removed.length > 0 && <>
+                  <div className="space-y-2 rounded-lg border border-red-200 p-2">
+                    <strong className="text-red-700">Remove</strong>
+                    {alternative.removed.map((r, index) => <div key={`${r.venueId}-${index}`} className="flex items-center gap-2">
+                      <div className="h-14 w-20 shrink-0 overflow-hidden rounded-md [&_img]:h-full [&_img]:w-full [&_img]:object-cover"><Photo image={photos[r.venueId]}/></div>
+                      <span className="min-w-0 break-words text-red-700">{r.name ?? name(r.venueId)}</span>
+                    </div>)}
+                  </div>
+                  <span aria-hidden="true" className="text-center text-lg">→</span>
+                </>}
+                <div className="space-y-2 rounded-lg border border-emerald-200 p-2">
+                  <strong className="text-emerald-700">Add</strong>
+                  <div className="flex items-center gap-2">
+                    <div className="h-14 w-20 shrink-0 overflow-hidden rounded-md [&_img]:h-full [&_img]:w-full [&_img]:object-cover"><Photo image={photos[id]}/></div>
+                    <strong className="min-w-0 break-words text-emerald-700">{name(id)}</strong>
+                  </div>
+                </div>
+              </div>
+              {alternative.timeChanges.map(t => <p key={t.routeId}>Start {clock(t.oldStart)} → {clock(t.newStart)} · Arrival {clock(t.newArrival)}{t.newCutoff != null ? ' · cutoff ' + clock(t.newCutoff) : ''}</p>)}
+              {alternative.days.map(d => <p key={d.routeId}>Day {d.day} · Arrival {clock(d.arrival)} · {d.roadKm.toFixed(2)} km</p>)}
+              {alternative.omitted.length > 0 && <p>Other requests not included: {alternative.omitted.map(name).join(', ')}</p>}
+              {alternative.moves.length > 0 && <p>Also moves {alternative.moves.length} saved visit(s) to another day.</p>}
+              <Button type="button" size="sm" disabled={!canInspect || editor.pending} onClick={() => {setDismissedFit(fitKey); if (candidatePreview && candidatePreview.previewId !== selectedPreview?.previewId) { automaticReviewKey.current = undefined; planner.adoptOptimization(candidatePreview, alternative.optionId); } else { selectRoute(alternative.optionId); void inspect(alternative); }}}>{alternative.removed.length ? 'Replace & Add · Review' : 'Review revised hours'}</Button>
+              <p className="text-xs text-muted-foreground">Review all changes before applying. Nothing is saved yet.</p>
+            </div>;
+          })()}
+          <Button type="button" variant="outline" onClick={() => {setDismissedFit(fitKey); editor.toggle(id);}}>Remove this request</Button>
+        </section>)}
+        {fitMissing.length > 0 && <div className="my-3 rounded-lg border p-3 text-sm" role="status">
+          <strong>{fitResult?.loading ? 'Checking alternatives…' : 'No verified suggestion available yet'}</strong>
+          <p>{fitMissing.map(name).join(', ')}</p>
+          {fitResult?.error && <p>{fitResult.error}</p>}
+          {!fitResult?.result && <Button type="button" variant="outline" size="sm" disabled={blocked || editor.pending || planner.checking || fitResult?.loading} onClick={() => void checkFitAlternatives()}>{fitResult?.loading ? 'Checking…' : 'Find more suggestions'}</Button>}
+        </div>}
+        <p className="text-sm">Only verified alternatives are listed. No saved visit is removed until you approve and apply a plan.</p>
+        <div className="mt-3 flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => {setDismissedFit(fitKey); returnToOptions();}}>AI Route Combinations</Button><Button type="button" onClick={() => setDismissedFit(fitKey)}>Keep current selection</Button></div>
+      </dialog>}
+      {optimization && <dialog ref={optimizationDialog} aria-labelledby="sa-optimization-title"
+        onCancel={event => { event.preventDefault(); dismissOptimization(); }}
+        className="m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[85vh] overflow-y-auto rounded-xl border bg-background p-6 text-foreground shadow-xl backdrop:bg-black/50">
+          <div className="mb-4 flex items-center justify-between gap-3"><h2 id="sa-optimization-title" className="text-lg font-semibold">Route Optimization Results</h2><Button type="button" variant="ghost" aria-label="Close optimization results" onClick={dismissOptimization}><X size={20}/></Button></div>
+          <p className="mb-4 text-sm text-muted-foreground">Compare verified routes before changing your itinerary.</p>
+          {optimization.state === 'checking' && <p role="status">Analyzing routes and checking opening hours, road distances and commitments…</p>}
+          {optimization.message && <p role={optimization.state === 'error' ? 'alert' : 'status'}>{optimization.message}</p>}
+          {optimization.after && (() => {
+            const before = routeTotals(optimization.before), after = routeTotals(optimization.after);
+            return <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg border p-3"><strong>Before optimization</strong><p>{before.km.toFixed(2)} km</p><p>{duration(before.minutes)} driving · {duration(before.waiting)} waiting</p></div>
+                <div className="rounded-lg border p-3"><strong>After optimization</strong><p>{after.km.toFixed(2)} km</p><p>{duration(after.minutes)} driving · {duration(after.waiting)} waiting</p></div>
+              </div>
+              <p className="font-semibold text-green-700">{(before.km-after.km).toFixed(2)} km saved · {before.minutes-after.minutes} min driving saved · {before.waiting-after.waiting} min waiting saved</p>
+              <h3 className="font-semibold">What changed?</h3>
+              {optimization.after.days.map(d => { const original = optimization.before.days.find(b => b.routeId === d.routeId)!; return <div key={d.routeId} className="rounded-lg border p-3">
+                <strong>Day {d.day}</strong><p>Arrival: {clock(original.arrival)} → {clock(d.arrival)}</p>
+                <p>Before: {visits(original).map(s => s.name + ' (' + clock(s.start) + ')').join(' → ')}</p>
+                <p>After: {visits(d).map(s => s.name + ' (' + clock(s.start) + ')').join(' → ')}</p>
+              </div>; })}
+              <p>All visits and their durations retained. Protected lunch and fixed commitments preserved.</p>
+            </>;
+          })()}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={dismissOptimization}>{optimization.state === 'checking' ? 'Cancel' : 'Keep Current Route'}</Button>
+            {optimization.after && optimization.preview && <Button disabled={exact?.reviewId !== optimization.before.reviewId || editor.pending || selectedPreview?.stateHash !== optimization.preview.stateHash || selectedPreview?.version !== optimization.preview.version || Date.parse(optimization.after.expiresAt) <= Date.now()} onClick={() => {
+              if (!optimization.after || !optimization.preview || exact?.reviewId !== optimization.before.reviewId || selectedPreview?.stateHash !== optimization.preview.stateHash) return;
+              planner.adoptOptimization(optimization.preview, optimization.after.optionId);
+              automaticReviewKey.current = undefined;
+              dismissOptimization();
+            }}>Use Optimized Route</Button>}
+          </div>
+      </dialog>}
+
       {routeMapRequest && <ElasticRouteMapDialog plan={plan} route={route} request={routeMapRequest}
         dismiss={() => setRouteMapRequest(undefined)} />}
       {night && proof && (
@@ -447,8 +682,208 @@ export function ElasticSmartAddPanel({
           edit={() => { setNight(undefined); returnToOptions(true); }}
         />
       )}
-      <div className="sa-select" hidden={!!night}>
-        {!night && (
+      {combinedReviewWorkspace && !night && (
+        <section className="sa-combined">
+          <header className="sa-head">
+            <Sparkles />
+            <div>
+              <DialogTitle>Review Selected Plan</DialogTitle>
+              <DialogDescription>
+                Select hotspots and review the timeline and map.
+              </DialogDescription>
+            </div>
+
+            <Button variant="outline" disabled={!canCheckLunch} aria-pressed={lunchOnly} onClick={() => { reviewRead.current?.abort(); setReview(undefined); setReviewing(false); editor.setMode("day"); setVisible(route); setNightSelection(undefined); setManual(false); setHoursOnly(false); if (lunchOnly) planner.retry(); setLunchOnly(true); }}>Check flexible lunch</Button>
+            {exact && (
+              <strong className="sa-pill">
+                {exact.required.length
+                  ? 'Approval required'
+                  : 'Route verified'}
+              </strong>
+            )}
+
+            <Button
+              variant="ghost"
+              aria-label="Close"
+              disabled={workflow.busy}
+              onClick={close}
+            >
+              <X size={20} />
+            </Button>
+          </header>
+
+          <div className="sa-combined-body">
+            {catalogue ?? (
+              <aside className="sa-left">
+                <SmartAddLoadingSkeleton catalogue />
+              </aside>
+            )}
+
+            <div className="sa-combined-main">
+              {schedulingConflict && <div className="sa-notice" role="status">
+                <strong>Some requested hotspots cannot fit current hours.</strong>
+                <p>Review replacements or adjust timings. Your saved itinerary has not changed.</p>
+                <div className="flex flex-wrap gap-2">
+                  {fitKey && <Button type="button" variant="outline" size="sm" onClick={() => setDismissedFit('')}>View replacement suggestions</Button>}
+                  <Button type="button" variant="outline" size="sm" onClick={() => returnToOptions(true)}>Adjust timings</Button>
+                </div>
+              </div>}
+              {exact && !schedulingConflict ? (
+                <ElasticExactReview
+                  onOptimizeRoute={!lunchOnly && !blocked && !editor.pending && !reviewing && !planner.checking && !previewExpired ? optimizeRoute : undefined}
+                  onTimelineActions={lunchOnly ? undefined : actions => { reviewRead.current?.abort(); setReview(undefined); editor.edit(actions); }}
+                  timingEditor={(routeId) => {
+                    const day = days.find(d => d.routeId === routeId);
+
+                    if (
+                      lunchOnly || !open?.manualEditing ||
+                      !editor.draft ||
+                      !day?.bounds ||
+                      day.protectedBy.length
+                    ) return null;
+
+                    return (
+                      <fieldset disabled={
+                        blocked || editor.pending || reviewing || workflow.busy
+                      }>
+                        <ManualControls
+                          draft={editor.draft}
+                          days={[day]}
+                          labels={labels}
+                          hoursOnly
+                          edit={actions => {
+                            reviewRead.current?.abort();
+                            setReview(undefined);
+                            editor.edit(actions);
+                          }}
+                        />
+                      </fieldset>
+                    );
+                  }}
+                  embedded
+                  key={exact.reviewId}
+                  review={exact}
+                  busy={workflow.busy}
+                  labels={labels}
+                  option={selectedOption}
+                  error={reviewError}
+                  mapInitially={false}
+                  close={close}
+                  dismiss={() => returnToOptions()}
+                  onDiscardDraft={() => { void editor.discard().then(done => { if (done) close(); }); }}
+                  manual={() => returnToOptions(true)}
+                  confirm={confirm}
+                />
+              ) : (
+                <section className="sa-review">
+                  <div className="sa-scroll">
+                    {editor.error && (
+                      <div role="alert">
+                        {editor.error}
+                        <Button variant="link" onClick={editor.reload}>
+                          Refresh draft
+                        </Button>
+                      </div>
+                    )}
+
+                    {(editor.loading || editor.pending ||
+                      planner.checking || reviewing) && (
+                      <p role="status" className="sa-notice">
+                        Checking the latest itinerary and route...
+                      </p>
+                    )}
+
+                    {planner.error && (
+                      <p role="alert">
+                        {planner.error}
+                        <Button variant="link" onClick={planner.retry}>
+                          Retry
+                        </Button>
+                      </p>
+                    )}
+
+                    {reviewError && !unchanged && (
+                      <p role="alert">
+                        {reviewError}
+                        <Button
+                          variant="link"
+                          disabled={!canReview}
+                          onClick={() => void inspect(selectedOption, true)}
+                        >
+                          Retry review
+                        </Button>
+                      </p>
+                    )}
+
+                    <div className="sa-card">
+                      <div className="sa-line"><h3>Finalized Timeline</h3>
+                        {displayDay && <><span>Drive {duration(displayDay.roadMinutes)} · {displayDay.roadKm.toFixed(2)} km</span>
+                          <Button variant="outline" disabled={lunchOnly || !baseline || showingRetained || blocked || reviewing || planner.checking || !!previewExpired || schedulingConflict} onClick={optimizeRoute}> <Sparkles size={16}/> Optimize Route</Button>
+                          <Button variant="outline" onClick={() => setBaselineMap(true)}>Show map for Day {displayDay.day}</Button></>}
+                      </div>
+                      {displayDay && <><p role="status">{showingRetained ? 'Last verified route · current requests are not included until verified.' : 'Route preview · changes require verification before applying.'}</p><Timeline day={displayDay} newlyAddedIds={showingRetained ? displayDay.stops.filter(stop => stop.kind === 'visit' && stop.venueId != null && !labels.existing.includes(stop.venueId)).map(stop => stop.venueId!) : selectedOption?.included.filter(id => !labels.existing.includes(id))}/></>}
+                      {baselineMap && displayDay && <Dialog open onOpenChange={setBaselineMap}><DialogContent className="z-[1111] h-[94dvh] w-[96vw] max-w-none overflow-auto" overlayClassName="z-[1110] bg-black/55"><DialogTitle>Route map · Day {displayDay.day}</DialogTitle><DialogDescription>Preview route</DialogDescription><Button type="button" variant="outline" onClick={() => setBaselineMap(false)}>Close map</Button>{(() => {const map = routeMap(displayDay); return map ? <ProposedRouteMap expanded stops={map.stops} roads={map.legs} clock={clock}/> : <p>Map unavailable.</p>;})()}</DialogContent></Dialog>}
+                    {schedulingConflict && selectedPreview?.blockers?.[0] && <p className="text-sm text-amber-800">{selectedPreview.blockers[0].reason}</p>}
+                {Boolean(editor.draft?.timeline?.length) && (
+                  <div className="sa-notice" role="status">
+                    The edited timings require a new verified route.
+                    <Button variant="outline" disabled={editor.pending || blocked}
+                      onClick={() => editor.edit([{ type: 'timeline-clear', routeId: null }])}>
+                      Reset timeline edits
+                    </Button>
+                  </div>
+                )}
+
+                      {!displayDay && (planner.checking || reviewing || editor.pending || editor.loading
+                        ? <SmartAddLoadingSkeleton />
+                        : <p role="status">A verified timeline is not available yet.</p>)}
+                      {!schedulingConflict && !planner.checking && !reviewing && !editor.pending && !editor.loading && (
+                        <Button variant="outline" disabled={blocked} onClick={() => {
+                          automaticReviewKey.current = undefined;
+                          planner.retry();
+                        }}>Retry timeline</Button>
+                      )}
+                    </div>
+
+                    {!schedulingConflict && selectedPreview && !canReview &&
+                      !reviewing && !editor.pending && (
+                      <p className="sa-notice">
+                        Open the route options if no verified
+                        route is available.
+                      </p>
+                    )}
+                  </div>
+
+                  <footer className="sa-foot">
+                    <Button
+                      variant="outline"
+                      onClick={() => returnToOptions()}
+                      disabled={workflow.busy}
+                    >
+                      AI Route Combinations
+                    </Button>
+                    <Button variant="ghost" disabled={!open || editor.pending || editor.discarding || workflow.busy} onClick={() => { void editor.discard().then(done => { if (done) close(); }); }}>Discard draft</Button>
+
+                    <Button
+                      variant="outline"
+                      onClick={() => returnToOptions(true)}
+                      disabled={workflow.busy}
+                    >
+                      Edit manually
+                    </Button>
+
+                    <Button className="sa-primary" disabled>
+                      Apply this plan
+                    </Button>
+                  </footer>
+                </section>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+      <div className="sa-select" hidden={combinedReviewWorkspace || !!exact || !!night}>
+        {!exact && !night && (
           <header className="sa-head">
             <Sparkles />
             <div>
@@ -517,7 +952,7 @@ export function ElasticSmartAddPanel({
         {editor.loading && !open && <p role="status">Loading the itinerary and catalogue…</p>}
         {open && (
           <div className="sa-grid">
-            {catalogue}
+            {!combinedReviewWorkspace && catalogue}
             <main ref={center} className="sa-center">
                 {Boolean(editor.draft?.timeline?.length) && (
                   <div className="sa-notice" role="status">
@@ -560,29 +995,6 @@ export function ElasticSmartAddPanel({
                     onChange={event => editor.edit([{ type: 'keep-all', value: event.target.checked }])} />
                   Keep all saved visits
                 </label>
-              </div>
-              <div className="sa-opening-timeline">
-                {checkingRoute && <p role="status">{previousReview && !exact
-                  ? 'Checking the latest route. Showing the last verified timeline and map.'
-                  : 'Checking the latest route…'}</p>}
-                {shownReview ? (
-                  <ElasticExactReview embedded key={shownReview.reviewId} review={shownReview}
-                    option={exact ? selectedOption : undefined} labels={labels}
-                    busy={workflow.busy || !exact} error={reviewError} applyHost={applyHost.current}
-                    dismiss={() => returnToOptions()} manual={() => returnToOptions(true)}
-                    confirm={confirm} mapInitially
-                    onOptimizeRoute={exact && !lunchOnly && !blocked && !editor.pending ? planner.compare : undefined}
-                    onTimelineActions={!exact || lunchOnly ? undefined : editor.edit}
-                    timingEditor={routeId => {
-                      const selectedDay = days.find(item => item.routeId === routeId);
-                      if (lunchOnly || !editor.draft || !open.manualEditing || !selectedDay?.bounds || selectedDay.protectedBy.length) return null;
-                      return <ManualControls draft={editor.draft} days={[selectedDay]} labels={labels} hoursOnly edit={editor.edit} />;
-                    }} />
-                ) : current && (
-                  <SmartAddTimeline savedMap={open.manualEditing ? { plan, route: current.routeId } : undefined}
-                    key={current.routeId} dayNumber={current.day} before={current}
-                    review={null} reload={editor.reload} mapShown photos={photos} />
-                )}
               </div>
               <section className="sa-band sa-blue">
                 <h3>
@@ -907,6 +1319,7 @@ export function ElasticSmartAddPanel({
         )}
         {reviewError && <p role="alert">{reviewError}</p>}
         <footer className="sa-foot">
+          <Button type="button" variant="outline" onClick={() => setCombinedReviewWorkspace(true)}>Back to timeline</Button>
           <strong aria-live="polite">
             {editor.pending
               ? 'Saving requests…'
@@ -926,7 +1339,7 @@ export function ElasticSmartAddPanel({
                   ' requested'
                 : newIds.length + ' requested'}
           </strong>
-          {!shownReview && <Button
+          {<Button
             variant="ghost"
             disabled={!canReview && !(nightProof && availableNight?.maps?.length)}
             onClick={() => {
@@ -954,8 +1367,8 @@ export function ElasticSmartAddPanel({
           >
             Cancel
           </Button>
-          <div ref={applyHost} />
-          {!shownReview && <Button
+
+          {<Button
             ref={reviewButton}
             className="sa-primary"
             disabled={!canReview && !(nightProof && availableNight)}

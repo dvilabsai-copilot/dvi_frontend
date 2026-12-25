@@ -35,7 +35,7 @@ import type {
   ElasticAction,
 } from '@/services/elasticSmartAddContract';
 import { clock } from '../utils/smartAddTime';
-import { focusRouteStop, ProposedRouteMap } from './ProposedRouteMap';
+import { ProposedRouteMap } from './ProposedRouteMap';
 import { routeMap } from '../utils/elasticRouteMap';
 
 function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse, option?: PlanOption, labels?: Labels) {
@@ -107,6 +107,7 @@ export function ElasticExactReview({
   embedded = false,
   mapInitially = false,
   applyHost,
+  onDiscardDraft,
   close,
 }: {
   manual?: () => void;
@@ -115,6 +116,7 @@ export function ElasticExactReview({
   error?: string;
   mapInitially?: boolean;
   applyHost?: HTMLElement | null;
+  onDiscardDraft?: () => void;
   onOptimizeRoute?: () => void;
   onTimelineActions?: (actions: ElasticAction[]) => void;
   timingEditor?: (routeId: number) => ReactNode;
@@ -131,7 +133,6 @@ export function ElasticExactReview({
   const [lineEdit, setLineEdit] = useState<TimelineEditRequest>();
   const [lineValue, setLineValue] = useState('');
   const [showDayTiming, setShowDayTiming] = useState(false);
-  const timeline = useRef<HTMLDivElement>(null);
   const [mapId, setMapId] = useState<number | undefined>();
   const [approvalOpen, setApprovalOpen] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -219,22 +220,32 @@ export function ElasticExactReview({
       <div className="sa-scroll">
         {day && (
           <>
-            <div className="sa-summary">
-              <CalendarDays />
-              {dateLabel(day.date) ?? 'Day ' + day.day} <MapPin />
-              {day.destination ?? day.stops.at(-1)?.name}
-              <span>
-                {option?.legacyRetiming
-                  ? 'Saved visit rescheduled'
-                  : option?.timeChanges.length
-                    ? 'Adjusted hours'
-                    : option?.omitted.length
-                      ? 'Partial plan'
-                      : 'Selected route'}{' '}
-                · {total} places across {review.days.length} reviewed {review.days.length === 1 ? 'day' : 'days'}
-              </span>
-              <small>Roads checked</small>
-              <small>Arrival checked</small>
+            <div className="rounded-xl border bg-white p-3 space-y-3" aria-label="Selected day route summary">
+              <div className="flex flex-wrap items-center gap-2">
+                <CalendarDays className="h-5 w-5 text-violet-700" />
+                <strong>Day {day.day}{dateLabel(day.date) ? ' · ' + dateLabel(day.date) : ''}</strong>
+                <div className="ml-auto flex flex-wrap gap-2">
+                  <small className="rounded-full bg-green-100 px-2 py-1 text-green-800">Roads checked</small>
+                  <small className="rounded-full bg-green-100 px-2 py-1 text-green-800">Arrival checked</small>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-t pt-3">
+                <MapPin className="h-5 w-5 shrink-0 text-violet-700" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-slate-500">Starting location</div>
+                  <strong className="break-words">{day.pickup ?? 'Pickup not available'}</strong>
+                </div>
+                <span aria-hidden="true" className="text-xl text-violet-700">→</span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-slate-500">Ending location</div>
+                  <strong className="break-words">{day.stops.find(stop => stop.kind === 'end')?.name ?? day.destination ?? 'Destination not available'}</strong>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
+                <span>{visits(day).length} hotspots · {day.roadKm.toFixed(2)} km · {duration(day.roadMinutes)} driving</span>
+                <small className="text-slate-500">{total} places across {review.days.length} reviewed {review.days.length === 1 ? 'day' : 'days'}</small>
+                <small className="text-slate-500">{option?.legacyRetiming ? 'Saved visit rescheduled' : option?.timeChanges.length ? 'Adjusted hours' : option?.omitted.length ? 'Partial plan' : 'Selected route'}</small>
+              </div>
             </div>
             {review.days.length > 1 && (
               <nav className="sa-line">
@@ -249,7 +260,7 @@ export function ElasticExactReview({
                 ))}
               </nav>
             )}
-            <div className="sa-split">
+            <div className="sa-split" style={embedded ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
               {!embedded && <section className="sa-card">
                 <h3>Selected Places · {visits(day).length}</h3>
                 {[false, true].map((isNew) => {
@@ -335,22 +346,11 @@ export function ElasticExactReview({
                     </div>
                   </form>
                 )}
-                <div className={mapInitially ? "sa-route-columns" : undefined}>
-                  <div ref={timeline}>
-                    <Timeline day={day} photos={mapInitially ? places.photos : undefined}
-                      onEditDeparture={timingControl && !busy && !expired
-                        ? () => setShowDayTiming(value => !value)
-                        : undefined}
-                      onTimelineEdit={canEditLine ? openLineEdit : undefined} />
-                  </div>
-                  {mapInitially && map && <aside className="sa-inline-map">
-                    <MapBoundary key={day.routeId}>
-                      <ProposedRouteMap stops={map.stops} roads={map.legs} clock={clock}
-                        onStopSelect={stop => focusRouteStop(timeline.current, stop)}
-                        onRetry={dismiss} mapId={'elastic-review-inline-' + day.routeId} />
-                    </MapBoundary>
-                  </aside>}
-                </div>
+                <Timeline day={day} newlyAddedIds={option?.included.filter(id => !labels?.existing.includes(id))}
+                  onEditDeparture={timingControl && !busy && !expired
+                    ? () => setShowDayTiming(value => !value)
+                    : undefined}
+                 onTimelineEdit={canEditLine ? openLineEdit : undefined} />
 
                 {showDayTiming && timingControl && (
                   <div className="mt-3 rounded-lg border bg-white p-3">
@@ -472,8 +472,9 @@ export function ElasticExactReview({
         {expired && <p role="alert">Review expired. Return to the preview to check the current route again.</p>}
         {error && <p role="alert">{error}</p>}
         <Button variant="outline" disabled={busy} onClick={dismiss}>
-          Back to options
+          AI Route Combinations
         </Button>
+        {onDiscardDraft && <Button type="button" variant="ghost" disabled={busy} onClick={onDiscardDraft}>Discard draft</Button>}
         {manual && (
           <Button variant="outline" disabled={busy} onClick={manual}>
             Edit manually

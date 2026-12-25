@@ -26,9 +26,8 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
     setAdvice(undefined);
     setUseAdvice(false);
     setError('');
-    // Version 0 has no previous requests to restore. Every saved edit, even a
-    // final deselection, issues a new preview after the mutation queue drains.
-    if (paused || !id || !hash || draftVersion == null || (!draftVersion && !lunchOnly)) return;
+    // Verify the saved itinerary even before the first hotspot selection.
+    if (paused || !id || !hash || draftVersion == null) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
@@ -78,11 +77,12 @@ export function useElasticPreview(plan: number, route: number, mode: ElasticMode
     preview: displayed,
     option: displayed?.options.find(item => item.optionId === (choice ?? displayed.recommendedOptionId)),
     choose: setChoice,
+    adoptOptimization: (result: ElasticPreviewResponse, optionId: string) => { setPreview(result); setChoice(optionId); setAdvice(undefined); setUseAdvice(false); },
     recommendation,
     showingAdvice: useAdvice,
     showAdvice: (value: boolean) => { setUseAdvice(value); setChoice(undefined); },
     error,
-    checking: !paused && (Boolean(draftVersion) || lunchOnly) && !matches && !error,
+    checking: !paused && draftVersion != null && Boolean(id) && Boolean(hash) && !matches && !error,
     compare: () => setSearch(prev => ({ ...prev, round: prev.round + 1, alternatives: true })),
     retry: () => setSearch(prev => ({ ...prev, round: prev.round + 1, deeper: true })),
   };
