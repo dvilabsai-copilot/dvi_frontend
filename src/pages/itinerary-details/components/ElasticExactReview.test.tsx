@@ -36,7 +36,7 @@ it('shows the exact visit change and leaves the itinerary alone when returning t
   render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, legacyRetiming: retiming, required }}
     confirm={confirm} dismiss={back} busy={false} /></DialogContent></Dialog>);
   expect(screen.queryByRole('button', { name: /keep saved visit time|reconsider/i })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to options' }));
+  fireEvent.click(screen.getByRole('button', { name: 'AI Route Combinations' }));
   expect(back).toHaveBeenCalledOnce();
   expect(confirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
