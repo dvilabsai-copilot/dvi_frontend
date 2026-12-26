@@ -107,6 +107,14 @@ export function useElasticSmartAdd(plan: number, route: number) {
     setReloadVersion(n => n + 1);
   }
 
+  // Refresh a preview without discarding any queued user edits.
+  function refreshPreviewDraft() {
+    if (running.current || queue.current.length || discarded.current || discarding || loading) return false;
+    setLoading(true);
+    setReloadVersion(n => n + 1);
+    return true;
+  }
+
   async function discard() {
     const saved = current.current;
     if (!saved || running.current || discarding || queue.current.length) return false;
@@ -139,7 +147,7 @@ export function useElasticSmartAdd(plan: number, route: number) {
       setOffset(0);
     },
     setSearch: (value: string) => { setSearch(value); setOffset(0); },
-    setOffset, edit, reload, discard,
+    setOffset, edit, reload, refreshPreviewDraft, discard,
     toggle(venueId: number) {
       const queued = queue.current.flatMap(item => item.actions);
       const active = optimisticElasticOrder(current.current, queued);

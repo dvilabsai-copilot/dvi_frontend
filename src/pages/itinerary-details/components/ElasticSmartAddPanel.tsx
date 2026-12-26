@@ -1,9 +1,11 @@
+import { roadTotal as savedRoadTotal } from '../utils/smartAddTime';
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X, BedDouble, CalendarDays, Clock3, ChevronRight, PlusCircle, Map as MapIcon, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { StayVenue } from '@/services/smartAdd';
-import { Changes, Gallery, Photo, Timeline } from './SmartPlan';
+import { elasticCatalogueCheckbox } from '../utils/elasticCatalogueCheckbox';
+import { Changes, Gallery, Photo, Timeline, SavedTimeline } from './SmartPlan';
 import { comparisonCards, comparisonChoices, dateLabel, duration, restoredVisits, status, visits, visitTime, type Labels } from '../utils/smartPlanFacts';
 import { Evidence, ManualControls, Tip, type ExtraNightEvidence } from './SmartPlanControls';
 import { NightChoice, NightReview } from './SmartNight';
@@ -14,7 +16,8 @@ import { clock } from '../utils/smartAddTime';
 import { useElasticPreview } from '../hooks/useElasticPreview';
 import { ProposedRouteMap } from './ProposedRouteMap';
 import { routeMap } from '../utils/elasticRouteMap';
-import { ElasticExactReview } from './ElasticExactReview';
+import { ElasticExactReview, DayRouteSummary, MapBoundary } from './ElasticExactReview';
+import { SavedMap } from './SmartAddTimeline';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
 import type {
   ElasticConfirmInput,
@@ -133,6 +136,31 @@ export function ElasticSmartAddPanel({
 
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState('');
+  // One automatic refresh per failed preview sequence, never an unbounded retry loop.
+  const automaticDraftRecovery = useRef<string>();
+  const draftRecoveryScope = JSON.stringify([plan, route, editor.mode]);
+  useEffect(() => {
+    if (planner.preview && !planner.error) {
+      automaticDraftRecovery.current = undefined;
+      return;
+    }
+    if (!/The saved route or Smart Add draft changed/i.test(planner.error) ||
+        editor.loading || editor.pending || editor.error || editor.discarding ||
+        automaticDraftRecovery.current === draftRecoveryScope) return;
+    if (editor.refreshPreviewDraft()) {
+      automaticDraftRecovery.current = draftRecoveryScope;
+      setReviewError('');
+    }
+  }, [planner.error, planner.preview, editor.loading, editor.pending, editor.error,
+      editor.discarding, editor.refreshPreviewDraft, draftRecoveryScope]);
+  const retrySmartAddPreview = () => {
+    if (editor.pending || editor.loading) return;
+    if (/The saved route or Smart Add draft changed/i.test(planner.error || reviewError)) {
+      setReviewError('');
+      if (editor.refreshPreviewDraft()) return;
+    }
+    planner.retry();
+  };
   const [expiredOption, setExpiredOption] = useState<string>();
   const [usage, setUsage] = useState(false);
   const [routeMapRequest, setRouteMapRequest] = useState<RouteMapRequest>();
@@ -155,7 +183,7 @@ export function ElasticSmartAddPanel({
     review?.stateHash === editor.draft?.stateHash
       ? review
       : undefined;
-  const baselineDay = selectedOption?.status !== 'provisional' ? selectedOption?.days.find(d => d.routeId === visible) ?? selectedOption?.days[0] : undefined;
+  const baselineDay = selectedOption?.status !== 'provisional' && !previewExpired && !editor.pending ? selectedOption?.days.find(d => d.routeId === visible) : undefined;
   const baseline = selectedOption && baselineDay && !previewExpired && !editor.pending ? {days: selectedOption.days, required: []} : undefined;
   const timelineScope = JSON.stringify([plan, route, editor.mode, editor.draft?.id, lunchOnly]);
   const [lastVerified, setLastVerified] = useState<{scope: string; review: ElasticReviewResponse}>();
@@ -163,7 +191,9 @@ export function ElasticSmartAddPanel({
     if (exact && !previewExpired) setLastVerified(previous => previous?.scope === timelineScope && previous.review === exact ? previous : {scope: timelineScope, review: exact});
   }, [exact, previewExpired, timelineScope]);
   const retained = lastVerified?.scope === timelineScope ? lastVerified.review : undefined;
-  const displayDay = baselineDay ?? retained?.days.find(d => d.routeId === visible) ?? retained?.days[0];
+  const displayDay = baselineDay ?? retained?.days.find(d => d.routeId === visible);
+  const savedFallback = !displayDay ? open?.beforeDays.find(d => d.routeId === visible) : undefined;
+  const viewingUnchangedSavedDay = !lunchOnly && !!editor.draft && !editor.draft.requests.length && !editor.draft.timeline?.length;
   const showingRetained = !baselineDay && !!displayDay;
   const unchanged = /does not change the saved itinerary/i.test(reviewError);
   function detourButton(venueId: number, reason: string, place: string, group = false) {
@@ -545,9 +575,12 @@ export function ElasticSmartAddPanel({
                 <Venue
                   key={item.id}
                   item={item}
-                  checked={newIds.includes(item.id) || confirmed.includes(item.id)}
-                  disabled={blocked || picking || (selected.includes(item.id) && !newIds.includes(item.id)) ||
-                    (!selected.includes(item.id) && (!item.requestable || capacity <= 0))}
+                  {...elasticCatalogueCheckbox({
+                    selected: selected.includes(item.id), newRequest: newIds.includes(item.id),
+                    confirmed: confirmed.includes(item.id), savedInScope: labels.existing.includes(item.id),
+                    keepAll: !!editor.draft?.keepAll, blocked: blocked || picking,
+                    requestable: item.requestable, capacity,
+                  })}
                   toggle={() => { setLunchOnly(false); editor.toggle(item.id); }}
                 />
               ))}
@@ -786,8 +819,7 @@ export function ElasticSmartAddPanel({
                       </div>
                     )}
 
-                    {(editor.loading || editor.pending ||
-                      planner.checking || reviewing) && (
+                    {(editor.loading || (!editor.error && (editor.pending || planner.checking || reviewing))) && (
                       <p role="status" className="sa-notice">
                         Checking the latest itinerary and route...
                       </p>
@@ -796,7 +828,7 @@ export function ElasticSmartAddPanel({
                     {planner.error && (
                       <p role="alert">
                         {planner.error}
-                        <Button variant="link" onClick={planner.retry}>
+                        <Button variant="link" onClick={retrySmartAddPreview}>
                           Retry
                         </Button>
                       </p>
@@ -815,8 +847,13 @@ export function ElasticSmartAddPanel({
                       </p>
                     )}
 
+                    {savedFallback && <DayRouteSummary day={savedFallback} count={savedFallback.timeline.filter(row => row.kind === 'Visit').length} km={savedRoadTotal(savedFallback,'km')} driving={savedRoadTotal(savedFallback,'road')} verified={false} note="Saved itinerary"/>}
                     <div className="sa-card">
                       <div className="sa-line"><h3>Finalized Timeline</h3>
+                        {savedFallback && <><span>Visits {duration(savedFallback.timeline.filter(row => row.kind === 'Visit').reduce((sum,row)=>sum+Math.max(0,row.end-row.start),0))} · Drive {savedRoadTotal(savedFallback,'road') == null ? '—' : duration(savedRoadTotal(savedFallback,'road')!)} · {savedRoadTotal(savedFallback,'km')?.toFixed(2) ?? '—'} km</span>
+                          <Button type="button" className="ml-auto shrink-0" variant="outline" disabled={lunchOnly || blocked || reviewing || planner.checking || editor.pending || !!savedFallback.protectedBy.length} onClick={() => { automaticReviewKey.current = undefined; planner.retry(); }}><Sparkles size={16}/> Optimize Route</Button>
+                          <Button type="button" className="shrink-0" variant="outline" onClick={() => setBaselineMap(true)}>Show map for Day {savedFallback.day}</Button></>}
+
                         {displayDay && <><span>Drive {duration(displayDay.roadMinutes)} · {displayDay.roadKm.toFixed(2)} km</span>
                           <Button variant="outline" disabled={lunchOnly || !baseline || showingRetained || blocked || reviewing || planner.checking || !!previewExpired || schedulingConflict} onClick={optimizeRoute}> <Sparkles size={16}/> Optimize Route</Button>
                           <Button variant="outline" onClick={() => setBaselineMap(true)}>Show map for Day {displayDay.day}</Button></>}
@@ -834,10 +871,17 @@ export function ElasticSmartAddPanel({
                   </div>
                 )}
 
-                      {!displayDay && (planner.checking || reviewing || editor.pending || editor.loading
+                      {savedFallback && <>
+                        <p role="status">Saved itinerary · no new route has been verified. Your existing visits are unchanged.</p>
+                        <div className="sa-line mt-2 mb-2"><Button variant="outline" size="sm" disabled title="Verify route before editing lunch">{savedFallback.timeline.some(row => /lunch/i.test(row.kind+' '+row.name)) ? 'Remove lunch break' : 'Add lunch break'}</Button><Button variant="outline" size="sm" disabled>Reset timeline edits</Button></div>
+                        {baselineMap && <Dialog open onOpenChange={setBaselineMap}><DialogContent hideClose data-smart-add-fullscreen-map overlayClassName="z-[1110] bg-black/55" className="z-[1111] flex h-[94dvh] w-[96vw] max-w-none flex-col gap-3 overflow-hidden rounded-xl p-4 sm:p-5"><div className="flex shrink-0 items-center justify-between gap-3 border-b pb-3"><div><DialogTitle>Route map · Day {savedFallback.day}</DialogTitle><DialogDescription>Saved route</DialogDescription></div><Button type="button" variant="outline" onClick={()=>setBaselineMap(false)}>Close map ✕</Button></div><div className="min-h-0 flex-1 overflow-auto overscroll-contain"><MapBoundary key={savedFallback.routeId}><SavedMap key={savedFallback.routeId} plan={plan} route={savedFallback.routeId} initiallyShown hideToggle/></MapBoundary></div></DialogContent></Dialog>}
+                        <SavedTimeline day={savedFallback}/>
+                        {savedFallback.protectedBy.map((reason,i) => <p key={i} className="sa-notice">{reason}</p>)}
+                      </>}
+                      {!displayDay && !savedFallback && (planner.checking || reviewing || editor.pending || editor.loading
                         ? <SmartAddLoadingSkeleton />
                         : <p role="status">A verified timeline is not available yet.</p>)}
-                      {!schedulingConflict && !planner.checking && !reviewing && !editor.pending && !editor.loading && (
+                      {!viewingUnchangedSavedDay && !schedulingConflict && !planner.checking && !reviewing && !editor.pending && !editor.loading && (
                         <Button variant="outline" disabled={blocked} onClick={() => {
                           automaticReviewKey.current = undefined;
                           planner.retry();
@@ -845,7 +889,7 @@ export function ElasticSmartAddPanel({
                       )}
                     </div>
 
-                    {!schedulingConflict && selectedPreview && !canReview &&
+                    {!viewingUnchangedSavedDay && !schedulingConflict && selectedPreview && !canReview &&
                       !reviewing && !editor.pending && (
                       <p className="sa-notice">
                         Open the route options if no verified
@@ -1071,14 +1115,14 @@ export function ElasticSmartAddPanel({
               {planner.error && (
                 <p role="alert">
                   {planner.error}{' '}
-                  <Button variant="link" onClick={planner.retry}>
+                  <Button variant="link" onClick={retrySmartAddPreview}>
                     Retry
                   </Button>
                 </p>
               )}
               {previewExpired && (
                 <p role="status" className="sa-notice">
-                  This comparison expired. <Button variant="link" onClick={planner.retry}>Check the latest routes</Button>
+                  This comparison expired. <Button variant="link" onClick={retrySmartAddPreview}>Check the latest routes</Button>
                 </p>
               )}
               {selectedPreview && (
@@ -1088,7 +1132,7 @@ export function ElasticSmartAddPanel({
                       {selectedPreview.coverage === 'limited'
                         ? 'Search incomplete. Other routes may fit.'
                         : 'Some road or venue evidence is missing.'}
-                      <Button variant="link" onClick={planner.retry}>
+                      <Button variant="link" onClick={retrySmartAddPreview}>
                         Check again
                       </Button>
                     </p>

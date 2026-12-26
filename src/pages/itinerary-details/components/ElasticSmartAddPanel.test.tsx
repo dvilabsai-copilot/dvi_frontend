@@ -1,3 +1,29 @@
+async function openRouteCombinations() {
+  if (screen.queryByRole('dialog', { name: /Why it doesn/ })) return;
+  if (screen.queryByRole('region', { name: /Option 1/ })) return;
+  await waitFor(() => {
+    const popup = screen.queryByRole('dialog', {
+      name: 'Hotspot availability'
+    });
+    const buttons = popup
+      ? within(popup).queryAllByRole('button', {
+          name: 'AI Route Combinations'
+        })
+      : screen.queryAllByRole('button', {
+          name: 'AI Route Combinations'
+        });
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons[0]).toBeEnabled();
+  });
+
+  const popup = screen.queryByRole('dialog', {
+    name: 'Hotspot availability'
+  });
+  const scope = popup ? within(popup) : screen;
+  fireEvent.click(scope.getAllByRole('button', {
+    name: 'AI Route Combinations'
+  })[0]);
+}
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -72,6 +98,7 @@ it('shows inserted and restored hotspots alongside the removed visit before Appl
       today.stops[1],
     ] }],
   }]);
+  await openRouteCombinations();
   const option = within(await screen.findByRole('region', { name: /Option 1/ }));
   expect(await option.findByText(/This plan skips Alagar Koyil/)).toBeVisible();
   expect(option.getByText(/Insert Thiruparankundram Murugan Temple/)).toBeVisible();
@@ -80,6 +107,7 @@ it('shows inserted and restored hotspots alongside the removed visit before Appl
 
 it('opens the clicked option map in a separate popup and preserves the selected option', async () => {
   const commit = showPanel([current, timing]);
+  await openRouteCombinations();
   const first = await screen.findByRole('region', { name: /Option 1/ });
   await within(first).findByRole('button', { name: 'Show Map for Option 1' });
   expect(within(first).getByRole('radio')).toBeChecked();
@@ -92,8 +120,9 @@ it('opens the clicked option map in a separate popup and preserves the selected 
   expect(commit).not.toHaveBeenCalled();
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(within(first).getByRole('radio')).toBeChecked();
-  expect(await screen.findByRole('button', { name: 'Show map for Day 1' })).toBeVisible();
-  expect(screen.getByRole('figure', { name: 'Proposed route map' })).toBeVisible();
+  await openRouteCombinations();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show Map for Option 1' }));
+  expect(await screen.findByRole('figure', { name: 'Proposed route map' })).toBeVisible();
 });
 
 it('shows the verified extra-night route in the sidebar even when the current-hours preview found no route', async () => {
@@ -101,6 +130,7 @@ it('shows the verified extra-night route in the sidebar even when the current-ho
   let finish!: (result: NightPreview) => void;
   vi.mocked(elasticSmartAdd.night).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const commit = showPanel([]);
+  await openRouteCombinations();
   const sidebar = await screen.findByRole('complementary', { name: 'Route feasibility and changes' });
   expect(await within(sidebar).findByText('No route found')).toBeVisible();
   const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
@@ -139,6 +169,7 @@ it('shows the extra-night check failure without losing the ordinary route eviden
   vi.mocked(elasticSmartAdd.open).mockResolvedValueOnce({ ...opened(), manualEditing: true });
   vi.mocked(elasticSmartAdd.night).mockResolvedValueOnce({ reason: 'The selected room is unavailable.' });
   showPanel([current]);
+  await openRouteCombinations();
   const sidebar = await screen.findByRole('complementary', { name: 'Route feasibility and changes' });
   expect(await within(sidebar).findByText('Feasible')).toBeVisible();
   const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
@@ -172,6 +203,7 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
     reasons: [{ venueId: 10, code: 'NO_FIT', reason }],
     detourDays: [{ venueId: 10, routes: [{ routeId: 22, day: 1, date: '2026-12-20' }] }],
   });
+  await openRouteCombinations();
   const open = await screen.findByRole('button', { name: 'Show Map for Photo View Point' });
   fireEvent.click(open);
   const popup = await screen.findByRole('dialog', { name: /Why it doesn’t fit/ });
@@ -182,16 +214,17 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
   expect(within(figure).getByText('Photo View Point', { selector: 'svg text', exact: true })).toBeVisible();
   const requestedStop = within(figure).getByRole('group', { name: 'Requested detour stop' });
   expect(within(requestedStop).getByText('Photo View Point', { exact: true })).toBeVisible();
-  expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
+  expect(within(popup).getByText('Airport', { exact: true, selector: 'p' })).toBeVisible();
   fireEvent.click(within(popup).getByRole('button', { name: 'Zoom to detour' }));
-  expect(within(popup).queryByText('Airport', { exact: true })).toBeNull();
+  expect(within(popup).queryByText('Airport', { exact: true, selector: 'p' })).toBeNull();
   expect(within(figure).getByText('Photo View Point', { selector: 'svg text', exact: true })).toBeVisible();
   fireEvent.click(within(popup).getByRole('button', { name: 'Show whole route' }));
-  expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
+  expect(within(popup).getByText('Airport', { exact: true, selector: 'p' })).toBeVisible();
   expect(elasticSmartAdd.detour).toHaveBeenCalledWith(12, 22, 'preview', 22, 10, expect.any(AbortSignal));
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(screen.queryByRole('dialog', { name: /Why it doesn’t fit/ })).toBeNull();
   fireEvent.click(open);
+  await openRouteCombinations();
   expect(await screen.findByRole('dialog', { name: /Why it doesn’t fit/ })).toBeVisible();
   expect(commit).not.toHaveBeenCalled();
 });
@@ -208,6 +241,7 @@ it('shows the measured conflict for the requested group in the map popup', async
   });
   showPanel([], { reasons: [{ venueId: 10, code: 'GROUP_CONFLICT', reason }],
     detourDays: [{ venueId: 10, routes: [{ routeId: 22, day: 1, date: '2026-12-20' }] }] });
+  await openRouteCombinations();
   fireEvent.click(await screen.findByRole('button', { name: 'Show Map for Photo View Point' }));
   const popup = await screen.findByRole('dialog', { name: /Why the group doesn’t fit/ });
   expect(await within(popup).findByText(/13:45–17:13 · 208 min with buffers · 129.2 km/)).toBeVisible();
@@ -216,8 +250,10 @@ it('shows the measured conflict for the requested group in the map popup', async
 
 it('offers the map shortcut only for reviewable route cards', async () => {
   showPanel([current, { ...timing, status: 'provisional' }]);
+  await openRouteCombinations();
   expect(await screen.findByRole('button', { name: 'Show Map for Option 1' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Show Map for Option 2' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show Map for Option 1' }));
   expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'current', expect.anything(), expect.anything());
 });
 
@@ -227,6 +263,7 @@ it('names the saved visit restored by Option 2 and opens a review before any sav
     { ...current, removed: [{ routeId: 22, rowId: 121, venueId: 12, name: 'Museum', source: 'auto', reason: 'Time required' }] },
     { ...timing, days: [{ ...morning, stops: [kept, ...morning.stops] }] },
   ]);
+  await openRouteCombinations();
   const option = within(await screen.findByRole('region', { name: /Option 2/ }));
   expect((await option.findByText('Restored from Option 1:')).parentElement).toHaveTextContent('Museum');
   fireEvent.click(option.getByRole('button', { name: 'Apply New Timing' }));
@@ -234,3 +271,17 @@ it('names the saved visit restored by Option 2 and opens a review before any sav
   expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'early', expect.anything(), expect.any(AbortSignal));
   expect(commit).not.toHaveBeenCalled();
 });
+
+
+if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: function () { this.setAttribute('open', ''); },
+  });
+}
+if (typeof HTMLDialogElement.prototype.close !== 'function') {
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value: function () { this.removeAttribute('open'); },
+  });
+}
