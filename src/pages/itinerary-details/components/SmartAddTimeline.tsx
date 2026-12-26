@@ -11,12 +11,13 @@ const duration = (m: number) => (m < 0 ? "−" : "") + Math.floor(Math.abs(m) / 
 const distance = (km: number | null) => km == null ? "—" : km.toFixed(2) + " km";
 const money = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR" });
 
-function SavedMap({
-  plan, route, initiallyShown = false, onStopSelect
+export function SavedMap({
+  plan, route, initiallyShown = false, hideToggle = false, onStopSelect
 }: {
   plan: number;
   route: number;
   initiallyShown?: boolean;
+  hideToggle?: boolean;
   onStopSelect?: (stop: MapStop) => void;
 }) {
   const [shown, setShown] = useState(initiallyShown);
@@ -36,7 +37,7 @@ function SavedMap({
     return () => controller.abort();
   }, [plan, route, shown, attempt]);
   return <>
-    <Button variant="outline" aria-expanded={shown} onClick={()=>setShown(!shown)}>{shown?'Hide map':'Show map'}</Button>
+    {!hideToggle && <Button variant="outline" aria-expanded={shown} onClick={()=>setShown(!shown)}>{shown?'Hide map':'Show map'}</Button>}
     {shown && (failed ? <Button variant="link" onClick={()=>retry(n=>n+1)}>Map unavailable. Retry</Button> :
       result?.routeId === route ? <ProposedRouteMap saved expanded={!onStopSelect} onStopSelect={onStopSelect} stops={result.stops} roads={result.roads}
         mapId={'saved-'+route} clock={clock} onRetry={()=>retry(n=>n+1)} /> : <span role="status">Loading route…</span>)}

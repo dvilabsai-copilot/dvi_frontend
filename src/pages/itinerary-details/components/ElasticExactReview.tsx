@@ -92,6 +92,35 @@ function approvalLabel(approval: ElasticApproval, review: ElasticReviewResponse,
 
 const money = (value: number) => value.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 
+export function DayRouteSummary({day, count, km, driving, verified, detail, note}: {day: {day:number; date?:string; pickup?:string; destination?:string}; count:number; km:number|null; driving:number|null; verified:boolean; detail?:string; note?:string}) { return (
+            <div className="rounded-xl border bg-white p-3 space-y-3" aria-label="Selected day route summary">
+              <div className="flex flex-wrap items-center gap-2">
+                <CalendarDays className="h-5 w-5 text-violet-700" />
+                <strong>Day {day.day}{dateLabel(day.date) ? ' · ' + dateLabel(day.date) : ''}</strong>
+                <div className="ml-auto flex flex-wrap gap-2">
+                  {verified ? <><small className="rounded-full bg-green-100 px-2 py-1 text-green-800">Roads checked</small><small className="rounded-full bg-green-100 px-2 py-1 text-green-800">Arrival checked</small></> : <small className="rounded-full bg-amber-100 px-2 py-1 text-amber-900">Saved · verification pending</small>}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-t pt-3">
+                <MapPin className="h-5 w-5 shrink-0 text-violet-700" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-slate-500">Starting location</div>
+                  <strong className="break-words">{day.pickup ?? 'Pickup not available'}</strong>
+                </div>
+                <span aria-hidden="true" className="text-xl text-violet-700">→</span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-slate-500">Ending location</div>
+                  <strong className="break-words">{day.destination ?? 'Destination not available'}</strong>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
+                <span>{count} hotspots · {km == null ? "—" : km.toFixed(2)} km · {driving == null ? "—" : duration(driving)} driving</span>
+                <small className="text-slate-500">{detail}</small>
+                <small className="text-slate-500">{note}</small>
+              </div>
+            </div>
+); }
+
 export function ElasticExactReview({
   review,
   confirm,
@@ -220,33 +249,7 @@ export function ElasticExactReview({
       <div className="sa-scroll">
         {day && (
           <>
-            <div className="rounded-xl border bg-white p-3 space-y-3" aria-label="Selected day route summary">
-              <div className="flex flex-wrap items-center gap-2">
-                <CalendarDays className="h-5 w-5 text-violet-700" />
-                <strong>Day {day.day}{dateLabel(day.date) ? ' · ' + dateLabel(day.date) : ''}</strong>
-                <div className="ml-auto flex flex-wrap gap-2">
-                  <small className="rounded-full bg-green-100 px-2 py-1 text-green-800">Roads checked</small>
-                  <small className="rounded-full bg-green-100 px-2 py-1 text-green-800">Arrival checked</small>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 border-t pt-3">
-                <MapPin className="h-5 w-5 shrink-0 text-violet-700" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs text-slate-500">Starting location</div>
-                  <strong className="break-words">{day.pickup ?? 'Pickup not available'}</strong>
-                </div>
-                <span aria-hidden="true" className="text-xl text-violet-700">→</span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs text-slate-500">Ending location</div>
-                  <strong className="break-words">{day.stops.find(stop => stop.kind === 'end')?.name ?? day.destination ?? 'Destination not available'}</strong>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
-                <span>{visits(day).length} hotspots · {day.roadKm.toFixed(2)} km · {duration(day.roadMinutes)} driving</span>
-                <small className="text-slate-500">{total} places across {review.days.length} reviewed {review.days.length === 1 ? 'day' : 'days'}</small>
-                <small className="text-slate-500">{option?.legacyRetiming ? 'Saved visit rescheduled' : option?.timeChanges.length ? 'Adjusted hours' : option?.omitted.length ? 'Partial plan' : 'Selected route'}</small>
-              </div>
-            </div>
+            <DayRouteSummary day={{...day, destination: day.stops.find(stop => stop.kind === 'end')?.name ?? day.destination}} count={visits(day).length} km={day.roadKm} driving={day.roadMinutes} verified detail={`${total} places across ${review.days.length} reviewed ${review.days.length === 1 ? 'day' : 'days'}`} note={option?.legacyRetiming ? 'Saved visit rescheduled' : option?.timeChanges.length ? 'Adjusted hours' : option?.omitted.length ? 'Partial plan' : 'Selected route'}/>
             {review.days.length > 1 && (
               <nav className="sa-line">
                 {review.days.map((d, i) => (
