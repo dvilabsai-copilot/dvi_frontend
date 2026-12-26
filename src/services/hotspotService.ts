@@ -336,12 +336,12 @@ export const hotspotService = {
     }));
   },
 
-  async getHotspotForm(hotspotId: string, signal?: AbortSignal): Promise<FormGetResponse> {
-    return api(`/hotspots/${hotspotId}/form`, { signal });
+  async getHotspotForm(hotspotId: string, signal?: AbortSignal, includeOptions = true): Promise<FormGetResponse> {
+    return api(`/hotspots/${hotspotId}/form${includeOptions ? "" : "?includeOptions=false"}`, { signal });
   },
 
-  async getFormOptions() {
-    return api("/hotspots/form-options");
+  async getFormOptions(signal?: AbortSignal) {
+    return api("/hotspots/form-options", { signal });
   },
 
   // ===================== UPDATED: saveHotspot (fixes for timings/parking/gallery) =====================

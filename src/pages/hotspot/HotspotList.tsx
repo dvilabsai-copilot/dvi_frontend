@@ -251,6 +251,12 @@ function HotspotPriorityInput({
 }
 
 export default function HotspotList() {
+  // Warm shared form options without blocking the hotspot list.
+  useEffect(() => {
+    void hotspotService.getFormOptions().catch(() => {
+      // The edit form will retry if preloading fails.
+    });
+  }, []);
   const navigate = useNavigate();
   const location = useLocation();
 

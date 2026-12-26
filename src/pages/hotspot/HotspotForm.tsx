@@ -134,6 +134,8 @@ export default function HotspotForm() {
   }>({ types: [], locations: [], vehicleTypes: [] });
 
   const [loading, setLoading] = useState(false);
+  const [optionsReadyKey, setOptionsReadyKey] = useState<string | null>(null);
+  const optionsReady = optionsReadyKey === location.key;
   // Persist after a successful master save: a subsequent upload failure must not
   // create a duplicate hotspot when the user clicks Save again.
   const savedHotspotIdRef = useRef<number | null>(null);
@@ -185,8 +187,11 @@ useEffect(() => {
 }, [specialOpeningDates, specialOpeningDatesStorageKey]);
 
 useEffect(() => {
-  loadOptions();
-}, []);
+    const controller = new AbortController();
+    setOptionsReadyKey(null);
+    void loadOptions(controller.signal);
+    return () => controller.abort();
+  }, [id, location.key]);
 
   useEffect(() => {
     savedHotspotIdRef.current = null;
@@ -203,25 +208,29 @@ useEffect(() => {
     return () => controller.abort();
   }, [id, isEdit]);
 
-  async function loadOptions() {
+  async function loadOptions(signal: AbortSignal) {
     try {
-      const j = await hotspotService.getFormOptions();
+      const j = await hotspotService.getFormOptions(signal);
+      if (signal.aborted) return;
+      setOptionsReadyKey(location.key);
       setOptions({
         types: j.hotspotTypes || [],
         locations: j.locations || [],
         vehicleTypes: j.vehicleTypes || [],
       });
     } catch {
-      toast.error("Failed to load options");
+      if (!signal.aborted) toast.error("Failed to load options. Refresh to retry.");
     }
   }
 
   async function loadEdit(hotspotId: string, signal: AbortSignal) {
     try {
       setLoading(true);
-      const j = await hotspotService.getHotspotForm(hotspotId, signal);
+      const j = await hotspotService.getHotspotForm(hotspotId, signal, false);
       if (signal.aborted) return;
       const p = j.payload;
+
+
       const initial: Partial<HotspotFormData> = {
         id: p.id,
         name: p.hotspot_name,
@@ -392,6 +401,10 @@ useEffect(() => {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!optionsReady) {
+      toast.error("Please wait for hotspot options to load.");
+      return;
+    }
     if (loading || timingSaveLock.current) return;
     if (!isEdit && !hotspotAi.priorityConfirmed) {
       toast.error("Review and confirm the hotspot priority before saving.");
@@ -656,7 +669,7 @@ function handleDeleteSpecialDate(id: number) {
         })
       : navigate,
     timingSaving, saveOpeningHoursOnly,
-    isEdit, editReady, form, setForm, options, loading, hotspotAi,
+    isEdit, editReady, form, setForm, options, optionsReady, loading, hotspotAi,
     useExistingHotspot: fitHereReturn ? returnToFitHere : undefined,
     locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput,
     setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef,
