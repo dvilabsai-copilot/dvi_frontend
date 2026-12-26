@@ -3,6 +3,7 @@ import { ArrowRight, Car, Landmark, MapPin, Utensils } from 'lucide-react';
 import { hotspotService } from '@/services/hotspotService';
 import type { ElasticPreviewDay, ElasticTimelineField } from '@/services/elasticSmartAddContract';
 import { clock } from '../utils/smartAddTime';
+import type { StayDay } from '@/services/smartAdd';
 import {
   dateLabel,
   duration,
@@ -237,4 +238,23 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, photos, newlyAd
       })}
     </ol>
   );
+}
+
+/** Saved rows are displayed as recorded, not converted into verified route legs. */
+export function SavedTimeline({ day }: { day: StayDay }) {
+  return <>
+    <ol className="sa-rail" aria-label={'Saved timeline for Day ' + day.day}>
+      <li><time>{clock(day.start)}</time><strong>Start · {day.pickup}</strong></li>
+      {[...day.timeline].sort((a,b) => a.start-b.start || a.end-b.end).map((row,i) =>
+        <li key={i} className={row.kind === 'Drive' ? 'sa-drive' : undefined}>
+          <time>{clock(row.start)}–{clock(row.end)}</time>
+          {row.kind === 'Drive' && <Car size={16}/>}
+          <strong>{row.name}</strong>
+          {row.km != null && <small>{row.km.toFixed(2)} km</small>}
+          {row.road != null && <small>{duration(row.road)} drive</small>}
+        </li>)}
+      <li><time>{day.arrival == null ? '—' : clock(day.arrival)}</time><strong>End · {day.destination}</strong></li>
+    </ol>
+    {day.warnings.map((warning,i) => <p key={i} className="sa-notice">{warning}</p>)}
+  </>;
 }
