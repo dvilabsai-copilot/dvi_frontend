@@ -1,6 +1,7 @@
 import { roadTotal as savedRoadTotal } from '../utils/smartAddTime';
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, X, BedDouble, CalendarDays, Clock3, ChevronRight, PlusCircle, Map as MapIcon, Search } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Sparkles, X, BedDouble, CalendarDays, Clock3, ChevronRight, PlusCircle, Plus, Map as MapIcon, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import type { StayVenue } from '@/services/smartAdd';
@@ -98,14 +99,20 @@ export function ElasticSmartAddPanel({
   day,
   close,
   workflow,
+  initialSearch = '',
+  createdHotspotId,
 }: {
   plan: number;
   route: number;
   day: number;
   close: () => void;
   workflow: SmartWorkflow;
+  initialSearch?: string;
+  createdHotspotId?: number;
 }) {
-  const editor = useElasticSmartAdd(plan, route);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const editor = useElasticSmartAdd(plan, route, initialSearch);
   const [lunchOnly, setLunchOnly] = useState(false);
   const planner = useElasticPreview(
     plan,
@@ -585,6 +592,18 @@ export function ElasticSmartAddPanel({
                 />
               ))}
               {!open.catalogue.length && <p>No places found.</p>}
+              {!open.catalogue.length && !editor.loading && (
+                <Button type="button" variant="outline" disabled={blocked || editor.pending}
+                  onClick={() => navigate('/hotspots/new', { state: { dviSmartAddReturn: {
+                    returnTo: location.pathname + location.search, planId: plan, routeId: route,
+                    searchQuery: editor.search.trim(),
+                  } } })}>
+                  <Plus className="mr-2 h-4 w-4" /> Add Hotspot
+                </Button>
+              )}
+              {createdHotspotId && !editor.loading && !open.catalogue.some(item => item.id === createdHotspotId) && (
+                <p role="status">The saved hotspot is not available for this day yet. Check its location and opening hours, then reopen Smart Add.</p>
+              )}
               {open.paging.total > open.paging.limit && (
                 <div className="sa-line">
                   <Button

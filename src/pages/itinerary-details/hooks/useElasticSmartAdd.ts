@@ -14,10 +14,10 @@ export function optimisticElasticOrder(server: ElasticDraft | undefined, pending
 type Queued = { actions: ElasticAction[]; mutationId: string };
 const message = (error: unknown) => error instanceof Error ? error.message : 'Smart Add could not load the itinerary.';
 
-export function useElasticSmartAdd(plan: number, route: number) {
+export function useElasticSmartAdd(plan: number, route: number, initialSearch = '') {
   const scopeKey = `dvi-smart-add-scope:${plan}:${route}`;
   const [mode, setMode] = useState<ElasticMode>(() => sessionStorage.getItem(scopeKey) === 'stay' ? 'stay' : 'day');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [offset, setOffset] = useState(0);
   const [reloadVersion, setReloadVersion] = useState(0);
   const [open, setOpen] = useState<ElasticOpen>();

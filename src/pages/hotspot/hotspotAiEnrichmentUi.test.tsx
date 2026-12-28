@@ -214,6 +214,27 @@ describe("Hotspot Master AI preview", () => {
     expect(screen.getByLabelText(disclaimerLabel)).toHaveValue("My visitor note");
   });
 
+  it("returns a newly saved hotspot to Smart Add without adding it to the itinerary", async () => {
+    auth.role = 3;
+    vi.mocked(hotspotService.previewAiEnrichment).mockRejectedValueOnce(new Error('unavailable'));
+    mount('/hotspots/new', {dviSmartAddReturn: {
+      returnTo: '/itinerary-details/quote', planId: 12, routeId: 22, searchQuery: 'New Museum',
+    }});
+    expect(screen.getByLabelText('Hotspot Name *')).toHaveValue('New Museum');
+    change('Hotspot Location *', 'Mysore');
+    fireEvent.keyDown(screen.getByLabelText('Hotspot Location *'), {key: 'Enter'});
+    await waitFor(() => expect(previewButton()).toBeEnabled());
+    fireEvent.click(previewButton());
+    await screen.findByText(/search failed.*continue manually/);
+    await waitFor(() => expect(screen.getByRole('button', {name: /^Save$/})).toBeEnabled());
+    submit();
+    const returned = await screen.findByLabelText('Restored navigation');
+    expect(returned).toHaveTextContent('"createdId":27');
+    expect(returned).toHaveTextContent('"routeId":22');
+    expect(returned).toHaveTextContent('"hotspotName":"New Museum"');
+    expect(hotspotService.saveHotspot).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the Fit Here city for Travel Expert and returns an existing duplicate without a new save", async () => {
     auth.role = 8;
     vi.mocked(hotspotService.previewAiEnrichment).mockResolvedValue({
