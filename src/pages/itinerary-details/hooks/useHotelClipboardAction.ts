@@ -3103,6 +3103,7 @@ const buildVehicleOnlyDetailedItineraryHtml = (
     details: ItineraryDetailsResponse;
     html: string;
   }>,
+  mode: ItineraryClipboardMode,
 ): string => {
   const showLegHeading =
     legs.length > 1;
@@ -3649,9 +3650,11 @@ distance > 0
   return legs
     .map((leg, index) => {
       const hotspotSection =
-        extractHotspotDetailsSection(
-          leg.html,
-        );
+        mode === "highlights"
+          ? ""
+          : extractHotspotDetailsSection(
+              leg.html,
+            );
 
       /*
        * Preserve the existing hotspot clipboard HTML
@@ -3680,10 +3683,19 @@ const normalizedBody =
        * contain services/transfers but no hotspot.
        */
       const completeBody =
-        restoreMissingServiceDays(
-          normalizedBody,
-          leg.details,
-        );
+        mode === "highlights"
+          ? buildHighlightsFromDays(leg.details.days, {
+              vehicleOnlyBody: true,
+            })
+          : restoreMissingServiceDays(
+              normalizedBody,
+              leg.details,
+            );
+
+      // A Highlights request must never fall back to a detailed itinerary.
+      if (mode === "highlights" && !completeBody.trim()) {
+        throw new Error("Highlights: itinerary route details are unavailable");
+      }
 
       if (!completeBody.trim()) {
         return "";
@@ -3731,6 +3743,7 @@ const normalizedBody =
 };
 const buildVehicleOnlyCompleteClipboardHtml = ({
   legs,
+  mode,
   termsHtml,
   guideActivityHtml,
   specialInstructionsHtml,
@@ -3740,6 +3753,7 @@ const buildVehicleOnlyCompleteClipboardHtml = ({
     details: ItineraryDetailsResponse;
     html: string;
   }>;
+  mode: ItineraryClipboardMode;
   termsHtml: string;
   guideActivityHtml?: string;
   specialInstructionsHtml?: string;
@@ -3763,6 +3777,7 @@ const detailedItineraryHtml =
       details: leg.details,
       html: leg.html,
     })),
+    mode,
   );
 
 const detailedItineraryHeadingHtml = `
@@ -3788,7 +3803,7 @@ const detailedItineraryHeadingHtml = `
           font-weight:700;
         "
       >
-        Detailed Itinerary
+        ${mode === "highlights" ? "Itinerary Plan" : "Detailed Itinerary"}
       </td>
     </tr>
   </table>
@@ -6799,6 +6814,7 @@ const vehicleOnlyCompleteHtml =
   isVehicleOnlyCompleteClipboard
     ? buildVehicleOnlyCompleteClipboardHtml({
         legs: vehicleOnlyClipboardLegs,
+        mode: clipboardType,
         termsHtml:
           vehicleOnlyTermsHtml,
         guideActivityHtml:

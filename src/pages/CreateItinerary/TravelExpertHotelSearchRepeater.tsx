@@ -60,7 +60,7 @@ function AdditionalHotelSearch({ base, previousCheckout, onCheckout, onDates }: 
 const MAX_SEARCH_SECTIONS = 10;
 
 // Used only within the existing Travel Expert Hotel mode gate.
-export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
+export function TravelExpertHotelSearchRepeater(props: HotelSearchProps & { bookingAgentId?: number | null }) {
   const [additionalIds, setAdditionalIds] = useState<number[]>([]);
   const nextId = useRef(1);
   const [stayDates, setStayDates] = useState<Record<number, { start: string; end: string }>>({});
@@ -177,6 +177,7 @@ export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
         searchRequestId={searchRequestId}
         sectionIds={["primary", ...additionalIds.map(String)]}
         snapshots={searchSnapshots}
+        bookingAgentId={props.bookingAgentId}
       />
     </div>
   );
