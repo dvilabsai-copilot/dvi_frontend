@@ -11395,16 +11395,16 @@ const [
                                       "-stay-" +
                                       stayIndex
                                     }
-                                    className="rounded-xl bg-[#f3f7fb] px-3 py-2"
+                                    className="rounded-xl bg-[#e8f5ee] px-2 py-2 ring-1 ring-inset ring-[#a7d7ba]"
                                   >
-                                    <div className="text-[10px] font-extrabold uppercase text-[#60738e]">
+                                    <div className="text-xs font-extrabold uppercase text-[#16803d]">
                                       {
                                         stay.nights
                                       }
                                       N
                                     </div>
 
-                                    <div className="mt-0.5 break-words text-xs font-bold leading-4 text-[#102a56]">
+                                    <div className="mt-0.5 break-words text-xs font-bold leading-4 text-[#14532d]">
                                       {
                                         stay.location
                                       }
@@ -11419,7 +11419,7 @@ const [
                             {displayRouteTitle}
                           </h3>
 
-                          <p className="mt-2 min-h-[40px] break-words text-sm font-medium leading-5 text-[#17477e]">
+                          <p className="mt-2 min-h-[40px] break-words rounded-lg bg-[#e8f5ee] px-1.5 py-1 text-sm font-semibold leading-5 text-[#14532d] ring-1 ring-inset ring-[#a7d7ba]">
                             {displayRouteLabel}
                           </p>
 
