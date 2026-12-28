@@ -1914,7 +1914,7 @@ const canPreviewTrip = window.location.hostname === "staging.dvi.travel" && smar
   !embeddedLeg && !effectiveReadOnly && !isConfirmedItinerary && !isImpersonationBrowserSession() &&
   currentLegVisible && Number(itineraryPreference) !== 1 && !!itinerary.days?.length &&
   !isSwitchingRouteOption && !isApplyingRouteTimeUpdate && !isRebuilding && !isImproving && !smartAdd.busy;
-const improveAction = !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
+const improveAction = roleId !== USER_ROLES.ADMIN && !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
   itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
     <Button type="button" variant="outline" size="sm" disabled={isImproving}
       onClick={() => void improveSightseeingWithAi()}>
@@ -1950,7 +1950,7 @@ travelSections={{
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
   improveSightseeingAction: canPreviewTrip && smartAdd ? <>
-    <WholeTripAction key={smartAdd.plan} ref={tripLauncher} plan={smartAdd.plan} quote={itinerary.quoteId} />
+    <WholeTripAction key={smartAdd.plan} ref={tripLauncher} plan={smartAdd.plan} quote={itinerary.quoteId} hideLauncher={roleId === USER_ROLES.ADMIN} />
     {improveAction}
   </> : improveAction,
   embeddedLeg,

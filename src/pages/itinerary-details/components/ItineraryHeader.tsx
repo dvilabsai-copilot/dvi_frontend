@@ -1,4 +1,5 @@
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import { ItineraryHeader as TravelExpertItineraryHeader } from "./TravelExpertItineraryHeader";
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -89,6 +90,7 @@ setVoucherModal: (open: boolean) => void;
 }
 
 function StagingItineraryHeader(props: ItineraryHeaderProps) {
+ const compactAdmin = getAuthenticatedRoleId() === USER_ROLES.ADMIN;
  const {
   summaryStickyRef,
   itineraryRouteOptions,
@@ -315,8 +317,8 @@ return (
                 <span className="text-[#6c6c6c]">)</span>
               </h1>
               <div className="flex flex-wrap gap-2">
-                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
-                {!props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
+                {!compactAdmin && !props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <TripAdvisor key={currentQuoteId} quoteId={currentQuoteId} />}
+                {!compactAdmin && !props.embeddedLeg && !isAgentLogin && !itinerary.automaticOptimization?.enabled && <DestinationStay key={`stay-${currentQuoteId}`} quoteId={currentQuoteId} />}
                 {!props.improveSightseeingAction && ["queued", "running"].includes(itinerary.automaticOptimization?.run?.state ?? "") && (
                   <span role="status" className="text-sm text-muted-foreground">Optimizing sightseeing…</span>
                 )}

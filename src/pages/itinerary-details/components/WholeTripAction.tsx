@@ -128,7 +128,7 @@ function Overview({ trip, requestedId, refresh }: { trip: TripPreview; requested
 }
 
 export type TripLauncher = { open: (requestedId?: number) => void };
-export const WholeTripAction = forwardRef<TripLauncher, { plan: number; quote: string }>(function WholeTripAction({ plan, quote }, ref) {
+export const WholeTripAction = forwardRef<TripLauncher, { plan: number; quote: string; hideLauncher?: boolean }>(function WholeTripAction({ plan, quote, hideLauncher = false }, ref) {
   const [request, setRequest] = useState<{ requestedId?: number; flexible: boolean } | null>(null);
   const [trip, setTrip] = useState<TripPreview>();
   const [error, setError] = useState("");
@@ -160,11 +160,11 @@ export const WholeTripAction = forwardRef<TripLauncher, { plan: number; quote: s
   }, [plan, quote, request]);
   const refresh = () => open(request?.requestedId, request?.flexible);
   return <Dialog open={!!request} onOpenChange={value => value ? open() : setRequest(null)}>
-    <DialogTrigger asChild>
+    {!hideLauncher && <DialogTrigger asChild>
       <Button type="button" size="sm" variant="outline" className="h-8 text-violet-800 hover:text-violet-950">
         <Route className="mr-2 h-4 w-4" />Optimize Entire Trip
       </Button>
-    </DialogTrigger>
+    </DialogTrigger>}
     <DialogContent overlayClassName="z-[1120]" className="z-[1121] flex h-[94dvh] w-[96vw] max-w-[100rem] flex-col gap-3 overflow-hidden p-4 sm:p-6">
       <div className="shrink-0 pr-8">
         <DialogTitle>Optimize Entire Trip</DialogTitle>
