@@ -25,6 +25,7 @@ async function openRouteCombinations() {
   })[0]);
 }
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
@@ -75,6 +76,11 @@ beforeEach(() => {
   }));
 });
 
+function ReturnLocation() {
+  const location = useLocation();
+  return <output aria-label="Current route">{location.pathname + ' ' + JSON.stringify(location.state)}</output>;
+}
+
 function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<ElasticPreviewResponse> = {}) {
   vi.mocked(elasticSmartAdd.preview).mockResolvedValue({
     draftId: draft.id, version: draft.version, stateHash: draft.stateHash, mode: 'day', previewId: 'preview',
@@ -82,10 +88,23 @@ function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<El
     expiresAt: expiresAt(), reasons: [], checks: { states: 2, evaluated: 2, cached: 0 }, ...extra,
   });
   const commitElastic = vi.fn();
-  render(<Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
-    workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic, elasticUsage: true }} /></DialogContent></Dialog>);
+  render(<MemoryRouter initialEntries={['/itinerary-details/quote']}>
+    <Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
+      workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic, elasticUsage: true }} /></DialogContent></Dialog>
+    <ReturnLocation />
+  </MemoryRouter>);
   return commitElastic;
 }
+
+it('opens the hotspot form from an empty search and preserves the day and search', async () => {
+  showPanel([current]);
+  fireEvent.change(await screen.findByRole('searchbox', {name: 'Search hotspots'}), {target: {value: 'New Museum'}});
+  fireEvent.click(await screen.findByRole('button', {name: 'Add Hotspot'}));
+  expect(screen.getByLabelText('Current route')).toHaveTextContent('/hotspots/new');
+  expect(screen.getByLabelText('Current route')).toHaveTextContent('"planId":12');
+  expect(screen.getByLabelText('Current route')).toHaveTextContent('"routeId":22');
+  expect(screen.getByLabelText('Current route')).toHaveTextContent('"searchQuery":"New Museum"');
+});
 
 it('shows inserted and restored hotspots alongside the removed visit before Apply', async () => {
   showPanel([{

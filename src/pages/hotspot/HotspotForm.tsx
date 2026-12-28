@@ -83,6 +83,21 @@ export default function HotspotForm() {
     Number(candidate.planId) > 0 && Number(candidate.routeId) > 0
       ? candidate : null;
 
+  type SmartAddReturnContext = { returnTo: string; planId: number; routeId: number; searchQuery: string };
+  const smartAddCandidate = (location.state as { dviSmartAddReturn?: SmartAddReturnContext } | null)?.dviSmartAddReturn;
+  const smartAddReturn = !isEdit && smartAddCandidate &&
+    /^\/itinerary-details\/[^/?#]+(?:\?.*)?$/.test(smartAddCandidate.returnTo) &&
+    Number.isSafeInteger(smartAddCandidate.planId) && smartAddCandidate.planId > 0 &&
+    Number.isSafeInteger(smartAddCandidate.routeId) && smartAddCandidate.routeId > 0
+      ? smartAddCandidate : null;
+  const returnToSmartAdd = (record?: { id: number; name: string }) => {
+    if (!smartAddReturn) return;
+    navigate(smartAddReturn.returnTo, { state: { dviSmartAddRestore: {
+      planId: smartAddReturn.planId, routeId: smartAddReturn.routeId,
+      searchQuery: smartAddReturn.searchQuery, createdId: record?.id, hotspotName: record?.name,
+    } } });
+  };
+
   const [form, setForm] = useState<Partial<HotspotFormData>>({
     name: "",
     type: null,
@@ -122,8 +137,8 @@ export default function HotspotForm() {
   });
 
   useEffect(() => {
-    if (!fitHereReturn) return;
-    const searched = String(fitHereReturn.searchQuery ?? "").trim();
+    if (!fitHereReturn && !smartAddReturn) return;
+    const searched = String((fitHereReturn ?? smartAddReturn)?.searchQuery ?? "").trim();
     if (searched) setForm((previous) => ({ ...previous, name: searched }));
   }, [location.key, isEdit]);
 
@@ -460,6 +475,8 @@ useEffect(() => {
       toast.success("Hotspot saved successfully");
       if (fitHereReturn) {
         returnToFitHere({ id: hotspotIdForUpload, name: String(form.name || "").trim() });
+      } else if (smartAddReturn) {
+        returnToSmartAdd({ id: hotspotIdForUpload, name: String(form.name || "").trim() });
       } else {
         navigate("/hotspots", {
           state: {
@@ -656,13 +673,13 @@ function handleDeleteSpecialDate(id: number) {
 
 
   const hotspotFormViewContext = {
-    navigate: fitHereReturn
+    navigate: fitHereReturn || smartAddReturn
       ? ((to: string, options?: { replace?: boolean; state?: unknown }) => {
           if (to === "/hotspots") {
-            navigate(fitHereReturn.returnTo, {
-              replace: true,
-              state: { dviFitHereRestore: fitHereReturn },
+            if (fitHereReturn) navigate(fitHereReturn.returnTo, {
+              replace: true, state: { dviFitHereRestore: fitHereReturn },
             });
+            else returnToSmartAdd();
             return;
           }
           navigate(to, options);
@@ -670,7 +687,7 @@ function handleDeleteSpecialDate(id: number) {
       : navigate,
     timingSaving, saveOpeningHoursOnly,
     isEdit, editReady, form, setForm, options, optionsReady, loading, hotspotAi,
-    useExistingHotspot: fitHereReturn ? returnToFitHere : undefined,
+    useExistingHotspot: fitHereReturn ? returnToFitHere : smartAddReturn ? returnToSmartAdd : undefined,
     locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput,
     setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef,
     onUploadFiles, queuedPhotos, onQueuePhotos, onRemoveQueuedPhoto,

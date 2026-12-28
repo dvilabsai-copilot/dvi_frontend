@@ -1,5 +1,6 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, it, expect, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { smartAdd, type Review, type Suggestions } from "@/services/smartAdd";
 import { RebuildRouteAction, SmartAddAction } from "./SmartAddDialog";
 import { useSmartAdd, useSmartSelection } from "../hooks/useSmartAdd";
@@ -114,8 +115,8 @@ it("retains a manual selection on refresh and reviews it against the new session
 });
 
 it.each([undefined, 2, 4])("does not fall back to retired screens when capability is %s", async version => {
-  render(<SmartAddAction workflow={{plan:45, busy:false, undo:null, commit, elasticSmartAddV3:version, staySmartAddV2:true}}
-    day={2} route={99} disabled={false} />);
+  render(<MemoryRouter><SmartAddAction workflow={{plan:45, busy:false, undo:null, commit, elasticSmartAddV3:version, staySmartAddV2:true}}
+    day={2} route={99} disabled={false} /></MemoryRouter>);
   const button = screen.getByRole('button',{name:'AI Smart Add'});
   button.focus();
   fireEvent.click(button);
@@ -127,8 +128,8 @@ it.each([undefined, 2, 4])("does not fall back to retired screens when capabilit
 });
 it("keeps separately authorized Undo when planning is unavailable", async () => {
   const restore = vi.fn().mockResolvedValue(true);
-  render(<SmartAddAction workflow={{plan:45, busy:false, undo:{routeId:99,applicationId:33},commit:restore}}
-    day={2} route={99} disabled={false} />);
+  render(<MemoryRouter><SmartAddAction workflow={{plan:45, busy:false, undo:{routeId:99,applicationId:33},commit:restore}}
+    day={2} route={99} disabled={false} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button',{name:'Undo Smart Add'}));
   fireEvent.click(screen.getByRole('button',{name:'Restore day'}));
   await waitFor(()=>expect(restore).toHaveBeenCalledWith(99,33,true));
