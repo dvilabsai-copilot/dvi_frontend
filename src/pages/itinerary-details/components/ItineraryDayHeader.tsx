@@ -1,4 +1,5 @@
-import { isTravelExpertUIAccount } from "@/services/accessControl";
+import { getAuthenticatedRoleId, isTravelExpertUIAccount } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import { ItineraryDayHeader as TravelExpertItineraryDayHeader } from "./TravelExpertItineraryDayHeader";
 import React from "react";
 import { ArrowRight, Calendar, Clock, Edit, FileText, MapPin, Plus, Route, Trash2, Utensils } from "lucide-react";
@@ -12,6 +13,7 @@ import { getDayOneHotelCheckinDisplay } from "../utils/dayOneHotelCheckinDisplay
 import { FinalDepartureTimeControl } from "./FinalDepartureTimeControl";
 import { AutomaticHotspotPreview } from "./AutomaticHotspotPreview";
 import { DailyOptimization } from "./DailyOptimization";
+import type { ItinerarySegment } from "../itinerary-details.types";
 export interface ItineraryDayHeaderProps { context: Record<string, any>; }
 
 const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
@@ -62,28 +64,31 @@ const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
     0,
   );
 
-const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
+  const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
+  const compactAdmin = getAuthenticatedRoleId() === USER_ROLES.ADMIN;
+  const firstTravel = (day.segments as ItinerarySegment[] | undefined)?.find(
+    (segment) => segment.type === "travel",
+  );
+  const driveStart = firstTravel?.type === "travel"
+    ? firstTravel.timeRange?.match(/^\s*(\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M)\s*(?:-|–|->)/i)?.[1]
+    : undefined;
+  const normalizeTime = (value: unknown) =>
+    String(value ?? "").replace(/\s+/g, "").replace(/^0/, "").toUpperCase();
+  const firstDriveTime = driveStart && normalizeTime(driveStart) !== normalizeTime(day.startTime)
+    ? driveStart
+    : undefined;
 
-  return (
-<div
-  id={`${context.anchorPrefix || ""}itinerary-day-${day.dayNumber}`}
-  data-day-number={day.dayNumber}
-  className="pointer-events-none sticky z-20 mx-0 mb-3 mt-1 rounded-xl border border-[#e5e7eb] bg-[#fff0fc] px-4 py-2 shadow-sm sm:px-5"
-  style={{ top: `${Math.max(summaryStickyHeight + 4, 4)}px` }}
->
-  <div className="pointer-events-auto grid grid-cols-1 gap-2 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto] lg:grid-rows-2 lg:gap-x-4">
-    {/* Row 1: day/date and centered route; row 2 actions are placed below via grid */}
-    <div className="contents">
-      <div className="order-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-[#242133] lg:col-start-1 lg:row-start-1">
-        <div className="flex items-center gap-3">
-          <Calendar className="h-6 w-6 shrink-0 text-[#d546ab]" />
-         <h3 className="whitespace-nowrap text-base font-bold">
+  const dayDate = (
+<div className={compactAdmin ? "flex shrink-0 flex-nowrap items-center gap-2 whitespace-nowrap text-[#242133]" : "order-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-[#242133] lg:col-start-1 lg:row-start-1"}>
+        <div className={compactAdmin ? "flex shrink-0 items-center gap-1.5" : "flex items-center gap-3"}>
+          <Calendar className={compactAdmin ? "h-5 w-5 shrink-0 text-[#d546ab]" : "h-6 w-6 shrink-0 text-[#d546ab]"} />
+         <h3 className={compactAdmin ? "whitespace-nowrap text-sm font-bold" : "whitespace-nowrap text-base font-bold"}>
   DAY {displayDayNumber}
 </h3>
         </div>
 
-        <span className="hidden h-8 w-px bg-[#e1dfe6] sm:block" aria-hidden="true" />
-        <span className="whitespace-nowrap text-sm font-semibold sm:text-base">
+        <span className={compactAdmin ? "h-5 w-px shrink-0 bg-[#e1dfe6]" : "hidden h-8 w-px bg-[#e1dfe6] sm:block"} aria-hidden="true" />
+        <span className={compactAdmin ? "whitespace-nowrap text-sm font-semibold" : "whitespace-nowrap text-sm font-semibold sm:text-base"}>
           {formatHeaderDate(day.date)}
         </span>
         <RebuildRouteAction
@@ -97,17 +102,18 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
             ? () => handleRebuildRoute(itinerary.planId, day.id) : undefined}
         />
       </div>
+  );
 
-      <div className="contents">
-        <div className="order-4 flex min-h-8 w-fit flex-wrap items-center gap-3 rounded-full border border-[#e5d9f2] bg-white px-4 shadow-sm lg:col-start-3 lg:row-start-2 lg:justify-self-center">
-          <Clock className="h-5 w-5 shrink-0 text-[#d546ab]" />
+  const timings = (
+<div className={compactAdmin ? "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-1 whitespace-nowrap rounded-full border border-[#e5d9f2] bg-white px-2 py-0.5 shadow-sm" : "order-4 flex min-h-8 w-fit flex-wrap items-center gap-3 rounded-full border border-[#e5d9f2] bg-white px-4 shadow-sm lg:col-start-3 lg:row-start-2 lg:justify-self-center"}>
+          <Clock className={compactAdmin ? "h-4 w-4 shrink-0 text-[#d546ab]" : "h-5 w-5 shrink-0 text-[#d546ab]"} />
           <Popover open={routeTimeReadOnly || day.dayNumber === lastDayNumber ? false : undefined}>
             <PopoverTrigger asChild>
               <button
                 type="button" disabled={routeTimeReadOnly || day.dayNumber === lastDayNumber}
-                className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
+                className={compactAdmin ? "whitespace-nowrap text-xs font-semibold text-[#242133] hover:text-[#d546ab]" : "whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"}
               >
-                <span className="mr-1 text-xs font-medium text-[#625a70]">Day Start</span>
+                <span className={compactAdmin ? "mr-1 text-[11px] font-medium text-[#625a70]" : "mr-1 text-xs font-medium text-[#625a70]"}>Day Start</span>
                 {day.startTime}
               </button>
             </PopoverTrigger>
@@ -130,16 +136,16 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
             </PopoverContent>
           </Popover>
 
-          <ArrowRight className="h-4 w-4 shrink-0 text-[#d546ab]" />
+          <ArrowRight className={compactAdmin ? "h-3 w-3 shrink-0 text-[#d546ab]" : "h-4 w-4 shrink-0 text-[#d546ab]"} />
 
           <Popover open={routeTimeReadOnly || day.dayNumber === lastDayNumber ? false : undefined}>
             <PopoverTrigger asChild>
            <button
   type="button" disabled={routeTimeReadOnly || day.dayNumber === lastDayNumber}
   title="Edit route end time"
-  className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
+  className={compactAdmin ? "whitespace-nowrap text-xs font-semibold text-[#242133] hover:text-[#d546ab]" : "whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"}
 >
-  <span className="mr-1 text-xs font-medium text-[#625a70]">Day end</span>{day.endTime}
+  <span className={compactAdmin ? "mr-1 text-[11px] font-medium text-[#625a70]" : "mr-1 text-xs font-medium text-[#625a70]"}>Day end</span>{day.endTime}
 </button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
@@ -162,6 +168,13 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
                 </Popover>
 
 
+          {compactAdmin && firstDriveTime && (
+            <span className="shrink-0 whitespace-nowrap border-l border-[#e5d9f2] pl-1.5 text-[11px] font-medium text-[#625a70]"
+              title="First scheduled travel segment">
+              First drive: <span className="font-semibold text-[#242133]">{firstDriveTime}</span>
+            </span>
+          )}
+
           <FinalDepartureTimeControl
             day={day}
             planId={itinerary.planId || 0}
@@ -173,7 +186,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
 
           {hotelCheckinDisplay && (
             <span
-              className="ml-2 whitespace-nowrap border-l border-[#e5d9f2] pl-3 text-xs font-medium text-[#625a70]"
+              className={compactAdmin ? "shrink-0 whitespace-nowrap border-l border-[#e5d9f2] pl-1.5 text-[11px] font-medium text-[#625a70]" : "ml-2 whitespace-nowrap border-l border-[#e5d9f2] pl-3 text-xs font-medium text-[#625a70]"}
               title="Scheduled hotel check-in"
             >
               Hotel check-in: {hotelCheckinDisplay.time}
@@ -181,17 +194,19 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
             </span>
           )}
         </div>
+  );
 
-        <div className="order-5 flex flex-wrap items-center gap-3 lg:col-start-4 lg:row-start-2 lg:justify-self-end">
-        {!readOnly && !itinerary?.automaticOptimization?.enabled && <AutomaticHotspotPreview quoteId={String(itinerary?.quoteId || "")} day={day.dayNumber} />}
-        {!readOnly && !itinerary?.automaticOptimization?.enabled && <DailyOptimization key={`${itinerary?.quoteId}-${day.dayNumber}`} quoteId={String(itinerary?.quoteId || "")} day={day.dayNumber} />}
-        {!canShowGuideActionButton && (<Button
+  const actions = (
+<div className={compactAdmin ? "ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-1.5 whitespace-nowrap" : "order-5 flex flex-wrap items-center gap-3 lg:col-start-4 lg:row-start-2 lg:justify-self-end"}>
+        {!compactAdmin && !readOnly && !itinerary?.automaticOptimization?.enabled && <AutomaticHotspotPreview quoteId={String(itinerary?.quoteId || "")} day={day.dayNumber} />}
+        {!compactAdmin && !readOnly && !itinerary?.automaticOptimization?.enabled && <DailyOptimization key={`${itinerary?.quoteId}-${day.dayNumber}`} quoteId={String(itinerary?.quoteId || "")} day={day.dayNumber} />}
+        {(!compactAdmin && !canShowGuideActionButton) && (<Button
           size="sm"
           variant="outline"
           onClick={() => void openSourcePreview(day.dayNumber)}
-          className="h-8 rounded-xl border-slate-200 bg-slate-50 px-4 font-semibold text-[#242133] hover:bg-slate-100"
+          className={compactAdmin ? "h-8 shrink-0 rounded-xl border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-[#242133] hover:bg-slate-100" : "h-8 rounded-xl border-slate-200 bg-slate-50 px-4 font-semibold text-[#242133] hover:bg-slate-100"}
         >
-          <FileText className="mr-2 h-4 w-4" />
+          <FileText className={compactAdmin ? "mr-1 h-3.5 w-3.5" : "mr-2 h-4 w-4"} />
           Learn
         </Button>)}
 
@@ -200,7 +215,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 rounded-xl border-[#d546ab] px-5 text-sm font-semibold text-[#d546ab] hover:bg-[#fdf6ff]"
+            className={compactAdmin ? "h-8 shrink-0 rounded-xl border-[#d546ab] px-2.5 text-xs font-semibold text-[#d546ab] hover:bg-[#fdf6ff]" : "h-8 rounded-xl border-[#d546ab] px-5 text-sm font-semibold text-[#d546ab] hover:bg-[#fdf6ff]"}
             onClick={() =>
               openAddHotspotModal(
                 itinerary.planId || 0,
@@ -233,7 +248,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 rounded-xl border-[#d546ab] px-5 text-sm font-semibold text-[#d546ab] hover:bg-[#fdf6ff]"
+            className={compactAdmin ? "h-8 shrink-0 rounded-xl border-[#d546ab] px-2.5 text-xs font-semibold text-[#d546ab] hover:bg-[#fdf6ff]" : "h-8 rounded-xl border-[#d546ab] px-5 text-sm font-semibold text-[#d546ab] hover:bg-[#fdf6ff]"}
             onClick={() => {
               if (isWholeItineraryGuideMode) {
                 handleWholeItineraryGuideClick();
@@ -249,40 +264,43 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
         )}
 
         </div>
-      </div>
-    </div>
+  );
 
-    <div className="contents">
-     {shouldShowFoodPreference && (
-  <div className="order-1 flex shrink-0 items-center gap-2 text-sm lg:col-start-1 lg:row-start-2">
-    <Utensils className="h-5 w-5 text-[#d546ab]" />
+  const foodPreference = (
+shouldShowFoodPreference && (
+  <div className={compactAdmin ? "flex min-w-0 max-w-full items-center gap-0.5 whitespace-nowrap text-[10px]" : "order-1 flex shrink-0 items-center gap-2 text-sm lg:col-start-1 lg:row-start-2"}>
+    <Utensils className={compactAdmin ? "h-3.5 w-3.5 shrink-0 text-[#d546ab]" : "h-5 w-5 text-[#d546ab]"} />
 
     <span className="font-semibold text-[#d546ab]">
       Food Preference:
     </span>
 
-    <span className="font-medium">
+    <span className={compactAdmin ? "min-w-0 truncate font-medium" : "font-medium"} title={compactAdmin ? String(guestFoodPreferenceText ?? "") : undefined}>
       {guestFoodPreferenceText}
     </span>
   </div>
-)}
+)
+  );
 
-        {canShowGuideActionButton && (
+  const guideLearn = (
+(compactAdmin || canShowGuideActionButton) && (
           <Button
             size="sm"
             variant="outline"
             onClick={() => void openSourcePreview(day.dayNumber)}
-            className="order-2 h-8 w-fit rounded-xl border-slate-200 bg-slate-50 px-4 font-semibold text-[#242133] hover:bg-slate-100 lg:col-start-2 lg:row-start-2 lg:justify-self-start"
+            className={compactAdmin ? "h-8 shrink-0 rounded-xl border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-[#242133] hover:bg-slate-100" : "order-2 h-8 w-fit rounded-xl border-slate-200 bg-slate-50 px-4 font-semibold text-[#242133] hover:bg-slate-100 lg:col-start-2 lg:row-start-2 lg:justify-self-start"}
           >
             <FileText className="mr-2 h-4 w-4" />
                 Learn
           </Button>
-        )}
+        )
+  );
 
-        <div className="order-2 flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-[#242133] lg:col-start-3 lg:row-start-1 lg:w-full">
-        <span className="flex shrink-0 items-center gap-2 font-semibold">
-          <MapPin className="h-5 w-5 text-[#d546ab]" />
-          {day.departure}
+  const route = (
+<div className={compactAdmin ? "flex min-w-0 flex-[1_1_12rem] flex-nowrap items-center justify-center gap-2 whitespace-nowrap text-sm text-[#242133]" : "order-2 flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm text-[#242133] lg:col-start-3 lg:row-start-1 lg:w-full"}>
+        <span className={compactAdmin ? "flex min-w-0 items-center gap-1.5 font-semibold" : "flex shrink-0 items-center gap-2 font-semibold"} title={compactAdmin ? String(day.departure ?? "") : undefined}>
+          <MapPin className={compactAdmin ? "h-4 w-4 shrink-0 text-[#d546ab]" : "h-5 w-5 text-[#d546ab]"} />
+          {compactAdmin ? <span className="truncate">{day.departure}</span> : day.departure}
         </span>
 
         <ArrowRight className="h-4 w-4 shrink-0 text-[#d546ab]" />
@@ -290,7 +308,7 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
         {day.viaRoutes && day.viaRoutes.length > 0 && (
           <>
             <span
-              className="min-w-0 text-[#4a4260]"
+              className={compactAdmin ? "min-w-0 truncate text-[#4a4260]" : "min-w-0 text-[#4a4260]"}
               title={day.viaRoutes.map((v) => v.name).join(", ")}
             >
               {day.viaRoutes.map((v) => v.name).join(", ")}
@@ -300,17 +318,57 @@ const hotelCheckinDisplay = getDayOneHotelCheckinDisplay(day, lastDayNumber);
         )}
 
         {day.viaRoutes && day.viaRoutes.length > 0 && (
-          <span className="hidden h-6 w-px bg-[#e1dfe6] sm:block" aria-hidden="true" />
+          <span className={compactAdmin ? "h-4 w-px shrink-0 bg-[#e1dfe6]" : "hidden h-6 w-px bg-[#e1dfe6] sm:block"} aria-hidden="true" />
         )}
-        <span className="shrink-0 font-medium">{day.arrival}</span>
+        <span className={compactAdmin ? "min-w-0 truncate font-medium" : "shrink-0 font-medium"} title={compactAdmin ? String(day.arrival ?? "") : undefined}>{day.arrival}</span>
       </div>
+  );
 
-      <span className="order-2 flex h-8 w-fit items-center gap-2 whitespace-nowrap rounded-xl bg-[#d546ab] px-5 text-sm font-bold text-white lg:col-start-4 lg:row-start-1 lg:justify-self-end">
+  const distance = (
+<span className={compactAdmin ? "flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#d546ab] px-3 text-sm font-bold text-white" : "order-2 flex h-8 w-fit items-center gap-2 whitespace-nowrap rounded-xl bg-[#d546ab] px-5 text-sm font-bold text-white lg:col-start-4 lg:row-start-1 lg:justify-self-end"}>
         <Route className="h-4 w-4" />
         {day.timelineDistance ?? intercityDistance}
       </span>
+  );
+
+  return (
+<div
+  id={`${context.anchorPrefix || ""}itinerary-day-${day.dayNumber}`}
+  data-day-number={day.dayNumber}
+  className={compactAdmin ? "pointer-events-none sticky z-20 mx-0 mb-2 mt-1 rounded-xl border border-[#e5e7eb] bg-[#fff0fc] px-3 py-2 shadow-sm" : "pointer-events-none sticky z-20 mx-0 mb-3 mt-1 rounded-xl border border-[#e5e7eb] bg-[#fff0fc] px-4 py-2 shadow-sm sm:px-5"}
+  style={{ top: `${Math.max(summaryStickyHeight + 4, 4)}px` }}
+>
+  {compactAdmin ? (
+    <div className="pointer-events-auto flex min-w-0 flex-col gap-1.5" data-admin-compact-day-header>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-admin-day-row="1">
+        {dayDate}
+        {route}
+        {guideLearn}
+        {distance}
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" data-admin-day-row="2">
+        {foodPreference}
+        {timings}
+        {actions}
+      </div>
     </div>
-  </div>
+  ) : (
+    <div className="pointer-events-auto grid grid-cols-1 gap-2 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto] lg:grid-rows-2 lg:gap-x-4">
+      <div className="contents">
+        {dayDate}
+        <div className="contents">
+          {timings}
+          {actions}
+        </div>
+      </div>
+      <div className="contents">
+        {foodPreference}
+        {guideLearn}
+        {route}
+        {distance}
+      </div>
+    </div>
+  )}
 </div>
 
   );
