@@ -11357,10 +11357,6 @@ const [
                             }
                           />
 
-                          <div className="absolute left-3 top-3 rounded-md bg-[#ed071f] px-3 py-1.5 text-xs font-bold text-white shadow">
-                            {item.routeData ? "Recommended Route" : "Saved Route"}
-                          </div>
-
                           <div className="absolute right-3 top-3 rounded-lg bg-[#102a56]/90 px-3 py-2 text-right text-xs font-bold leading-tight text-white shadow">
                             <div>
                               {
@@ -11385,28 +11381,9 @@ const [
                         </div>
 
                         <div className="p-4">
-                          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#fff0f3] px-2.5 py-1 text-xs font-bold text-[#d10b2c]">
-                            ●{" "}
-                            {
-                              item.source
-                            }
-                          </div>
-
-                          <h3 className="mt-2 break-words text-[17px] font-extrabold leading-snug text-[#102a56]">
-                            {
-                              displayRouteTitle
-                            }
-                          </h3>
-
-                          <p className="mt-2 min-h-[40px] break-words text-sm font-medium leading-5 text-[#17477e]">
-                            {
-                              displayRouteLabel
-                            }
-                          </p>
-
                           {stayStops.length >
                             0 && (
-                            <div className="mt-4 grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-2 gap-2">
                               {stayStops.map(
                                 (
                                   stay,
@@ -11437,6 +11414,14 @@ const [
                               )}
                             </div>
                           )}
+
+                          <h3 className="mt-4 break-words text-[17px] font-extrabold leading-snug text-[#102a56]">
+                            {displayRouteTitle}
+                          </h3>
+
+                          <p className="mt-2 min-h-[40px] break-words text-sm font-medium leading-5 text-[#17477e]">
+                            {displayRouteLabel}
+                          </p>
 
                           <div className="mt-4 rounded-xl bg-[#fff0f4] px-3 py-3 text-xs font-semibold text-[#b51e42]">
                             {item.routeData ? "Recommended Route" : "Saved Route"}
@@ -11481,50 +11466,31 @@ const [
           </div>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#dce6f2] bg-white p-4 shadow-sm">
-          <div>
-            <div className="text-sm font-extrabold text-[#102a56]">
-              {
-                totalSmartRouteSelections
-              }{" "}
-              of 4 routes selected
-            </div>
-
-            <div className="mt-0.5 text-xs text-slate-500">
-              Select 1 to 4 routes, then Create Itinerary.
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={
-              totalSmartRouteSelections ===
-                0 ||
-              smartRouteHandoffLoading
-            }
-            onClick={() =>
-              void continueSmartRoutesToCreateItinerary()
-            }
-            className={[
-              "h-11 rounded-xl px-6 text-sm font-bold transition",
-              totalSmartRouteSelections >
-                0 &&
-              !smartRouteHandoffLoading
-                ? "bg-[#ed071f] text-white shadow-sm hover:bg-[#cf061b]"
-                : "cursor-not-allowed bg-slate-200 text-slate-500",
-            ].join(
-              " ",
-            )}
-          >
-            {smartRouteHandoffLoading
-              ? "Preparing Routes..."
-              : "Create Itinerary (" +
-                totalSmartRouteSelections +
-                "/4)"}
-          </button>
-        </div>
       </div>
       )}
+
+      {smartBookingSubmitted && totalSmartRouteSelections > 0 &&
+        createPortal(
+          <div
+            data-smart-booking-create-action
+            className="fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)_+_1rem)] z-40 flex flex-col items-stretch gap-2 rounded-2xl border border-[#dce6f2] bg-white/95 p-3 shadow-[0_12px_36px_rgba(16,42,86,0.18)] backdrop-blur sm:inset-x-auto sm:right-6 sm:bottom-6 sm:flex-row sm:items-center sm:gap-3"
+          >
+            <span className="whitespace-nowrap text-xs font-extrabold text-[#102a56] sm:text-sm" aria-live="polite">
+              {totalSmartRouteSelections} of 4 routes selected
+            </span>
+            <button
+              type="button"
+              disabled={smartRouteHandoffLoading}
+              onClick={() => void continueSmartRoutesToCreateItinerary()}
+              className="min-h-11 rounded-xl bg-[#ed071f] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#cf061b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17477e] disabled:cursor-wait disabled:opacity-70 sm:px-6"
+            >
+              {smartRouteHandoffLoading
+                ? "Preparing Routes..."
+                : `Create Itinerary (${totalSmartRouteSelections}/4)`}
+            </button>
+          </div>,
+          document.body,
+        )}
 
       {smartAddRouteOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4">
