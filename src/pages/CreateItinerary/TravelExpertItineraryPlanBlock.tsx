@@ -2437,6 +2437,7 @@ className="h-9"
           <>
 <TravelExpertHotelSearchBoundary>
             <TravelExpertHotelSearchRepeater
+              bookingAgentId={agentId}
               locationOptions={locationOptions}
               arrivalLocation={arrivalLocation}
               setArrivalLocation={setArrivalLocation}
