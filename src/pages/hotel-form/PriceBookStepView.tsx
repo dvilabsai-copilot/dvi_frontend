@@ -313,8 +313,12 @@ export function PriceBookStepView({ context }: { context: Record<string, any> })
   ) => {
     const hasRatePlanColumn = !isOfflineHotel;
     const hasValueTypeColumn = Boolean(valueColumnLabel && valueColumnLabel !== "Room Price");
+    const normalizeRoomType = (value: unknown): string =>
+      String(value ?? "")
+        .replace(/&(?:amp;)*nbsp;|&#160;|&#xA0;|\u00A0/gi, " ")
+        .trim();
     const hasRoomTypeData = rows.some((row: any) => {
-      const roomType = String(row.roomType || "").trim();
+      const roomType = normalizeRoomType(row.roomType);
       return roomType !== "" && roomType.toUpperCase() !== "N/A";
     });
     const contentWidth = (values: string[], min: number, max: number) => {
@@ -328,7 +332,7 @@ export function PriceBookStepView({ context }: { context: Record<string, any> })
     );
     const roomTypeWidth = hasRoomTypeData
       ? contentWidth(
-        rows.map((row: any) => String(row.roomType || "N/A").trim()),
+        rows.map((row: any) => normalizeRoomType(row.roomType) || "N/A"),
         64,
         isOfflineHotel ? 170 : 145,
       )
@@ -426,7 +430,7 @@ export function PriceBookStepView({ context }: { context: Record<string, any> })
                 return (
                   <tr key={`${tableKey}-${row.roomId}-${row.rateplanId}-${row.occupancyType}`}>
                     <td style={stickyColumnStyle(0, roomNameWidth, 6)}>{row.roomName || "N/A"}</td>
-                    <td style={stickyColumnStyle(roomNameWidth, roomTypeWidth, 6)}>{row.roomType || "N/A"}</td>
+                    <td style={stickyColumnStyle(roomNameWidth, roomTypeWidth, 6)}>{normalizeRoomType(row.roomType) || "N/A"}</td>
                     {hasRatePlanColumn && (
                       <td style={{ ...stickyColumnStyle(ratePlanLeft, ratePlanWidth, 6), whiteSpace: "normal", lineHeight: 1.05, textAlign: "center" }}>
                         {rangeRatePlanLabel(row)}
