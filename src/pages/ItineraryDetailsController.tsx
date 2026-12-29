@@ -1911,17 +1911,12 @@ const effectiveDayDisplayOffset = embeddedLeg
   ? dayDisplayOffset
   : previousDaysOffset;
 
-const canPreviewTrip = window.location.hostname === "staging.dvi.travel" && smartAdd?.wholeTrip &&
+const canPreviewTrip = ["staging.dvi.travel", "localhost", "127.0.0.1"]
+  .includes(window.location.hostname) && smartAdd?.wholeTrip &&
   !embeddedLeg && !effectiveReadOnly && !isConfirmedItinerary && !isImpersonationBrowserSession() &&
   currentLegVisible && Number(itineraryPreference) !== 1 && !!itinerary.days?.length &&
   !isSwitchingRouteOption && !isApplyingRouteTimeUpdate && !isRebuilding && !isImproving && !smartAdd.busy;
-const improveAction = roleId !== USER_ROLES.ADMIN && !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
-  itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
-    <Button type="button" variant="outline" size="sm" disabled={isImproving}
-      onClick={() => void improveSightseeingWithAi()}>
-      {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
-    </Button>
-  ) : undefined;
+const improveAction = undefined;
 
 return <OfflineBookingPanelContext.Provider value={{ ...offlinePanelScope,
   ready: Boolean(offlinePanel?.ready), error: offlinePanel?.error,
@@ -1951,7 +1946,9 @@ travelSections={{
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
   improveSightseeingAction: canPreviewTrip && smartAdd ? <>
-    <WholeTripAction key={smartAdd.plan} ref={tripLauncher} plan={smartAdd.plan} quote={itinerary.quoteId} hideLauncher={roleId === USER_ROLES.ADMIN} />
+    <WholeTripAction key={smartAdd.plan} ref={tripLauncher} plan={smartAdd.plan} quote={itinerary.quoteId}
+      hideLauncher={roleId === USER_ROLES.ADMIN} workflow={smartAdd} onSaved={() => window.location.reload()}
+      routeForDay={day => { const matches = itinerary.days.filter(item => Number(item.dayNumber) === day); return matches.length === 1 ? Number(matches[0].id) : undefined; }} />
     {improveAction}
   </> : improveAction,
   embeddedLeg,
