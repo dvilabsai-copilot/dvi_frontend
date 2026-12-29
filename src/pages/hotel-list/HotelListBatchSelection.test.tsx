@@ -102,6 +102,56 @@ function liveFare(amount: number, hotel: ItineraryHotelRow = inventory[0]) {
   };
 }
 
+it("lists only full-stay choices in the hotel dropdown before supplier cards are loaded", ({ onTestFinished }) => {
+  const scrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+  onTestFinished(() => {
+    if (scrollTo) Object.defineProperty(HTMLElement.prototype, "scrollTo", scrollTo);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+  });
+  const props = fixture();
+  props.quoteId = "DVI-DROPDOWN-FULL-STAY";
+  const stayDates = [date, "2026-11-26", "2026-11-27"];
+  const stayRouteIds = stayDates.map((_, index) => routeId + index);
+  props.hotels = stayDates.map((night, index) => ({
+    ...currentHotel, day: `Day ${index + 1} | ${night}`, date: night, itineraryRouteId: stayRouteIds[index],
+    selectedPriceSnapshot: { completeStayRouteIds: stayRouteIds, selectionOrigin: "AUTO_SELECTED" },
+  }));
+  props.hotelAvailability.stayRoutes = stayDates.map((night, index) => ({
+    routeId: stayRouteIds[index], dayNumber: index + 1, date: night, destination: "Mangalore",
+  }));
+  props.hotelAvailability.sharedHotelInventory = stayDates.map((night, index) => ({
+    ...currentHotel, groupType: 0, itineraryRouteId: stayRouteIds[index], date: night,
+    hotelId: 929, hotelCode: "partial-rate", hotelName: "Partial Rate Payload Hotel",
+    isSelected: false, isSelectable: false, completeStayBookable: false,
+    hotelStayCompleteStayBookable: false, unavailableDates: [date],
+  }));
+  const selected = props.hotelSelectionState![0].routes[0].selected!;
+  props.hotelSelectionState![0].routes = stayDates.map((night, index) => ({
+    routeId: stayRouteIds[index], routeDate: night, selectionStatus: "SELECTED",
+    selected: { ...selected, selectedPriceSnapshot: { ...selected.selectedPriceSnapshot, completeStayRouteIds: stayRouteIds } },
+  }));
+  props.hotelIndex = stayDates.flatMap((night, index) => {
+    const scope = { groupType: 1, routeId: stayRouteIds[index], date: night, provider: "offline" };
+    return [
+      { ...scope, hotelCode: "complete", hotelName: "Full Stay Hotel", hotelDropdownBookable: true },
+      { ...scope, hotelCode: "partial", hotelName: "Partial Stay Hotel", hotelDropdownBookable: false },
+      { ...scope, hotelCode: "unknown", hotelName: "Unverified Index Hotel" },
+      ...(index < 2 ? [{ ...scope, hotelCode: "missing", hotelName: "Missing Night Hotel", hotelDropdownBookable: true }] : []),
+    ];
+  });
+
+  render(<HotelList {...props} />);
+  const row = screen.getByRole("row", { name: /Day 1.*The Ocean Pearl Inn Bejai/ });
+  fireEvent.click(within(row).getByRole("button", { name: /^Edit hotel for Day 1/ }));
+  fireEvent.click(within(row).getByRole("button", { name: "The Ocean Pearl Inn Bejai" }));
+  expect(screen.getByText("Full Stay Hotel")).toBeVisible();
+  expect(screen.queryByText("Partial Stay Hotel")).not.toBeInTheDocument();
+  expect(screen.queryByText("Partial Rate Payload Hotel")).not.toBeInTheDocument();
+  expect(screen.queryByText("Unverified Index Hotel")).not.toBeInTheDocument();
+  expect(screen.queryByText("Missing Night Hotel")).not.toBeInTheDocument();
+});
+
 describe("6+2 VSR selection in the normal hotel cards", () => {
   beforeEach(() => {
     resetRememberedHotelPanes();
