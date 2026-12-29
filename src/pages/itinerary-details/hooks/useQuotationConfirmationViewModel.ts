@@ -24,7 +24,11 @@ export function useQuotationConfirmationViewModel({
   formErrors,
   guestNationality,
 }: QuotationConfirmationViewModelOptions) {
-  const confirmRequiredAmount = Number(financialTotals.netPayable || itinerary?.overallCost || 0);
+  // Online hotel quotes are priced by the exact saved group on the server.
+  // Do not substitute a recalculated search/preview total in the wallet.
+  const confirmRequiredAmount = itinerary?.onlineHotelCheckout
+    ? Number(itinerary.costBreakdown?.netPayable || 0)
+    : Number(financialTotals.netPayable || itinerary?.overallCost || 0);
   const isWalletInsufficientForConfirm = walletBalanceAmount !== null
     && confirmRequiredAmount > 0
     && walletBalanceAmount < confirmRequiredAmount;

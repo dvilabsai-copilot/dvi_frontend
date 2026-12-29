@@ -198,3 +198,32 @@ it("blocks stale plan or foreign wallet before wallet refresh and both submissio
     expect(ItineraryService.confirmManualQuotation).not.toHaveBeenCalled();
   }
 });
+
+
+describe("online hotel-only confirmation gate", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it.each([[false, true], [true, false]])(
+    "blocks payment when eligibility or review is missing",
+    async (paymentEnabled, accepted) => {
+      const { result, complete } = setup({
+        itinerary: {
+          planId: 12206,
+          onlineHotelCheckout: {
+            paymentEnabled,
+            holdEnabled: false,
+            state: "READY"
+          }
+        } as any,
+        hasAcceptedUpdatedPrice: accepted,
+        manualHotelHoldWorkflow: false,
+      });
+
+      await act(async () => result.current.handleConfirmQuotation());
+
+      expect(ItineraryService.confirmQuotation).not.toHaveBeenCalled();
+      expect(ItineraryService.confirmManualQuotation).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+    }
+  );
+});

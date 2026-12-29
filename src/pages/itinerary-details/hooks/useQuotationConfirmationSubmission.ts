@@ -117,6 +117,10 @@ export function useQuotationConfirmationSubmission({
       return;
     }
 
+    if (itinerary.onlineHotelCheckout && (!itinerary.onlineHotelCheckout.paymentEnabled || !hasAcceptedUpdatedPrice || !Number.isFinite(confirmRequiredAmount) || confirmRequiredAmount <= 0)) {
+      toast.error("Review the selected hotel details and verify payment eligibility before confirming.");
+      return;
+    }
     if (!canConfirmQuotation) {
       toast.error("A vehicle with valid rates must be selected before confirmation.");
       return;

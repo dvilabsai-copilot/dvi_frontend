@@ -1,3 +1,4 @@
+import { onlineHotelPaymentBlockReason } from "../utils/onlineHotelPaymentGate";
 import { getSavedTboMultiBatchStay } from "../utils/tboMultiBatchBookingSelection.utils";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
@@ -47,6 +48,7 @@ const getProfileInitials = (name: string): string => {
 };
 
 type QuotationConfirmationDialogProps = {
+  onlineHotelCheckout?: { paymentEnabled: boolean; holdEnabled: boolean; state: string } | null;
   inlineHost?: HTMLElement;
   inlineBlocked?: boolean;
   inlineBookingRevision?: number;
@@ -77,6 +79,7 @@ type QuotationConfirmationDialogProps = {
  */
 export function QuotationConfirmationDialog({
   open,
+  onlineHotelCheckout,
   onOpenChange,
   overview,
 hotelReview,
@@ -92,6 +95,9 @@ onHoldHotels,
   onApproveVsrFare,
   offlineBookingScope, inlineHost, inlineBlocked = false, inlineBookingRevision = 0, onInlineBusyChange,
 }: QuotationConfirmationDialogProps) {
+  const onlineHoldBlocked = Boolean(onlineHotelCheckout && !onlineHotelCheckout.holdEnabled);
+  const onlinePaymentReason = onlineHotelPaymentBlockReason(onlineHotelCheckout, overview.confirmRequiredAmount, hotelReview.hasAcceptedUpdatedPrice);
+  const onlinePaymentBlocked = Boolean(onlinePaymentReason);
   const fareApprovalToken = vsrConfirmationReview?.approvalToken;
   const [isHoldingHotels, setIsHoldingHotels] = useState(false);
   const [holdPriceChanges, setHoldPriceChanges] = useState<HoldPriceChange[]>([]);
@@ -214,7 +220,7 @@ onHoldHotels,
   const balanceAfterBooking = walletAmount - packageAmount;
   const authenticatedUser = getAuthenticatedUser();
   const authenticatedRole = getAuthenticatedRoleId(authenticatedUser);
-  const moveActionsToHotelHeader = !inlineHost && hasHotelBookingFlow && isTravelExpertUIAccount(authenticatedUser);
+  const moveActionsToHotelHeader = !onlineHotelCheckout && !inlineHost && hasHotelBookingFlow && isTravelExpertUIAccount(authenticatedUser);
   const quotationAgentName = String(overview.agentInfo?.agent_name || "").trim();
   const quotationAgentDisplayName = String(overview.agentInfo?.agent_display_name || "").trim();
   const profileName = String(
@@ -278,6 +284,7 @@ onHoldHotels,
   });
 
   const showOfflinePaymentDialog = () => {
+    if (onlinePaymentBlocked || (onlineHotelCheckout && !hotelReview.hasAcceptedUpdatedPrice)) return;
     if (inlineHost && (inlineBlocked || !holdStatusReady || overview.isOpeningConfirmQuotation || !hotelReview.hasAcceptedUpdatedPrice)) return;
     if (inlineHost && !ensureInlineLead()) return;
     if (inlineHost && !validateInlinePassengers()) { setInlineGuestCorrectionOpen(true); return; }
@@ -344,10 +351,10 @@ onHoldHotels,
   const confirmationFooter = {
     ...footer,
     handleConfirmQuotation: showOfflinePaymentDialog,
-    canConfirmQuotation: footer.canConfirmQuotation && !staleHotelHoldBlocksConfirmation && (!inlineHost || (!inlineBlocked && holdStatusReady && !overview.isOpeningConfirmQuotation && !isHoldingHotels && hotelReview.hasAcceptedUpdatedPrice)),
-    confirmDisabledReason: staleHotelHoldBlocksConfirmation
+    canConfirmQuotation: footer.canConfirmQuotation && !onlinePaymentBlocked && (!onlineHotelCheckout || hotelReview.hasAcceptedUpdatedPrice) && !staleHotelHoldBlocksConfirmation && (!inlineHost || (!inlineBlocked && holdStatusReady && !overview.isOpeningConfirmQuotation && !isHoldingHotels && hotelReview.hasAcceptedUpdatedPrice)),
+    confirmDisabledReason: onlinePaymentReason ?? (staleHotelHoldBlocksConfirmation
       ? "This hotel hold expired or was cancelled. Refresh the hotel selection or place a new hold before confirming."
-      : inlineHost && inlineBlocked ? "Wait for hotel and guest details to finish saving." : footer.confirmDisabledReason,
+      : inlineHost && inlineBlocked ? "Wait for hotel and guest details to finish saving." : footer.confirmDisabledReason),
   };
   const nonHoldableVsrNames = Array.from(new Set(
     hotelsToReviewForHold
@@ -401,7 +408,7 @@ onHoldHotels,
   }, [open, hasHotelBookingFlow, holdCheckInDateKey]);
 
   const handleHoldHotels = async (acknowledgePaymentRequired = false) => {
-    if (holdActionInFlight.current || !holdStatusReady || (inlineHost && inlineBlocked)) return;
+    if (onlineHoldBlocked || holdActionInFlight.current || !holdStatusReady || (inlineHost && inlineBlocked)) return;
     if (inlineHost && !ensureInlineLead()) return;
     holdActionInFlight.current = true;
     setIsHoldingHotels(true);
@@ -423,7 +430,7 @@ onHoldHotels,
   };
 
   const handleHoldHotel: NonNullable<QuotationConfirmationDialogProps["hotelReview"]["onHoldHotel"]> = async (selectionIds, hotelierContact) => {
-    if (holdActionInFlight.current || !holdStatusReady || (inlineHost && inlineBlocked) || selectionIds.some((id) => confirmedOfflineIds.has(id))) return false;
+    if (onlineHoldBlocked || holdActionInFlight.current || !holdStatusReady || (inlineHost && inlineBlocked) || selectionIds.some((id) => confirmedOfflineIds.has(id))) return false;
     holdActionInFlight.current = true;
     try {
       return await hotelReview.onHoldHotel?.(selectionIds, hotelierContact, reviewHoldPrices);
@@ -459,8 +466,8 @@ onHoldHotels,
         type="button"
         className="bg-[#ff9900] font-bold text-white hover:bg-[#e68a00]"
         onClick={() => void handleHoldHotels()}
-        disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady || (Boolean(inlineHost) && inlineBlocked)}
-        title={allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
+        disabled={onlineHoldBlocked || overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady || (Boolean(inlineHost) && inlineBlocked)}
+        title={onlineHoldBlocked ? "Supplier holds are disabled or the quotation is not ready." : allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
       >
         {overview.isOpeningConfirmQuotation ? "Preparing Package..." : isCheckingHoldPolicy ? "Checking Hold..." : isPrebooking || isHoldingHotels ? "Holding Hotels..." : holdPolicyBlocked ? "Hold Unavailable" : "Hold Hotels"}
       </Button>}
@@ -521,20 +528,21 @@ onHoldHotels,
 {hasHotelBookingFlow && <fieldset disabled={Boolean(inlineHost) && inlineBlocked} className="min-w-0 space-y-4">
           <div id="hotel-review-details" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             {offlineLookupFailed && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="alert">Could not check offline confirmations. Reopen the popup to retry.</p>}
-            {holdPolicyBlocked && !allHotelsHeld && holdStatusReady && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{holdPolicyCouldNotBeVerified ? "Hold eligibility could not be verified. Refresh the itinerary and try again; immediate payment remains available." : "Hold not available for this stay. Immediate payment is required."}</p>}
+            {holdPolicyBlocked && !allHotelsHeld && holdStatusReady && <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">{onlineHotelCheckout && onlinePaymentBlocked ? "Hold not available for this stay. Direct payment requires an eligible quotation." : holdPolicyCouldNotBeVerified ? "Hold eligibility could not be verified. Refresh the itinerary and try again; immediate payment remains available." : "Hold not available for this stay. Immediate payment is required."}</p>}
             <QuotationHotelReviewSections
               {...hotelReview}
-              onHoldHotel={hotelReview.onHoldHotel && holdStatusReady ? handleHoldHotel : undefined}
+              onHoldHotel={!onlineHoldBlocked && hotelReview.onHoldHotel && holdStatusReady ? handleHoldHotel : undefined}
               offlineConfirmedStays={savedConfirmations}
               offlineConfirmedHotelDetailsIds={confirmedOfflineIds}
               onBeforeHoldOfflineHotel={validatePrimaryGuestBeforeOfflineHold}
               holdPolicyBlocked={holdPolicyBlocked}
               headerActions={travelExpertHeaderActions}
               onBulkHoldAvailabilityChange={setAllHotelsHeld}
-              onChangeHotel={(routeId, routeDate) => {
+              onChangeHotel={onlineHotelCheckout ? undefined : (routeId, routeDate) => {
                 onOpenChange(false);
                 window.setTimeout(() => requestHotelListChange(routeId, routeDate), 0);
               }}
+              preferVerifiedHotelDisplay={Boolean(onlineHotelCheckout)}
               hideReviewCheckbox={Boolean(inlineHost)}
               compact
             />
@@ -594,7 +602,8 @@ onHoldHotels,
               </div>
             </div>
           </div>
-          <details open={inlineHost ? inlineDetailsOpen : undefined} onToggle={inlineHost ? event => setInlineDetailsOpen(event.currentTarget.open) : undefined} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          {onlinePaymentReason && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">{onlinePaymentReason}</p>}
+          <details open={onlineHotelCheckout ? overview.isWalletInsufficientForConfirm : inlineHost ? inlineDetailsOpen : undefined} onToggle={inlineHost ? event => setInlineDetailsOpen(event.currentTarget.open) : undefined} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
             <summary className="cursor-pointer text-xs font-semibold text-[#4a4260]">
   {hasHotelBookingFlow
     ? "View payment requirements and rooming preview"
@@ -611,8 +620,8 @@ onHoldHotels,
                 type="button"
                 className="bg-[#ff9900] font-bold text-white hover:bg-[#e68a00]"
                 onClick={() => void handleHoldHotels()}
-                disabled={overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady || (Boolean(inlineHost) && inlineBlocked)}
-                title={allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
+                disabled={onlineHoldBlocked || overview.isOpeningConfirmQuotation || isPrebooking || isHoldingHotels || allHotelsHeld || isCheckingHoldPolicy || holdPolicyBlocked || !holdStatusReady || (Boolean(inlineHost) && inlineBlocked)}
+                title={onlineHoldBlocked ? "Supplier holds are disabled or the quotation is not ready." : allHotelsHeld ? "All hotel stays are held or confirmed." : holdPolicyBlocked ? "A temporary hotel hold is not available; immediate payment is required." : undefined}
               >
                 {overview.isOpeningConfirmQuotation ? "Preparing Package..." : isCheckingHoldPolicy ? "Checking Hold..." : isPrebooking || isHoldingHotels ? "Holding Hotels..." : holdPolicyBlocked ? "Hold Unavailable" : "Hold Hotels"}
               </Button>}

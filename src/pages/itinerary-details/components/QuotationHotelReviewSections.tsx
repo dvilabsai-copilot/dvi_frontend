@@ -185,6 +185,7 @@ type QuotationHotelReviewSectionsProps = {
   setHasAcceptedUpdatedPrice: Dispatch<SetStateAction<boolean>>;
   prebookData?: PrebookData | null;
   hotelRows?: readonly HotelEntry[];
+  preferVerifiedHotelDisplay?: boolean;
   isPrebooking: boolean;
   isOpeningConfirmQuotation: boolean;
   nonTboSelectedHotelEntries: readonly HotelEntry[];
@@ -229,6 +230,7 @@ export function QuotationHotelReviewSections({
   setHasAcceptedUpdatedPrice,
   prebookData,
   hotelRows = [],
+  preferVerifiedHotelDisplay = false,
   isPrebooking,
   isOpeningConfirmQuotation,
   nonTboSelectedHotelEntries,
@@ -313,6 +315,7 @@ export function QuotationHotelReviewSections({
     });
   };
   prebookHotelEntries.forEach((entry) => registerHotelImage(asRecord(entry)));
+  if (preferVerifiedHotelDisplay) hotelRows.forEach((entry) => registerHotelImage(asRecord(entry)));
   nonTboSelectedHotelEntries.forEach((entry) => {
     const hotel = asRecord(entry);
     registerHotelImage(hotel, asRecord(hotel.matchedHotelRow));
@@ -508,9 +511,26 @@ export function QuotationHotelReviewSections({
       const rowIds = resolveHotelDetailsIdsFromRows(row, hotelRows);
       return entryIds.length > 0 && rowIds.some((id) => entryIds.includes(id));
     });
-    return matchingRow
-      ? Object.fromEntries(Object.entries({ ...matchingRow, ...entry }).filter(([, value]) => value !== undefined))
-      : entry;
+    const selected = asRecord(entry);
+    // A selected booking may not contain the saved detail-row ID (for example
+    // immediately after preparing a Hotel Only quote). Match by the provider
+    // hotel code and route instead, never by a similar hotel name.
+    const code = textValue(selected, "providerHotelCode", "hotelCode");
+    const routeIds = new Set([selected.routeId, ...(Array.isArray(selected.routeIds) ? selected.routeIds : [])].map(Number));
+    const verifiedFallback = preferVerifiedHotelDisplay && code ? hotelRows.find(row => {
+      const candidate = asRecord(row);
+      return textValue(candidate, "providerHotelCode", "hotelCode") === code &&
+        routeIds.has(Number(candidate.routeId || candidate.itineraryRouteId || candidate.itinerary_route_id));
+    }) : undefined;
+    const match = matchingRow || verifiedFallback;
+    if (!match) return entry;
+    const merged = Object.fromEntries(Object.entries({ ...match, ...entry }).filter(([, value]) => value !== undefined));
+    if (preferVerifiedHotelDisplay) {
+      merged.primaryImageUrl = hotelImageUrl(selected, asRecord(match));
+      merged.starRating = textValue(selected, "starRating", "category", "hotelCategory", "rating")
+        || textValue(asRecord(match), "starRating", "category", "hotelCategory", "rating");
+    }
+    return merged;
   });
   const continuousPrebookHotelEntries = applyContinuousVsrRefundability(entriesWithPersistedRate, orderedRouteIds);
   const baseHotelTableRows: HotelTableRow[] = [
@@ -557,7 +577,7 @@ export function QuotationHotelReviewSections({
           hotelDetailsIds,
           holdable: holdEligibility.holdable,
           imageUrl: resolveHotelImage(hotel, asRecord(hotel.rateOption), asRecord(hotel.selectedRateOption)),
-          rating: textValue(hotel, "starRating", "category", "hotelCategory"),
+          rating: textValue(hotel, "starRating", "category", "hotelCategory") || (preferVerifiedHotelDisplay ? textValue(hotel, "rating") : ""),
           hotelEntry: hotel,
         };
       });
@@ -882,7 +902,7 @@ export function QuotationHotelReviewSections({
                               }
                             };
                           })()}
-                          onChangeHotel={row.status === "CONFIRMED" || !row.routeId || !row.routeDate
+                          onChangeHotel={!onChangeHotel || row.status === "CONFIRMED" || !row.routeId || !row.routeDate
                             ? undefined
                             : () => onChangeHotel?.(row.routeId!, row.routeDate!)}
                           onViewVoucher={row.status === "CONFIRMED" ? () => onViewHotelVoucher?.({ routeId: row.routeId || 0, hotelId: row.hotelId || 0, hotelName: row.hotel, hotelEmail: row.hotelEmail || "", hotelStateCity: row.destination, routeDates: row.routeDates || [], dayNumbers: [Number(row.day.replace(/\D/g, "")) || 0], hotelDetailsIds: row.hotelDetailsIds || [] }) : undefined}

@@ -1599,13 +1599,14 @@ confirmRequiredAmount,
     if (embeddedLeg) return;
     const params = new URLSearchParams(location.search);
     if (params.get("openHotelConfirmation") !== "1" || hotelConfirmationLinkConsumedRef.current || !itinerary?.planId) return;
+    if (itinerary.onlineHotelCheckout && (!hotelDetails || loadingHotels)) return;
     hotelConfirmationLinkConsumedRef.current = true;
     void openConfirmQuotationModal().finally(() => {
       params.delete("openHotelConfirmation");
       const nextSearch = params.toString();
       navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
     });
-  }, [embeddedLeg, itinerary?.planId, location.pathname, location.search, navigate, openConfirmQuotationModal]);
+  }, [embeddedLeg, itinerary?.planId, itinerary?.onlineHotelCheckout, hotelDetails, loadingHotels, location.pathname, location.search, navigate, openConfirmQuotationModal]);
   const cancelHotelHold = useCallback(async (requestId: number, hotelierContact?: { name: string; phone: string }) => {
     try {
       await ItineraryService.cancelHotelBlock(requestId, hotelierContact);
@@ -2210,6 +2211,7 @@ onBackToTop: () =>
           setConfirmQuotationModal(open);
         },
         ...quotationDialogProps,
+        onlineHotelCheckout: itinerary.onlineHotelCheckout,
         offlineBookingScope: {
           planId: Number(itinerary.planId || 0),
           groupType: Number(activeHotelGroupType || itinerary.selectedHotelGroupType || hotelDetails?.hotelTabs?.[0]?.groupType || 0),
