@@ -219,6 +219,15 @@ export default function StaffFormPage() {
   return;
 }
  
+      if (
+        formData.password &&
+        (formData.password.length < 6 ||
+         formData.password.length > 100)
+      ) {
+        toast.error("Password must be between 6 and 100 characters");
+        setSaving(false);
+        return;
+      }
       if (isEditMode && id) {
         await StaffAPI.update(Number(id), {
           name: formData.name.trim(),
@@ -308,7 +317,7 @@ export default function StaffFormPage() {
       <div className="bg-white rounded-lg border shadow-sm p-6">
         <h2 className="text-lg font-semibold text-pink-600 mb-6">Staff Details</h2>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {/* Staff Name */}
             <div className="space-y-2">
@@ -329,7 +338,7 @@ export default function StaffFormPage() {
                 Email ID <span className="text-red-500">*</span>
               </Label>
                             <Input 
-                id="email" 
+                id="email" autoComplete="off"
                 type="email" 
                 value={formData.email}
                 className={fieldErrors.email ? "border-red-500 focus-visible:ring-red-500" : ""}
@@ -390,11 +399,11 @@ export default function StaffFormPage() {
                 <Input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Password"
+                  autoComplete="new-password" placeholder={isEditMode ? "Enter new password (optional)" : "Password"}
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   required={!isEditMode}
-                  minLength={isEditMode ? 0 : 6}
+                  minLength={6}
                 />
                 <button
                   type="button"
@@ -422,7 +431,13 @@ export default function StaffFormPage() {
                   <SelectTrigger>
                     <SelectValue placeholder="Select Role" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    side="bottom"
+                    avoidCollisions={true}
+                    collisionPadding={12}
+                    className="max-h-[min(24rem,var(--radix-select-content-available-height))]"
+                  >
                     {roles.map((opt) => (
                       <SelectItem key={opt.id} value={String(opt.id)}>
                         {opt.label}

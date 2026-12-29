@@ -115,6 +115,42 @@ describe("6+2 VSR selection in the normal hotel cards", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it("keeps hotel search focused and matching cards visible while HOBSE results load", async () => {
+    let finishSearch!: (value: any) => void;
+    const search = vi.spyOn(ItineraryService, "searchHotels").mockImplementationOnce(
+      () => new Promise(resolve => { finishSearch = resolve; }),
+    ).mockResolvedValue([]);
+    render(<HotelList {...fixture()} />);
+    const { table } = openSavedStay();
+    const metro = await metroChoice();
+    const input = table.getByPlaceholderText("Search Hotel...");
+    input.focus();
+    fireEvent.change(input, { target: { value: "Metro" } });
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(table.getByText("Searching HOBSE hotels…")).toBeVisible();
+    expect(metro).toBeVisible();
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
+    finishSearch([]);
+    await waitFor(() => expect(table.queryByText("Searching HOBSE hotels…")).toBeNull());
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(metro).toBeVisible();
+
+    fireEvent.change(input, { target: { value: "Unmatched property xyz" } });
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(table.queryByText("No hotels match this search.")).toBeNull();
+    expect(await table.findByText("No hotels match this search.")).toBeVisible();
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(await metroChoice()).toBeVisible();
+  }, 30000);
+
   it("loads one VSR room batch when the cards appear and reuses it when opening the selector", async () => {
     const props = fixture();
     props.quoteId = "DVI20261298";

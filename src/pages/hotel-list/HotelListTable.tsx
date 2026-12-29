@@ -1333,6 +1333,7 @@ const tooltipHotel = apiSelectionMatchesRow
                   ? getHotelsForStay(currentOfflineResult.hotels, rowRouteId, routeDate, 0, Number(contextPlanId || 0), effectiveRooms)
                   : [];
                 const isHobsePaneSearchActive = !isOfflineCatalogue && paneSearchQuery.length >= 3;
+                const isHobsePaneSearchLoading = isHobsePaneSearchActive && hobseSearchStatusByPane[paneKey] === 'loading';
                 const hobsePaneSearchOptions = isHobsePaneSearchActive
                   ? (hobseSearchResultsByPane[paneKey] || [])
                   : [];
@@ -2953,46 +2954,10 @@ const matchingRateOption = [...matchingRateOptions].sort(
                               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                               Loading room details…
                             </div>
-                          ) : isHobsePaneSearchActive && hobseSearchStatusByPane[paneKey] === 'loading' ? (
-                            <div className="py-4 text-[#6c6c6c]">
-                              <div className="text-center mb-3">Searching HOBSE hotels…</div>
-                              <input
-                                type="text"
-                                placeholder="Search Hotel..."
-                                data-hotel-search-pane={paneKey}
-                                value={hotelSearchQuery}
-                                onChange={(e) => {
-                                  const query = e.target.value;
-                                  setHotelSearchQuery(query);
-                                  searchHobseHotels?.({ query, paneKey, row: hotel });
-                                }}
-                                className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg text-sm focus:outline-none focus:border-[#7c3aed]"
-                              />
-                            </div>
-                          ) : !isOfflineCatalogue && rowOptions.length === 0 ? (
-                            <div className="py-4 text-[#6c6c6c]">
-                              <div className="text-center mb-3">
-                                {String(hotelSearchQuery || '').trim().length >= 3
-                                  ? 'No HOBSE hotels matched this search.'
-                                  : 'No room details available for this day.'}
-                              </div>
-                              <input
-                                type="text"
-                                placeholder="Search Hotel..."
-                                data-hotel-search-pane={paneKey}
-                                value={hotelSearchQuery}
-                                onChange={(e) => {
-                                  const query = e.target.value;
-                                  setHotelSearchQuery(query);
-                                  searchHobseHotels?.({ query, paneKey, row: hotel });
-                                }}
-                                className="w-full px-3 py-2 border border-[#e5d9f2] rounded-lg text-sm focus:outline-none focus:border-[#7c3aed]"
-                              />
-                            </div>
                           ) : (
                             <>
                               {/* Search Box + Sync Button */}
-                              <div className="flex justify-between items-center mb-4 gap-3">
+                              <div className="flex justify-between items-center gap-3">
                                 <div className="text-xs text-[#6c6380] whitespace-nowrap">
                                   {houseboatPreference === undefined
                                     ? `Showing ${displayMealPlanFilter || 'all meal plans'}`
@@ -3012,7 +2977,15 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                 />
                               </div>
                               
-                              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-cols-4">
+                              {!isOfflineCatalogue && (
+                                <div className="min-h-5 text-xs text-[#6c6380]" role="status">
+                                  {isHobsePaneSearchLoading ? 'Searching HOBSE hotels…' : null}
+                                </div>
+                              )}
+                              <div
+                                aria-busy={isHobsePaneSearchLoading}
+                                className={`grid gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-cols-4 content-start [overflow-anchor:none] ${paneSearchQuery ? 'min-h-[360px]' : ''} ${isOfflineCatalogue ? 'mt-4' : ''}`}
+                              >
                               {(() => {
                                 const groupType = activeGroupType || 1;
                                 // A displayed row is only a summary. Do not
@@ -3713,8 +3686,14 @@ const visibleHotelCards =
                                         {' Choose from the available options below.'}
                                       </p>
                                     )}
-                                  {isOfflineCatalogue && visibleHotelCards.length === 0 && (
-                                    <p className="col-span-full py-4 text-center" role="status">No offline hotels match this search.</p>
+                                  {visibleHotelCards.length === 0 && !isHobsePaneSearchLoading && (
+                                    <p className="col-span-full py-4 text-center" role="status">
+                                      {isOfflineCatalogue
+                                        ? 'No offline hotels match this search.'
+                                        : hasHotelSearch
+                                          ? 'No hotels match this search.'
+                                          : 'No room details available for this day.'}
+                                    </p>
                                   )}
                                   {visibleHotelCards.map(({ identKey, active: hotel, options: originalRoomOptions, selectedOption }) => {
                                 const backgroundRoomOptions = isVsrHotel(hotel)

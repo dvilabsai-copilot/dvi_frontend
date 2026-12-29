@@ -1652,7 +1652,8 @@ onSelect={() => {
     </div>
   );
 
-  const ChangePasswordDialog = () => (
+  // Keep the dialog element stable across controlled input updates.
+  const changePasswordDialog = (
   <Dialog
     open={changePasswordOpen}
     onOpenChange={(open) => {
@@ -1769,7 +1770,7 @@ onSelect={() => {
 
 return (
   <>
-    <ChangePasswordDialog />
+    {changePasswordDialog}
 
     <Sheet
       open={mobileOpen}

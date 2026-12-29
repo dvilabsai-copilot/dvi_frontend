@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { toast } from "sonner";
 import type { ItineraryClipboardMode } from "@/services/itinerary";
 import type { ClipboardIncludeSections } from "./useMediaShareState";
 import type {
@@ -203,6 +204,19 @@ const handlePreviewClipboard =
         return;
       }
 
+      if (itineraryPreference === 1) {
+        const groupType = Number(activeHotelGroupType ?? itinerary?.selectedHotelGroupType ?? hotelDetails?.hotelTabs?.[0]?.groupType ?? 1);
+        const group = paraRecommendations.find((item) => Number(item.groupType) === groupType);
+        if (!group) {
+          toast.error("Selected hotel details are not available. Please refresh and try again.");
+          return;
+        }
+        setClipboardType(mode);
+        setClipboardModal(false);
+        void handleCopyClipboard({ mode, hotelOnlyGroup: group });
+        return;
+      }
+
       setClipboardType(mode);
 
       setSelectedHotels(
@@ -212,6 +226,11 @@ const handlePreviewClipboard =
       setClipboardModal(true);
     },
     [
+      activeHotelGroupType,
+      itinerary,
+      hotelDetails,
+      paraRecommendations,
+      handleCopyClipboard,
       buildDefaultClipboardSelection,
       handleVehicleOnlyClipboardCopyRefactored,
       itineraryPreference,
