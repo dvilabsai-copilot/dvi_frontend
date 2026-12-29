@@ -1916,13 +1916,7 @@ const canPreviewTrip = ["staging.dvi.travel", "localhost", "127.0.0.1"]
   !embeddedLeg && !effectiveReadOnly && !isConfirmedItinerary && !isImpersonationBrowserSession() &&
   currentLegVisible && Number(itineraryPreference) !== 1 && !!itinerary.days?.length &&
   !isSwitchingRouteOption && !isApplyingRouteTimeUpdate && !isRebuilding && !isImproving && !smartAdd.busy;
-const improveAction = roleId !== USER_ROLES.ADMIN && !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
-  itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
-    <Button type="button" variant="outline" size="sm" disabled={isImproving}
-      onClick={() => void improveSightseeingWithAi()}>
-      {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
-    </Button>
-  ) : undefined;
+const improveAction = undefined;
 
 return <OfflineBookingPanelContext.Provider value={{ ...offlinePanelScope,
   ready: Boolean(offlinePanel?.ready), error: offlinePanel?.error,
