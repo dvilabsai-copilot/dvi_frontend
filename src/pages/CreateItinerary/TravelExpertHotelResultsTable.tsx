@@ -4,7 +4,7 @@ import { resolveUploadUrl } from "@/lib/api";
 import { Building2, Check, Loader2, Search } from "lucide-react";
 import { getHotelProviderDisplayName, replaceStaahBrandForDisplay } from "@/utils/hotelProviderDisplay";
 import type { HotelSearchSectionSnapshot } from "./TravelExpertHotelSearch";
-import { OnlineHotelBookingReview, type OnlineHotelReviewStay } from "./OnlineHotelBookingReview";
+import { OnlineHotelBookingReview } from "./OnlineHotelBookingReview";
 
 // DVI_TE_HOTELS_INLINE_SELECTION_V1
 // This is a pre-itinerary supplier-availability preview. The real saved itinerary
@@ -167,8 +167,7 @@ export function TravelExpertHotelResultsTable({ searchRequestId, sectionIds, sna
   const [maxPrice, setMaxPrice] = useState("");
   const [choices, setChoices] = useState<Record<string, { hotel: HotelData; snapshot: HotelSearchSectionSnapshot; index: number; rate: number }>>({});
   const [rates, setRates] = useState<Record<string, number>>({});
-  const [reviewOpen, setReviewOpen] = useState(false);
-  useEffect(() => { setReviewOpen(false); setActive("primary"); setChoices({}); setRates({}); setQuery(""); setMeal(""); setStars(""); setMaxPrice("");  }, [searchRequestId]);
+  useEffect(() => { setActive("primary"); setChoices({}); setRates({}); setQuery(""); setMeal(""); setStars(""); setMaxPrice("");  }, [searchRequestId]);
   if (searchRequestId <= 0) return null;
   const rows = sectionIds.map(id => ({ id, result: snapshots[id]?.requestId === searchRequestId ? snapshots[id] : null }));
   const current = rows.find(row => row.id === active) || rows[0];
@@ -200,25 +199,13 @@ export function TravelExpertHotelResultsTable({ searchRequestId, sectionIds, sna
   const totals = validChoices.map(choice => amount(choice.hotel));
   const total = totals.every(x => x?.basis === "stay" && x.currency === "INR") ? totals.reduce((sum,x) => sum + (x?.value || 0),0) : null;
   const canReview = rows.length > 0 && validChoices.length === rows.length;
-  const reviewStays: OnlineHotelReviewStay[] = validChoices.map(({ id, snapshot, hotel }) => ({
-    id,
-    city: snapshot.city,
-    checkIn: formatDate(snapshot.checkIn),
-    checkOut: formatDate(snapshot.checkOut),
-    roomCount: snapshot.roomCount,
-    occupancy: snapshot.occupancy,
-    hotelName: replaceStaahBrandForDisplay(stringValue(hotel.hotelName)) || "Hotel",
-    provider: getHotelProviderDisplayName(hotel.provider, hotel.providerDisplayName),
-    roomType: roomType(hotel),
-    requestedMeal: snapshot.requestedMealPlanCode,
-    supplierMeal: supplierMealPlan(hotel),
-    rate: rateLabel(hotel),
-    checkout: { city: snapshot.city, checkIn: snapshot.checkIn, checkOut: snapshot.checkOut,
-      provider: stringValue(hotel.provider), hotelCode: stringValue(hotel.providerHotelCode, hotel.hotelCode),
-      roomType: roomType(hotel), mealPlan: knownMealCode(supplierMealPlan(hotel)), roomCount: snapshot.roomCount,
-      adults: snapshot.occupancy?.adults, children: snapshot.occupancy?.children, infants: snapshot.occupancy?.infants,
-      extraBeds: snapshot.extraBeds, categoryIds: snapshot.categoryIds,
-      refundable: typeof hotel.isRefundable === "boolean" ? hotel.isRefundable : typeof hotel.IsRefundable === "boolean" ? hotel.IsRefundable : undefined },
+  const checkoutStays = validChoices.map(({ snapshot, hotel }) => ({
+    city: snapshot.city, checkIn: snapshot.checkIn, checkOut: snapshot.checkOut,
+    provider: stringValue(hotel.provider), hotelCode: stringValue(hotel.providerHotelCode, hotel.hotelCode),
+    roomType: roomType(hotel), mealPlan: knownMealCode(supplierMealPlan(hotel)), roomCount: snapshot.roomCount,
+    adults: snapshot.occupancy?.adults, children: snapshot.occupancy?.children, infants: snapshot.occupancy?.infants,
+    extraBeds: snapshot.extraBeds, categoryIds: snapshot.categoryIds,
+    refundable: typeof hotel.isRefundable === "boolean" ? hotel.isRefundable : typeof hotel.IsRefundable === "boolean" ? hotel.IsRefundable : undefined,
   }));
   return <section className="mt-5 rounded-xl border bg-white p-4" aria-label="Hotel search results" data-dvi-te-hotel-results-table>
     <div className="mb-4 flex justify-between gap-2"><h3 className="font-bold">Select hotels for your stays</h3><span className="text-xs text-slate-500">Availability preview — not booked</span></div>
@@ -237,22 +224,16 @@ export function TravelExpertHotelResultsTable({ searchRequestId, sectionIds, sna
         </div>
       </div>
       <div className="min-w-0 space-y-3">
-      {result?.status !== "done" || !hotels.length ? <p role="status" className="flex gap-2 p-4 text-sm">{(!result || result.status === "loading" || result.status === "waiting") && <Loader2 className="h-4 w-4 animate-spin" />}{messageFor(result)}</p> : !visible.length ? <p>No hotels match your filters.</p> : visible.map(({hotel,rated,index,options,rate,key}) => { const selected = validChoices.some(c => c.id === current.id && c.index === index && c.rate === rate); return <article key={key} className="grid overflow-hidden rounded-xl border sm:grid-cols-[160px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)_165px]"><div className="min-h-36"><HotelPhoto key={JSON.stringify(hotelImages(hotel))} hotel={hotel}/></div><div className="space-y-2 p-3 text-sm"><h5 className="font-bold">{replaceStaahBrandForDisplay(hotel.hotelName) || "Hotel"}</h5><p className="text-xs text-slate-500">{stringValue(hotel.address)} {stringValue(hotel.rating) && ` · Rating ${stringValue(hotel.rating)}`}</p><p>{roomType(rated)} · {roomsLabel(result)}</p><RequestedMealPlan hotel={rated} requested={result?.requestedMealPlanCode}/><p className="text-xs">{getHotelProviderDisplayName(rated.provider,rated.providerDisplayName)}</p>{Array.isArray(hotel.amenities) && <p className="text-xs">{hotel.amenities.map(x => stringValue(x)).filter(Boolean).slice(0,5).join(" · ")}</p>}{options.length > 1 && <select aria-label="Choose room and rate" className="w-full rounded border p-1 text-xs" value={rate} onChange={e => setRates(old => ({...old,[key]:Number(e.target.value)}))}>{options.map((item,i) => <option key={i} value={i}>{roomType({...hotel,...item})} · {rateLabel({...hotel,...item})}</option>)}</select>}</div><div className="flex flex-col justify-center gap-2 border-t p-3 xl:border-l xl:border-t-0"><strong className="text-lg">{rateLabel(rated)}</strong><button type="button" disabled={!isSelectable(rated) || selected} className="rounded-full bg-pink-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={() => { if (!result) return; setReviewOpen(false); setChoices(old => ({...old,[current.id]:{hotel:rated,snapshot:result,index,rate}})); const next = rows[rows.findIndex(r => r.id === current.id)+1]; if(next) move(next.id); }}>{selected ? "✓ Selected" : isSelectable(rated) ? "Select Hotel →" : "Unavailable"}</button></div></article>; })}</div>
+      {result?.status !== "done" || !hotels.length ? <p role="status" className="flex gap-2 p-4 text-sm">{(!result || result.status === "loading" || result.status === "waiting") && <Loader2 className="h-4 w-4 animate-spin" />}{messageFor(result)}</p> : !visible.length ? <p>No hotels match your filters.</p> : visible.map(({hotel,rated,index,options,rate,key}) => { const selected = validChoices.some(c => c.id === current.id && c.index === index && c.rate === rate); return <article key={key} className="grid overflow-hidden rounded-xl border sm:grid-cols-[160px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)_165px]"><div className="min-h-36"><HotelPhoto key={JSON.stringify(hotelImages(hotel))} hotel={hotel}/></div><div className="space-y-2 p-3 text-sm"><h5 className="font-bold">{replaceStaahBrandForDisplay(hotel.hotelName) || "Hotel"}</h5><p className="text-xs text-slate-500">{stringValue(hotel.address)} {stringValue(hotel.rating) && ` · Rating ${stringValue(hotel.rating)}`}</p><p>{roomType(rated)} · {roomsLabel(result)}</p><RequestedMealPlan hotel={rated} requested={result?.requestedMealPlanCode}/><p className="text-xs">{getHotelProviderDisplayName(rated.provider,rated.providerDisplayName)}</p>{Array.isArray(hotel.amenities) && <p className="text-xs">{hotel.amenities.map(x => stringValue(x)).filter(Boolean).slice(0,5).join(" · ")}</p>}{options.length > 1 && <select aria-label="Choose room and rate" className="w-full rounded border p-1 text-xs" value={rate} onChange={e => setRates(old => ({...old,[key]:Number(e.target.value)}))}>{options.map((item,i) => <option key={i} value={i}>{roomType({...hotel,...item})} · {rateLabel({...hotel,...item})}</option>)}</select>}</div><div className="flex flex-col justify-center gap-2 border-t p-3 xl:border-l xl:border-t-0"><strong className="text-lg">{rateLabel(rated)}</strong><button type="button" disabled={!isSelectable(rated) || selected} className="rounded-full bg-pink-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={() => { if (!result) return; setChoices(old => ({...old,[current.id]:{hotel:rated,snapshot:result,index,rate}})); const next = rows[rows.findIndex(r => r.id === current.id)+1]; if(next) move(next.id); }}>{selected ? "✓ Selected" : isSelectable(rated) ? "Select Hotel →" : "Unavailable"}</button></div></article>; })}</div>
     </div>
     <div className="sticky bottom-0 mt-4 rounded-xl border border-pink-200 bg-white p-3 shadow-md"><strong>{validChoices.length} of {rows.length} stays selected</strong><div className="flex flex-wrap gap-3 text-xs">{validChoices.map(c => <span key={c.id}><Check className="inline h-3 w-3"/> {stringValue(c.hotel.hotelName)} · {rateLabel(c.hotel)}</span>)}</div>{validChoices.length === rows.length && <p className="mt-2 font-semibold">{total === null ? "Final total calculated after supplier verification" : `Total stay price: ₹${total.toLocaleString("en-IN")}`}</p>}<div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-slate-500">{canReview ? "Review your selected stays and enter guest details." : "Choose a hotel for every stay to continue."}</p>
-        <button type="button" disabled={!canReview} onClick={() => setReviewOpen(true)}
-          className="rounded-full bg-[#5c24e5] px-6 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#4c1cc2] disabled:cursor-not-allowed disabled:opacity-50">
-          Continue to Hotel Booking →
-        </button>
+        <OnlineHotelBookingReview
+          key={JSON.stringify([bookingAgentId, searchRequestId, checkoutStays, validChoices.map(c => [c.id, c.index, c.rate])])}
+          stays={checkoutStays}
+          ready={canReview}
+          agentId={bookingAgentId}
+        />
       </div></div>
-      {canReview && <OnlineHotelBookingReview
-        key={JSON.stringify([bookingAgentId, searchRequestId, validChoices.map(c => [c.id, c.index, c.rate])])}
-        open={reviewOpen}
-        onOpenChange={setReviewOpen}
-        stays={reviewStays}
-        total={total}
-        agentId={bookingAgentId}
-      />}
   </section>;
 }

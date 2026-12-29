@@ -2,144 +2,73 @@
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderTesting, screen, waitFor, act } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TravelExpertHotelResultsTable } from "./TravelExpertHotelResultsTable";
 import type { HotelSearchSectionSnapshot } from "./TravelExpertHotelSearch";
 
-const { mockApi } = vi.hoisted(() => ({ mockApi: vi.fn() }));
-vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(),  resolveUploadUrl: (value: string) => value, api: mockApi }));
-afterEach(() => { cleanup(); mockApi.mockReset(); });
-
-const stay = (name: string, city: string, checkIn: string, checkOut: string, price: Record<string, unknown>,
-  roomCount = 1, occupancy = { adults: 2, children: 0, infants: 0 }): HotelSearchSectionSnapshot => ({
-  requestId: 1, city, checkIn, checkOut, roomCount, occupancy, requestedMealPlanCode: "CP",
-  status: "done", hotels: [{ hotelName: name, provider: "tbo", mealPlan: "CP", ...price }],
+function CurrentLocation() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}{location.search}</output>;
+}
+const render = (ui: React.ReactElement) => renderTesting(ui, {
+  wrapper: ({children}) => <MemoryRouter initialEntries={["/create-itinerary"]}>{children}<CurrentLocation/></MemoryRouter>,
 });
+const { mockApi } = vi.hoisted(() => ({ mockApi: vi.fn() }));
+vi.mock("@/lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api")>(), resolveUploadUrl: (value: string) => value, api: mockApi }));
+afterEach(() => { cleanup(); mockApi.mockReset(); });
+const stay = (city: string, checkIn: string, checkOut: string, code: string): HotelSearchSectionSnapshot => ({
+  requestId: 1, city, checkIn, checkOut, roomCount: 1, occupancy: {adults:2,children:0,infants:0}, extraBeds:0,
+  requestedMealPlanCode: "CP", status: "done", hotels: [{hotelName: city+" Hotel", provider: "tbo", hotelCode:code, roomType:"Deluxe", mealPlan:"CP", totalStayPrice:2331}],
+});
+const first = stay("Chennai","2026-12-29","2026-12-30","123");
+const second = stay("Pondicherry","2026-12-30","2026-12-31","456");
+const result = { quoteId:"VSR-MULTI", planId:123, total:5500, currency:"INR", paymentEnabled:false };
+const select = () => fireEvent.click(screen.getByRole("button", {name:"Select Hotel →"}));
+const next = () => screen.getByRole("button", {name:/Continue to Hotel Booking/}) as HTMLButtonElement;
+const location = () => screen.getByTestId("location").textContent;
 
-const first = stay("Hotel Royal Paris", "Chennai", "2026-12-29", "2026-12-30", { totalStayPrice: 2331 });
-const second = stay("Anandha Inn Convention", "Pondicherry", "2026-12-30", "2026-12-31", { totalStayPrice: 5768 }, 2, { adults: 3, children: 1, infants: 0 });
-const select = () => fireEvent.click(screen.getByRole("button", { name: "Select Hotel →" }));
-const continueButton = () => screen.getByRole("button", { name: /Continue to Hotel Booking/ }) as HTMLButtonElement;
-const openReview = () => { fireEvent.click(continueButton()); return within(screen.getByRole("dialog")); };
-
-describe("hotel-only booking review", () => {
+describe("shared hotel-only quotation entry", () => {
   it("passes the selected partner into both role-specific hotel search surfaces", () => {
-    for (const file of ["AgentExpertItineraryPlanBlock.tsx", "TravelExpertItineraryPlanBlock.tsx"]) {
-      const source = readFileSync(resolve("src/pages/CreateItinerary", file), "utf8");
-      expect(source).toMatch(/<TravelExpertHotelSearchRepeater\s+bookingAgentId=\{agentId\}/);
+    for(const file of ["AgentExpertItineraryPlanBlock.tsx","TravelExpertItineraryPlanBlock.tsx"]){
+      expect(readFileSync(resolve("src/pages/CreateItinerary",file),"utf8")).toMatch(/<TravelExpertHotelSearchRepeater\s+bookingAgentId=\{agentId\}/);
     }
   });
-
-  it("sends the selected partner and every hotel to the existing quote preparation endpoint", async () => {
-    mockApi.mockResolvedValue({ quoteId: "VSR-MULTI", currency: "INR", total: 17503, wallet: { balance: 20000 }, paymentEnabled: false });
-    const a = {...first, extraBeds:0, hotels:[{hotelName:"A",provider:"tbo",hotelCode:"123",roomType:"Deluxe",mealPlan:"CP",totalStayPrice:12282}]};
-    const b = {...second, roomCount:1, occupancy:{adults:2,children:0,infants:0},extraBeds:0,hotels:[{hotelName:"B",provider:"tbo",hotelCode:"456",roomType:"Premium",mealPlan:"CP",totalStayPrice:5221}]};
-    render(<TravelExpertHotelResultsTable bookingAgentId={27} searchRequestId={1} sectionIds={["primary","2"]} snapshots={{primary:a,"2":b}}/>);
-    select(); select(); const review=openReview();
-    fireEvent.change(review.getByLabelText("Primary Guest Name (Lead Guest) *"),{target:{value:"Test Guest"}});
-    fireEvent.change(review.getByLabelText("Mobile Number *"),{target:{value:"9999999999"}});
-    fireEvent.click(review.getByRole("button",{name:"Verify Price & Save Guest"}));
-    await waitFor(()=>expect(review.getByText(/Verified quote VSR-MULTI/)).toBeTruthy());
+  it("prepares all selected stays and opens the shared booking dialog even with payment disabled", async () => {
+    mockApi.mockResolvedValue(result);
+    render(<TravelExpertHotelResultsTable bookingAgentId={27} searchRequestId={1} sectionIds={["primary","2"]} snapshots={{primary:first,"2":second}}/>);
+    expect(next().disabled).toBe(true);select();expect(next().disabled).toBe(true);select();fireEvent.click(next());
+    await waitFor(()=>expect(location()).toBe("/itinerary-details/VSR-MULTI?openHotelConfirmation=1"));
     expect(mockApi).toHaveBeenCalledTimes(1);
-    const [,options]=mockApi.mock.calls[0];
-    expect(options.body.agentId).toBe(27);
-    expect(options.body.stays.map((stay:any)=>stay.hotelCode)).toEqual(["123","456"]);
-    expect(review.getAllByText("₹17,503.00")).toBeTruthy();
-    expect((review.getByRole("button",{name:"Confirm & Pay"}) as HTMLButtonElement).disabled).toBe(true);
+    const [path,opts]=mockApi.mock.calls[0];expect(path).toBe("itineraries/online-hotel-checkout/prepare");
+    expect(opts.body).toMatchObject({agentId:27,draftId:expect.any(String),stays:[{hotelCode:"123",checkIn:"2026-12-29",checkOut:"2026-12-30",adults:2},{hotelCode:"456",checkIn:"2026-12-30",checkOut:"2026-12-31",adults:2}]});
+    expect(opts.body).not.toHaveProperty("guest");
+    expect(opts.body).not.toHaveProperty("total");
   });
-
-  it("enables the continuation only after every stay is selected and shows exact selected dates and occupancy", () => {
-    render(<TravelExpertHotelResultsTable searchRequestId={1} sectionIds={["primary", "2"]} snapshots={{ primary: first, "2": second }} />);
-    expect(continueButton().disabled).toBe(true);
-    select();
-    expect(continueButton().disabled).toBe(true);
-    select();
-    expect(continueButton().disabled).toBe(false);
-    const review = openReview();
-    expect(review.getByRole("heading", { name: "Online Hotel Booking", level: 1 })).toBeTruthy();
-    expect(review.getByText("Hotel Royal Paris")).toBeTruthy();
-    expect(review.getByText("Anandha Inn Convention")).toBeTruthy();
-    expect(review.getByText("29/12/2026")).toBeTruthy();
-    expect(review.getByText("31/12/2026")).toBeTruthy();
-    expect(review.getByText("Rooms 2")).toBeTruthy();
-    expect(review.getByText("Children 1")).toBeTruthy();
-    expect(review.getByText("₹8,099.00")).toBeTruthy();
-    expect((review.getByRole("button", { name: "Confirm & Pay" }) as HTMLButtonElement).disabled).toBe(true);
+  it("does not call the API without a selected agent",()=>{
+    render(<TravelExpertHotelResultsTable searchRequestId={1} sectionIds={["primary"]} snapshots={{primary:first}}/>);
+    select();fireEvent.click(next());expect(screen.getByRole("alert").textContent).toContain("Select a booking agent");expect(mockApi).not.toHaveBeenCalled();
   });
-
-  it("retains the draft on close and reopen without claiming a save or booking", () => {
-    render(<TravelExpertHotelResultsTable searchRequestId={1} sectionIds={["primary"]} snapshots={{ primary: first }} />);
-    select();
-    let review = openReview();
-    fireEvent.change(review.getByLabelText("Primary Guest Name (Lead Guest) *"), { target: { value: "Test Guest" } });
-    fireEvent.change(review.getByLabelText("Mobile Number *"), { target: { value: "9999999999" } });
-    fireEvent.click(review.getByRole("button", { name: "Verify Price & Save Guest" }));
-    expect(review.getByRole("alert").textContent).toContain("Select a booking agent");
-    fireEvent.click(review.getByRole("button", { name: "Back to Hotels" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    review = openReview();
-    expect((review.getByLabelText("Primary Guest Name (Lead Guest) *") as HTMLInputElement).value).toBe("Test Guest");
+  it("preserves the chosen room and supplier meal plan",async()=>{
+    mockApi.mockResolvedValue(result);
+    const rates={...first,hotels:[{...first.hotels[0],rateOptions:[{roomName:"Standard",totalStayPrice:2331,mealPlan:"EP"},{roomName:"Deluxe",totalStayPrice:3100,mealPlan:"CP"}]}]};
+    render(<TravelExpertHotelResultsTable bookingAgentId={27} searchRequestId={1} sectionIds={["primary"]} snapshots={{primary:rates}}/>);
+    fireEvent.change(screen.getByLabelText("Choose room and rate"),{target:{value:"1"}});select();fireEvent.click(next());
+    await waitFor(()=>expect(mockApi).toHaveBeenCalledTimes(1));expect(mockApi.mock.calls[0][1].body.stays[0]).toMatchObject({roomType:"Deluxe",mealPlan:"CP",hotelCode:"123"});
   });
-
-  it("does not invent a combined amount for ambiguous or nightly rates", () => {
-    const ambiguous = { ...first, hotels: [{ hotelName: "Preview Hotel", provider: "tbo", price: 2331 }] };
-    render(<TravelExpertHotelResultsTable searchRequestId={1} sectionIds={["primary"]} snapshots={{ primary: ambiguous }} />);
-    select();
-    const review = openReview();
-    expect(review.getByText("Verify supplier rate to calculate total")).toBeTruthy();
-    expect(review.getByText("₹2,331")).toBeTruthy();
+  it("retries failed preparation with the same draft ID and never navigates on an invalid total",async()=>{
+    mockApi.mockResolvedValueOnce({...result,total:0}).mockResolvedValueOnce(result);
+    render(<TravelExpertHotelResultsTable bookingAgentId={27} searchRequestId={1} sectionIds={["primary"]} snapshots={{primary:first}}/>);
+    select();fireEvent.click(next());await screen.findByRole("alert");expect(location()).toBe("/create-itinerary");
+    fireEvent.click(next());await waitFor(()=>expect(location()).toContain("VSR-MULTI"));
+    expect(mockApi.mock.calls[0][1].body.draftId).toBe(mockApi.mock.calls[1][1].body.draftId);
   });
-
-  it("carries the chosen room and supplier rate, not the first offer", () => {
-    const withRates = { ...first, hotels: [{ hotelName: "Preview Hotel", provider: "tbo",
-      rateOptions: [
-        { roomName: "Standard", totalStayPrice: 2331, mealPlan: "EP" },
-        { roomName: "Deluxe", totalStayPrice: 3100, mealPlan: "CP" },
-      ] }] };
-    render(<TravelExpertHotelResultsTable searchRequestId={1} sectionIds={["primary"]} snapshots={{ primary: withRates }} />);
-    fireEvent.change(screen.getByLabelText("Choose room and rate"), { target: { value: "1" } });
-    select();
-    const review = openReview();
-    expect(review.getByText("Deluxe · 1 room")).toBeTruthy();
-    expect(review.getByText("₹3,100 / stay")).toBeTruthy();
-    expect(review.getByText("₹3,100.00")).toBeTruthy();
-  });
-
-  it("uses the server total rather than ambiguous search amounts and enables payment only on explicit server eligibility", async () => {
-    mockApi.mockResolvedValue({ quoteId: "VSR-TEST", currency: "INR", total: 3175.25, wallet: { balance: 4000 }, paymentEnabled: true });
-    const result = { ...first, extraBeds: 0, hotels: [{ hotelName: "Preview Hotel", provider: "tbo", hotelCode: "12345", price: 2331, roomType: "Deluxe", mealPlan: "CP" }] };
-    render(<TravelExpertHotelResultsTable bookingAgentId={17} searchRequestId={1} sectionIds={["primary"]} snapshots={{ primary: result }} />);
-    select(); const review = openReview();
-    fireEvent.change(review.getByLabelText("Primary Guest Name (Lead Guest) *"), { target: { value: "Test Guest" } });
-    fireEvent.change(review.getByLabelText("Mobile Number *"), { target: { value: "9999999999" } });
-    fireEvent.click(review.getByRole("button", { name: "Verify Price & Save Guest" }));
-    await waitFor(() => expect(review.getAllByText("₹3,175.25")).toBeTruthy());
-    expect((review.getByRole("button", { name: "Confirm & Pay" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(mockApi).toHaveBeenCalledWith("itineraries/online-hotel-checkout/prepare", expect.objectContaining({body: expect.objectContaining({agentId: 17, stays: [expect.objectContaining({ hotelCode: "12345", roomType: "Deluxe" })]})}));
-  });
-
-  it("shows the verified total but keeps payment disabled in the safe environment", async () => {
-    mockApi.mockResolvedValue({ quoteId: "TEST", currency: "INR", total: 3200, paymentEnabled: false });
-    render(<TravelExpertHotelResultsTable bookingAgentId={17} searchRequestId={1} sectionIds={["primary"]} snapshots={{ primary: first }} />);
-    select(); const review = openReview();
-    fireEvent.change(review.getByLabelText("Primary Guest Name (Lead Guest) *"), {target:{value:"Test Guest"}});
-    fireEvent.change(review.getByLabelText("Mobile Number *"), {target:{value:"9999999999"}});
-    fireEvent.click(review.getByRole("button", {name:"Verify Price & Save Guest"}));
-    await waitFor(() => expect(review.getByText("₹3,200.00")).toBeTruthy());
-    expect((review.getByRole("button", {name:"Confirm & Pay"}) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("closes and invalidates a review when criteria become stale or a new search starts", () => {
-    const { rerender } = render(<TravelExpertHotelResultsTable searchRequestId={1} sectionIds={["primary"]} snapshots={{ primary: first }} />);
-    select(); openReview();
-    rerender(<TravelExpertHotelResultsTable searchRequestId={1} sectionIds={["primary"]} snapshots={{ primary: { ...first, status: "stale", hotels: [] } }} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(continueButton().disabled).toBe(true);
-    rerender(<TravelExpertHotelResultsTable searchRequestId={2} sectionIds={["primary"]} snapshots={{ primary: { ...first, requestId: 2 } }} />);
-    expect(continueButton().disabled).toBe(true);
-    select();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(continueButton().disabled).toBe(false);
+  it("does not navigate to a stale quotation after a new search",async()=>{
+    let finish!: (r:typeof result)=>void; mockApi.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+    const {rerender}=render(<TravelExpertHotelResultsTable bookingAgentId={27} searchRequestId={1} sectionIds={["primary"]} snapshots={{primary:first}}/>);
+    select();fireEvent.click(next());
+    rerender(<TravelExpertHotelResultsTable bookingAgentId={27} searchRequestId={2} sectionIds={["primary"]} snapshots={{primary:{...first,requestId:2}}}/>);
+    await act(async()=>finish(result));expect(location()).toBe("/create-itinerary");expect(next().disabled).toBe(true);
   });
 });

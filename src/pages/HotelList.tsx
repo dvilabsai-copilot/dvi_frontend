@@ -440,7 +440,13 @@ const HotelRecommendationTabs = React.memo<HotelRecommendationTabsProps>(({
 // Holds only a transient pane identity, never hotel/booking/pricing data.
 const dviOpenHotelPaneByItinerary = new Map<string, string>();
 
+/** Clears remembered hotel panes between isolated test cases. */
+export function resetRememberedHotelPanes() {
+  dviOpenHotelPaneByItinerary.clear();
+}
+
 export const HotelList: React.FC<HotelListProps> = ({
+  isHotelOnly = false,
   bottomOfflineBookingTriggerContainer,
   loadOfflineBookingHotelDetails,
   hotels,
@@ -2653,7 +2659,7 @@ mountedGroupTypes.forEach((groupType) => {
 
         {/* Recommended Hotel Groups ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“ based on real backend groups */}
         {/* ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ IN READ-ONLY MODE: Hide tabs completely, no group type display */}
-        {!readOnly && (hotelTabs?.length > 0 || draftGroupTypes.length > 0) ? (
+        {!isHotelOnly && !readOnly && (hotelTabs?.length > 0 || draftGroupTypes.length > 0) ? (
           <HotelRecommendationTabs
             hotelTabs={hotelTabs}
             mountedGroupTypes={mountedGroupTypes}

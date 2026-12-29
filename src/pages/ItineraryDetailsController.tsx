@@ -1599,13 +1599,14 @@ confirmRequiredAmount,
     if (embeddedLeg) return;
     const params = new URLSearchParams(location.search);
     if (params.get("openHotelConfirmation") !== "1" || hotelConfirmationLinkConsumedRef.current || !itinerary?.planId) return;
+    if (itinerary.onlineHotelCheckout && (!hotelDetails || loadingHotels)) return;
     hotelConfirmationLinkConsumedRef.current = true;
     void openConfirmQuotationModal().finally(() => {
       params.delete("openHotelConfirmation");
       const nextSearch = params.toString();
       navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
     });
-  }, [embeddedLeg, itinerary?.planId, location.pathname, location.search, navigate, openConfirmQuotationModal]);
+  }, [embeddedLeg, itinerary?.planId, itinerary?.onlineHotelCheckout, hotelDetails, loadingHotels, location.pathname, location.search, navigate, openConfirmQuotationModal]);
   const cancelHotelHold = useCallback(async (requestId: number, hotelierContact?: { name: string; phone: string }) => {
     try {
       await ItineraryService.cancelHotelBlock(requestId, hotelierContact);
@@ -2026,7 +2027,7 @@ handleDownloadInvoice,
         // by Reset/check-availability. hotelsForDisplay is intentionally
         // reduced for the itinerary summary and can collapse a continuous
         // stay to its first night.
-        hotelList: { loadOfflineBookingHotelDetails: !isConfirmedItinerary && quoteId ? () => fetchCompleteHotelDetails(quoteId) : undefined, anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "", hotelListRef, summaryStickyHeight, hotels: hotelDetails?.hotels?.length ? hotelDetails.hotels : hotelsForDisplay, restrictedHotels: hotelDetails?.restrictedHotels || [], hotelTabs: hotelDetails?.hotelTabs || [], hotelSelectionState: hotelDetails?.hotelSelectionState || [], hotelIndex: hotelDetails?.hotelIndex || [], hotelRatesVisible: Boolean(hotelDetails?.hotelRatesVisible), showHotelMargins: Boolean(hotelDetails?.showHotelMargins), roomCount: Number(itinerary.roomCount || 1), adultCount: Number(itinerary.adults || 2), childCount: Number(itinerary.children || 0), infantCount: Number(itinerary.infants || 0), guestNationality: String(quotationState.guestDetails.nationality || 'IN'), extraBedCount: Number(itinerary.extraBed || 0), childWithBedCount: Number(itinerary.childWithBed || 0), childWithoutBedCount: Number(itinerary.childWithoutBed || 0), onToggleHotelRates: setClipboardRatesVisible, quoteId: quoteId!, planId: itinerary.planId, hotelHoldRequests: holdRequests, onRefreshHotelHoldRequests: refreshHoldRequests, onViewHotelVoucher: handleCreateVoucher, onCancelHotelHold: cancelHotelHold,
+        hotelList: { isHotelOnly: Number(itineraryPreference) === 1, loadOfflineBookingHotelDetails: !isConfirmedItinerary && quoteId ? () => fetchCompleteHotelDetails(quoteId) : undefined, anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "", hotelListRef, summaryStickyHeight, hotels: hotelDetails?.hotels?.length ? hotelDetails.hotels : hotelsForDisplay, restrictedHotels: hotelDetails?.restrictedHotels || [], hotelTabs: hotelDetails?.hotelTabs || [], hotelSelectionState: hotelDetails?.hotelSelectionState || [], hotelIndex: hotelDetails?.hotelIndex || [], hotelRatesVisible: Boolean(hotelDetails?.hotelRatesVisible), showHotelMargins: Boolean(hotelDetails?.showHotelMargins), roomCount: Number(itinerary.roomCount || 1), adultCount: Number(itinerary.adults || 2), childCount: Number(itinerary.children || 0), infantCount: Number(itinerary.infants || 0), guestNationality: String(quotationState.guestDetails.nationality || 'IN'), extraBedCount: Number(itinerary.extraBed || 0), childWithBedCount: Number(itinerary.childWithBed || 0), childWithoutBedCount: Number(itinerary.childWithoutBed || 0), onToggleHotelRates: setClipboardRatesVisible, quoteId: quoteId!, planId: itinerary.planId, hotelHoldRequests: holdRequests, onRefreshHotelHoldRequests: refreshHoldRequests, onViewHotelVoucher: handleCreateVoucher, onCancelHotelHold: cancelHotelHold,
             hotelChangeRequest: hotelWorkflowState.hotelChangeRequest,
             onHotelChangeRequestHandled: () => hotelWorkflowState.setHotelChangeRequest(null),
             onHotelChangeDialogClosed: handleHotelChangeDialogClosed,
@@ -2210,6 +2211,7 @@ onBackToTop: () =>
           setConfirmQuotationModal(open);
         },
         ...quotationDialogProps,
+        onlineHotelCheckout: itinerary.onlineHotelCheckout,
         offlineBookingScope: {
           planId: Number(itinerary.planId || 0),
           groupType: Number(activeHotelGroupType || itinerary.selectedHotelGroupType || hotelDetails?.hotelTabs?.[0]?.groupType || 0),
