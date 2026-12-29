@@ -4,7 +4,7 @@ import * as apiClient from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { HotelRoomSelectionModal } from "@/components/hotels/HotelRoomSelectionModal";
 import { ItineraryService } from "@/services/itinerary";
-import { HotelList } from "../HotelList";
+import { HotelList, resetRememberedHotelPanes } from "../HotelList";
 import type { HotelListProps } from "./hotelList.types";
 import type { HotelCardQuote } from "./hotelCardPricing";
 import type { HotelAvailabilityMeta, ItineraryHotelRow } from "../itinerary-details/itinerary-details.types";
@@ -104,6 +104,7 @@ function liveFare(amount: number, hotel: ItineraryHotelRow = inventory[0]) {
 
 describe("6+2 VSR selection in the normal hotel cards", () => {
   beforeEach(() => {
+    resetRememberedHotelPanes();
     const props = fixture();
     vi.spyOn(ItineraryService, "previewHotelIntent").mockResolvedValue(liveFare(19957.39));
     vi.spyOn(ItineraryService, "getPersistedHotelDetails").mockResolvedValue({

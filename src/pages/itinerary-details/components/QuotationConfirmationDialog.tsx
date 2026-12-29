@@ -1,3 +1,6 @@
+import { paymentService } from "@/services/paymentService";
+import { useRazorpayCheckout } from "@/hooks/useRazorpayCheckout";
+import { isImpersonationBrowserSession as isWalletImpersonation } from "@/lib/api";
 import { onlineHotelPaymentBlockReason } from "../utils/onlineHotelPaymentGate";
 import { getSavedTboMultiBatchStay } from "../utils/tboMultiBatchBookingSelection.utils";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -218,6 +221,98 @@ onHoldHotels,
   const walletAmount = overview.walletBalanceAmount ?? overview.parseWalletAmount(overview.walletBalance);
   const packageAmount = Number(overview.confirmRequiredAmount || 0);
   const balanceAfterBooking = walletAmount - packageAmount;
+
+  const walletShortfall = Math.max(
+    0,
+    Math.round((packageAmount - walletAmount) * 100) / 100,
+  );
+
+  const [walletRechargeBusy, setWalletRechargeBusy] = useState(false);
+  const [walletRechargeError, setWalletRechargeError] = useState("");
+  const { openCheckout: openWalletCheckout } = useRazorpayCheckout();
+
+  const rechargeAgentId = Number(overview.agentInfo?.agent_id || 0);
+
+  const showOnlineRecharge = Boolean(
+    onlineHotelCheckout && walletShortfall > 0
+  );
+
+  const handleOnlineWalletRecharge = async () => {
+    if (
+      !showOnlineRecharge ||
+      walletRechargeBusy ||
+      isWalletImpersonation() ||
+      !Number.isSafeInteger(offlinePlanId) ||
+      offlinePlanId <= 0 ||
+      rechargeAgentId <= 0
+    ) return;
+
+    setWalletRechargeBusy(true);
+    setWalletRechargeError("");
+
+    try {
+      const latestBalance = await overview.refreshConfirmWalletBalance(
+        rechargeAgentId
+      );
+
+      const requiredAmount = Math.max(
+        0,
+        Math.round((packageAmount - Number(latestBalance)) * 100) / 100
+      );
+
+      if (!Number.isFinite(requiredAmount)) {
+        throw new Error("Unable to verify the current wallet balance.");
+      }
+
+      if (requiredAmount <= 0) {
+        setWalletRechargeBusy(false);
+        return;
+      }
+
+      const order = await paymentService.createWalletTopupOrder(
+        requiredAmount,
+        rechargeAgentId,
+        offlinePlanId
+      );
+
+      await openWalletCheckout({
+        key: order.key,
+        amount: order.amount,
+        currency: order.currency,
+        orderId: order.orderId,
+        name: "DVI Holidays",
+        description: "Hotel Booking Wallet Recharge",
+        onSuccess: async (response) => {
+          try {
+            await paymentService.confirmWalletTopup(response);
+            await overview.refreshConfirmWalletBalance(rechargeAgentId);
+          } catch {
+            setWalletRechargeError(
+              "Payment verification or wallet refresh failed. Refresh your wallet before attempting another payment."
+            );
+          } finally {
+            setWalletRechargeBusy(false);
+          }
+        },
+        onFailure: () => {
+          setWalletRechargeError(
+            "Payment could not be verified. Refresh your wallet before retrying."
+          );
+          setWalletRechargeBusy(false);
+        },
+        onDismiss: () => {
+          setWalletRechargeBusy(false);
+        },
+      });
+    } catch (error) {
+      setWalletRechargeError(
+        error instanceof Error
+          ? error.message
+          : "Unable to start wallet recharge."
+      );
+      setWalletRechargeBusy(false);
+    }
+  };
   const authenticatedUser = getAuthenticatedUser();
   const authenticatedRole = getAuthenticatedRoleId(authenticatedUser);
   const moveActionsToHotelHeader = !onlineHotelCheckout && !inlineHost && hasHotelBookingFlow && isTravelExpertUIAccount(authenticatedUser);
@@ -284,7 +379,7 @@ onHoldHotels,
   });
 
   const showOfflinePaymentDialog = () => {
-    if (onlinePaymentBlocked || (onlineHotelCheckout && !hotelReview.hasAcceptedUpdatedPrice)) return;
+    if (onlinePaymentBlocked || (onlineHotelCheckout && (!hotelReview.hasAcceptedUpdatedPrice || walletShortfall > 0 || walletRechargeBusy))) return;
     if (inlineHost && (inlineBlocked || !holdStatusReady || overview.isOpeningConfirmQuotation || !hotelReview.hasAcceptedUpdatedPrice)) return;
     if (inlineHost && !ensureInlineLead()) return;
     if (inlineHost && !validateInlinePassengers()) { setInlineGuestCorrectionOpen(true); return; }
@@ -351,7 +446,7 @@ onHoldHotels,
   const confirmationFooter = {
     ...footer,
     handleConfirmQuotation: showOfflinePaymentDialog,
-    canConfirmQuotation: footer.canConfirmQuotation && !onlinePaymentBlocked && (!onlineHotelCheckout || hotelReview.hasAcceptedUpdatedPrice) && !staleHotelHoldBlocksConfirmation && (!inlineHost || (!inlineBlocked && holdStatusReady && !overview.isOpeningConfirmQuotation && !isHoldingHotels && hotelReview.hasAcceptedUpdatedPrice)),
+    canConfirmQuotation: footer.canConfirmQuotation && !(onlineHotelCheckout && (walletShortfall > 0 || walletRechargeBusy)) && !onlinePaymentBlocked && (!onlineHotelCheckout || hotelReview.hasAcceptedUpdatedPrice) && !staleHotelHoldBlocksConfirmation && (!inlineHost || (!inlineBlocked && holdStatusReady && !overview.isOpeningConfirmQuotation && !isHoldingHotels && hotelReview.hasAcceptedUpdatedPrice)),
     confirmDisabledReason: onlinePaymentReason ?? (staleHotelHoldBlocksConfirmation
       ? "This hotel hold expired or was cancelled. Refresh the hotel selection or place a new hold before confirming."
       : inlineHost && inlineBlocked ? "Wait for hotel and guest details to finish saving." : footer.confirmDisabledReason),
@@ -602,6 +697,65 @@ onHoldHotels,
               </div>
             </div>
           </div>
+          {showOnlineRecharge && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-3">
+              <h3 className="text-sm font-bold text-red-700">
+                Insufficient Wallet Balance
+              </h3>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex-1 min-w-[180px] text-xs font-semibold text-slate-700">
+                  Required Recharge Amount
+                  <input
+                    type="number"
+                    readOnly
+                    value={walletShortfall.toFixed(2)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </label>
+
+                <Button
+                  type="button"
+                  className="bg-[#d546ab] text-white hover:bg-[#be3f97]"
+                  disabled={
+                    walletRechargeBusy ||
+                    isWalletImpersonation() ||
+                    offlinePlanId <= 0 ||
+                    rechargeAgentId <= 0
+                  }
+                  onClick={() => void handleOnlineWalletRecharge()}
+                >
+                  {walletRechargeBusy
+                    ? "Processing Recharge..."
+                    : "Add Wallet Balance via Razorpay"}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={walletRechargeBusy}
+                  onClick={() => {
+                    void overview.refreshConfirmWalletBalance(rechargeAgentId)
+                      .catch(() => setWalletRechargeError("Unable to refresh wallet."));
+                  }}
+                >
+                  Refresh Wallet
+                </Button>
+              </div>
+
+              <p className="text-xs text-slate-600">
+                Recharge your wallet to continue booking.
+                Your balance will refresh after verified payment.
+              </p>
+            </div>
+          )}
+
+          {onlineHotelCheckout && walletRechargeError && (
+            <p role="alert" className="rounded-md bg-red-50 p-3 text-xs text-red-700">
+              {walletRechargeError}
+            </p>
+          )}
+
           {onlinePaymentReason && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">{onlinePaymentReason}</p>}
           <details open={onlineHotelCheckout ? overview.isWalletInsufficientForConfirm : inlineHost ? inlineDetailsOpen : undefined} onToggle={inlineHost ? event => setInlineDetailsOpen(event.currentTarget.open) : undefined} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
             <summary className="cursor-pointer text-xs font-semibold text-[#4a4260]">

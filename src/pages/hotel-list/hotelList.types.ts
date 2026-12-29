@@ -48,6 +48,7 @@ export type HotelSelectionUpdate = {
 };
 
 export type HotelListProps = {
+  isHotelOnly?: boolean;
   bottomOfflineBookingTriggerContainer?: HTMLSpanElement | null;
   // DVI SCRUM-466 fresh offline booking stays
   loadOfflineBookingHotelDetails?: () => Promise<import("../itinerary-details/itinerary-details.types").ItineraryHotelDetailsResponse>;
