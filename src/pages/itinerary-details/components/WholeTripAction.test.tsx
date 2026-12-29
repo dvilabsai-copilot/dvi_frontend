@@ -190,7 +190,8 @@ it("runs a legacy check only on request and never treats a complete stay with no
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose Current Route" }));
     await waitFor(() => expect(api).toHaveBeenLastCalledWith("itineraries/47/whole-trip/preview", expect.objectContaining({ body: { retainedDays: [1] } })));
-    expect(await screen.findByRole("button", { name: "✓ Current Route Selected" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: /Day 1.*Current Route Selected/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Choose Proposed Route" })).toBeNull();
     expect(api).toHaveBeenCalledTimes(2);
   } finally { confirm.mockRestore(); }
 });

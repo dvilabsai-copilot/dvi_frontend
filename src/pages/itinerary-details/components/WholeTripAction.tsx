@@ -314,7 +314,7 @@ function Comparison({ day, days, refresh, launch, apply, canApply, retained, cho
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-semibold">Day {day.day} · {before.date} · {status[day.status]}</h3>
-      <RouteSwitch temporary changed={true} view={view} onChange={setView} />
+      <RouteSwitch temporary changed={!!after} view={view} onChange={setView} />
     </div>
     {day.reason && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{day.reason}</p>}
     {after && day.movedIn.map(id => {
@@ -325,9 +325,9 @@ function Comparison({ day, days, refresh, launch, apply, canApply, retained, cho
       </p>;
     })}
     <div className={view === "compare" ? "grid items-start gap-4 xl:grid-cols-2" : ""}>
-      {view !== "after" && <Timeline heading={view === "compare" ? "Current Route" : ""}
+      {after && view !== "after" && <Timeline heading={view === "compare" ? "Current Route" : ""}
         data={before} source={day} saved refresh={refresh} choose={() => choose(day.day)} retained={retained} smartAdd={!after ? launch : undefined} />}
-      {view !== "before" && <Timeline heading={view === "compare" ? "Proposed Route" : ""}
+      {(!after || view !== "before") && <Timeline heading={after && view === "compare" ? "Proposed Route" : ""}
         data={after ?? before} source={day} saved={!after} refresh={refresh} choose={() => choose(day.day)} retained={retained} smartAdd={launch} apply={() => apply?.(day.day)} canApply={canApply && !!after && (day.status === "verified" || day.status === "provisional")} />}
     </div>
   </div>;
@@ -340,6 +340,7 @@ function Overview({ trip, requestedId, refresh, selectedDay, launch, apply, canA
   const panel = useRef<HTMLDivElement>(null);
   return <>
 
+    {!!trip.warnings.length && <details className="shrink-0 rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm"><summary>Planning warnings ({trip.warnings.length})</summary><ul className="max-h-24 list-disc overflow-auto pl-5">{trip.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>}
     {requestedId && <p className="text-sm">{requested ? `Your selected stop is proposed on Day ${requested.day}.`
       : "No placement found for your selected stop."}</p>}
 
@@ -400,7 +401,7 @@ export const WholeTripAction = forwardRef<TripLauncher, { plan: number; quote: s
     setError("");
     setRequest({ requestedId, flexible, retainedDays });
   }
-  useImperativeHandle(ref, () => ({ open }), []);
+  useImperativeHandle(ref, () => ({ open: requestedId => { setReturnDay(undefined); open(requestedId); } }), []);
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
@@ -436,7 +437,7 @@ export const WholeTripAction = forwardRef<TripLauncher, { plan: number; quote: s
     setReturnDay(day);
     setEditor({ day, route });
   } : undefined;
-  return <Dialog open={!!request} onOpenChange={value => value ? open() : setRequest(null)}>
+  return <Dialog open={!!request} onOpenChange={value => { if (value) { setReturnDay(undefined); open(); } else if (!saving) { setRequest(null); setReturnDay(undefined); setApplyDay(undefined); setEditor(undefined); } }}>
     {!hideLauncher && <DialogTrigger asChild>
       <Button type="button" size="sm" variant="outline" className="h-8 text-violet-800 hover:text-violet-950">
         <Route className="mr-2 h-4 w-4" />Optimize Entire Trip
@@ -464,7 +465,7 @@ export const WholeTripAction = forwardRef<TripLauncher, { plan: number; quote: s
       </div>}
       <Dialog open={applyDay != null} onOpenChange={value => { if (!value && !saving) setApplyDay(undefined); }}>
         <DialogContent overlayClassName="z-[1140]" className="z-[1141] max-w-lg">
-          <DialogTitle>Save proposed itinerary?</DialogTitle>
+          <DialogTitle>Save all affected proposed days?</DialogTitle>
           <DialogDescription>The proposed itinerary updates {trip?.days.filter(day => day.after).length ?? 0} day(s) together.
             Your itinerary will refresh after saving.</DialogDescription>
           {request?.flexible && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
@@ -485,6 +486,8 @@ export const WholeTripAction = forwardRef<TripLauncher, { plan: number; quote: s
       </Dialog>
       {editor && workflow && <Dialog open onOpenChange={value => { if (!value && !workflow.busy) { setEditor(undefined); refresh(); } }}>
         <DialogContent overlayClassName="z-[1140]" className="z-[1141] flex h-[100dvh] w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0" hideClose onPointerDownOutside={event => event.preventDefault()}>
+          <DialogTitle className="sr-only">Edit saved day with AI Smart Add</DialogTitle>
+          <DialogDescription className="sr-only">Changes are saved to the current itinerary before recalculating the whole-trip proposal.</DialogDescription>
           <ElasticSmartAddPanel plan={plan} route={editor.route} day={editor.day} workflow={workflow} close={() => { setEditor(undefined); refresh(); }} />
         </DialogContent>
       </Dialog>}
