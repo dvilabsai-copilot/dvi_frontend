@@ -578,6 +578,7 @@ export type ItineraryHotelIndexEntry = {
   hotelId?: number | string;
   hotelCode?: string;
   hotelName: string;
+  hotelDropdownBookable?: boolean;
   category?: number | string;
   groupType?: number;
   routeId?: number;

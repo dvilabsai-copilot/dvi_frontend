@@ -35,6 +35,7 @@ import {
   getRoomTypeEditorProvider,
   getVisibleHotelCardOptions,
   getHotelsForStay,
+  isHotelDropdownOption,
   getMealPlanCodes,
   getSelectableMealPlanCodes,
   getMealPlanDisplayLabel,
@@ -1747,12 +1748,16 @@ const selectedHotelOptions = mergeHotelOptions(
                   Number(contextPlanId || 0),
                   Number(contextRoomCount || roomCount || 1),
                 );
+                const indexedInventory = hotelIndex.map((option: any) => ({
+                  ...option,
+                  itineraryRouteId: option.itineraryRouteId || option.routeId,
+                  date: option.date || option.checkInDate,
+                }));
+                const bookableHotelIndex = indexedInventory.filter((option) => option.hotelDropdownBookable === true);
+                const canChooseHotelForStay = (option: HotelRoomDetail, routeId: number) =>
+                  isHotelDropdownOption(option) && !intentUnavailableByCard[getIntentUnavailableCardKey(option, routeId)];
                 const indexedStayOptions = getHotelsForStay(
-                  (hotelIndex || []).map((option: any) => ({
-                    ...option,
-                    itineraryRouteId: option.itineraryRouteId || option.routeId,
-                    date: option.date || option.checkInDate,
-                  })),
+                  indexedInventory,
                   Number(hotel.itineraryRouteId || hotel.routeId || 0),
                   routeDate,
                   0,
@@ -1762,18 +1767,14 @@ const selectedHotelOptions = mergeHotelOptions(
                 const hotelEditorOptions = mergeHotelOptions(
                   sharedHotelOptions,
                   directSharedStayOptions,
-                  indexedStayOptions,
-                );
+                  indexedStayOptions.filter((option) => option.hotelDropdownBookable === true),
+                ).filter((option) => canChooseHotelForStay(option, rowRouteId));
                 const continuousStayInventory = mergeHotelOptions(
                   sharedHotelInventory,
                   localHotels,
                   localRestrictedHotels,
                   sharedSelectionInventory,
-                  (hotelIndex || []).map((option: any) => ({
-                    ...option,
-                    itineraryRouteId: option.itineraryRouteId || option.routeId,
-                    date: option.date || option.checkInDate,
-                  })),
+                  bookableHotelIndex,
                 );
                 const continuousStayHotelOptions = continuousStayRouteDates.length > 1
                   ? (() => {
@@ -1789,6 +1790,7 @@ const selectedHotelOptions = mergeHotelOptions(
                         );
                         const byIdentity = new Map<string, HotelRoomDetail>();
                         routeOptions.forEach((option) => {
+                          if (!canChooseHotelForStay(option, routeId)) return;
                           const identity = String(normalizeHotelIdentity(option) || '').trim() ||
                             normalizeHotelDisplayName(option.hotelName).toLowerCase();
                           if (identity && !byIdentity.has(identity)) byIdentity.set(identity, option);
@@ -1812,7 +1814,7 @@ const orderedHotelEditorOptions = sortHotelOptionsByPrice(
                       ? []
                       : hotelEditorOptions,
                 );
-                if (isSelectableHotel(selectedStayHotel) &&
+                if (canChooseHotelForStay(selectedStayHotel, rowRouteId) &&
                   !orderedHotelEditorOptions.some((option) => isSameHotelIdentity(option, selectedStayHotel))) {
                   orderedHotelEditorOptions.unshift(selectedStayHotel);
                 }
@@ -1824,13 +1826,14 @@ const orderedHotelEditorOptions = sortHotelOptionsByPrice(
                   }
                 });
                 const hotelChoices = Array.from(hotelChoicesByIdentity.values());
+                const hasHotelReplacement = hotelChoices.some((option) => !isSameHotelIdentity(option, selectedStayHotel));
                 const hotelSelectOptions = hotelChoices.map((option) => ({
                   value: getHotelOptionKey(option),
                   label: replaceStaahBrandForDisplay(normalizeHotelDisplayName(option.hotelName)),
                 }));
                 const selectedHotelOption = hotelChoices.find((option) =>
                   isSameHotelIdentity(option, selectedStayHotel),
-                ) || hotelChoices[0];
+                );
                 const selectedHotelOptionKey = selectedHotelOption
                   ? getHotelOptionKey(selectedHotelOption)
                   : '';
@@ -2280,7 +2283,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                   })()
                                 : '-'}
                             </span>
-                            {canEditHotelRow && (hotelChoices.length > 1 || isDisplayOnlyFallback) && (
+                            {canEditHotelRow && (hasHotelReplacement || isDisplayOnlyFallback) && (
                               <button
                                 type="button"
                                 aria-label="Edit early-arrival hotel"
@@ -2392,7 +2395,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                      return categoryLabel ? `${name} -${categoryLabel}` : name;
                                    })()
                                  : '-'}
-                             {canEditHotelRow && (hotelChoices.length > 1 || isDisplayOnlyFallback) && (
+                             {canEditHotelRow && (hasHotelReplacement || isDisplayOnlyFallback) && (
                                <button
                                  type="button"
                                  aria-label="Edit continuous hotel for early arrival"
@@ -2401,7 +2404,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                  disabled={isUpdatingHotel || isRefreshingSelectedHotel}
                                  onClick={(event) => {
                                    event.stopPropagation();
-                                   if (hotelChoices.length > 1) {
+                                   if (hasHotelReplacement) {
                                      // Day 0 is a projection of the real arrival
                                      // row. Reuse its stay key so the existing
                                      // hotel editor updates the continuous stay.
@@ -2630,7 +2633,7 @@ const matchingRateOption = [...matchingRateOptions].sort(
                                       </span>
                                     )}
                                     {isRefreshingSelectedHotel && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#7c3aed]" aria-label="Refreshing hotel availability" />}
-                                     {canEditHotelRow && !isExternalStay && Boolean(String(selectedStayHotel.hotelName || '').trim()) && <button type="button" aria-label={`Edit hotel for ${hotel.day || 'day'}`} className="rounded p-1 text-[#7c3aed] hover:bg-[#f1e9fb] disabled:cursor-not-allowed disabled:opacity-50" disabled={isUpdatingHotel || isRefreshingSelectedHotel} onClick={(event) => { event.stopPropagation(); if (hotelChoices.length > 1) { setEditingFieldByStay((previous) => ({ ...previous, [rowKey]: 'hotel' })); } else { void handleRowClick(hotel); } }}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+                                     {canEditHotelRow && !isExternalStay && Boolean(String(selectedStayHotel.hotelName || '').trim()) && <button type="button" aria-label={`Edit hotel for ${hotel.day || 'day'}`} className="rounded p-1 text-[#7c3aed] hover:bg-[#f1e9fb] disabled:cursor-not-allowed disabled:opacity-50" disabled={isUpdatingHotel || isRefreshingSelectedHotel} onClick={(event) => { event.stopPropagation(); if (hasHotelReplacement) { setEditingFieldByStay((previous) => ({ ...previous, [rowKey]: 'hotel' })); } else { void handleRowClick(hotel); } }}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></button>}
                                      {canRefreshSelectedRate && <button type="button" aria-label={`Refresh rate for ${selectedStayHotel.hotelName}`} title="Refresh the selected VSR rate" className="rounded p-1 text-[#7c3aed] hover:bg-[#f1e9fb] disabled:cursor-not-allowed disabled:opacity-50" disabled={isUpdatingHotel || isRefreshingSelectedHotel} onClick={(event) => { event.stopPropagation(); void handleRefreshSelectedRate(); }}><RefreshCw className={`h-3.5 w-3.5 ${isRefreshingSelectedHotel ? 'animate-spin' : ''}`} aria-hidden="true" /></button>}
                                      {canEditHotelRow && !isExternalStay && requestHotelRemoval && Number((selectedStayHotel as any).itineraryPlanHotelDetailsId || (selectedStayHotel as any).itinerary_plan_hotel_details_ID || 0) > 0 && (
                                        <button
