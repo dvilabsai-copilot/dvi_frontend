@@ -203,9 +203,29 @@ const vehicleUpgradeDisplayLabel =
     ? `${vehicleUpgradeQuantity}-${String(vehicleTypeLabel).toUpperCase()}`
     : vehicleTypeLabel;
 
-const rawSelectedPrice = selectedVehicle
-  ? Number(resolveVehicleDisplayAmount(selectedVehicle))
-  : NaN;
+const upgradePricingRows = Array.from(uniqueQuantityRows.values());
+
+const rawSelectedPrice =
+  selectedVehicle && upgradePricingRows.length === 1 &&
+  upgradePricingRows[0] === selectedVehicle
+    ? (() => {
+        const unitPrice = Number(
+          resolveVehicleDisplayAmount(selectedVehicle),
+        );
+        const qty = Number(selectedVehicle.totalQty);
+
+        if (
+          !Number.isFinite(unitPrice) ||
+          unitPrice <= 0 ||
+          !Number.isSafeInteger(qty) ||
+          qty <= 0
+        ) {
+          return NaN;
+        }
+
+        return Math.round(unitPrice * qty * 100) / 100;
+      })()
+    : NaN;
 const selectedVehiclePrice =
   Number.isFinite(rawSelectedPrice) && rawSelectedPrice > 0
     ? rawSelectedPrice
@@ -213,6 +233,7 @@ const selectedVehiclePrice =
 
 const priceBaseMatches =
   upgradePricePreview !== null &&
+  Number(upgradePricePreview.quantity) === vehicleUpgradeQuantity &&
   selectedVehiclePrice !== null &&
   typeof upgradePricePreview.currentVehiclePrice === "number" &&
   Number.isFinite(upgradePricePreview.currentVehiclePrice) &&

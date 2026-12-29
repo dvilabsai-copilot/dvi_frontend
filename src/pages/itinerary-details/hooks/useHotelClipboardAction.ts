@@ -5075,6 +5075,8 @@ const removeTourItineraryPlanSection = (
 };
 export type HotelClipboardActionRunOptions = {
   previewOnly?: boolean;
+  mode?: ItineraryClipboardMode;
+  hotelOnlyGroup?: ClipboardLegHotelGroup["groups"][number];
 };
 interface HotelClipboardActionOptions {
   selectedHotels: Record<string, boolean>;
@@ -5122,7 +5124,7 @@ clipboardIncludeSections: ClipboardIncludeSections;
 /** Owns formatted hotel clipboard retrieval, merge, and copy behavior. */
 export const useHotelClipboardAction = ({
   selectedHotels,
-  clipboardType,
+  clipboardType: defaultClipboardType,
   hotelDetails,
   itinerary,
   getSelectedClipboardGroups,
@@ -5134,20 +5136,25 @@ export const useHotelClipboardAction = ({
   htmlToPlainText,
   setClipboardModal,
   setSelectedHotels,
-  selectedClipboardLegs,
-  selectedClipboardHotelOptions,
+  selectedClipboardLegs: defaultSelectedClipboardLegs,
+  selectedClipboardHotelOptions: defaultSelectedClipboardHotelOptions,
   clipboardIncludeSections,
 }: HotelClipboardActionOptions) => {
   return useCallback(
   async (
     runOptions?: HotelClipboardActionRunOptions,
   ) => {
+    const clipboardType = runOptions?.mode ?? defaultClipboardType;
+    const hotelOnlyGroup = Number(itinerary?.itineraryPreference) === 1
+      ? runOptions?.hotelOnlyGroup : undefined;
+    const selectedClipboardLegs = hotelOnlyGroup ? undefined : defaultSelectedClipboardLegs;
+    const selectedClipboardHotelOptions = hotelOnlyGroup ? undefined : defaultSelectedClipboardHotelOptions;
     const previewOnly =
       runOptions?.previewOnly === true;
     console.log("🔥 COPY STEP 1: handler started");
 console.log("🔥 selectedClipboardLegs:", selectedClipboardLegs);
 console.log("🔥 selectedClipboardHotelOptions:", selectedClipboardHotelOptions);
-    const selectedGroups = getSelectedClipboardGroups(clipboardType);
+    const selectedGroups = hotelOnlyGroup ? [hotelOnlyGroup] : getSelectedClipboardGroups(clipboardType);
 
     console.log("🔥 COPY STEP 2: selectedGroups:", selectedGroups);
 
@@ -5804,7 +5811,7 @@ console.log("🔥 Current leg hotel group loaded:", {
                * request fails for an older itinerary.
                */
               const fallbackGroup =
-                getSelectedClipboardGroups(clipboardType).find(
+                selectedGroups.find(
                   (group) =>
                     Number(group.groupType) === Number(groupType),
                 );
@@ -6869,6 +6876,7 @@ const formattedClipboardHtml =
   isVehicleOnlyCompleteClipboard ||
   hasMultiLegClipboard ||
   isHotelVehicleClipboard ||
+  Number(itinerary.itineraryPreference) === 1 ||
   clipboardType === "para"
     ? normalizeClipboardVerticalLayout(
         rawCompleteClipboardHtml,
@@ -7059,6 +7067,37 @@ if (
   );
 }
 
+// DVI_HOTEL_ONLY_CURATED_TITLE
+if (Number(itinerary?.itineraryPreference) === 1) {
+  completeClipboardHtml = completeClipboardHtml.replace(
+    /Hotels Curated Choice\s*:\s*\d+/gi,
+    "Hotels Curated",
+  );
+}
+
+// DVI_FINAL_CLIPBOARD_TEXT_COLOR
+// Preserve existing layout and bold formatting.
+// Apply the same dark blue colour to all copied text.
+const clipboardColorDoc = new DOMParser().parseFromString(
+  completeClipboardHtml,
+  "text/html",
+);
+
+clipboardColorDoc.body
+  .querySelectorAll<HTMLElement>("*")
+  .forEach((element) => {
+    if (!(element instanceof HTMLElement)) return;
+    if (element.matches("style, script, img, svg")) return;
+
+    element.style.setProperty("color", "#000066", "important");
+
+    if (element.hasAttribute("color")) {
+      element.setAttribute("color", "#000066");
+    }
+  });
+
+completeClipboardHtml = clipboardColorDoc.body.innerHTML;
+
 const clipboardPlainText =
   htmlToPlainText(completeClipboardHtml);
 
@@ -7162,7 +7201,7 @@ setSelectedHotels({});
  }, [
   buildClipboardHtml,
   buildHighlightsHotspotDetailsHtml,
-  clipboardType,
+  defaultClipboardType,
   copyHtmlToClipboard,
   getSelectedClipboardGroups,
   htmlToPlainText,
@@ -7171,8 +7210,8 @@ setSelectedHotels({});
   mergeClipboardWithB2BRecommendedPackages,
   replaceHighlightsHotspotDetailsHtml,
   selectedHotels,
-  selectedClipboardLegs,
-  selectedClipboardHotelOptions,
+  defaultSelectedClipboardLegs,
+  defaultSelectedClipboardHotelOptions,
   clipboardIncludeSections,
   setClipboardModal,
   setSelectedHotels,
