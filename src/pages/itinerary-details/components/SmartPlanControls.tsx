@@ -80,51 +80,57 @@ export function ManualControls({ draft, days, labels, edit, hoursOnly = false, v
 function Hours({ day, draft, edit }: Omit<Editor, 'days'> & { day: StayDay }) {
   const { routeId, bounds } = day;
   const current = draft.hours?.find((h) => h.routeId === routeId);
-  const [start, setStart] = useState(current?.start == null ? '' : clock(current.start));
-  const [end, setEnd] = useState(current?.cutoff == null ? '' : clock(current.cutoff));
+  const [start, setStart] = useState(clock(current?.start ?? day.start));
+  const [end, setEnd] = useState(clock(current?.cutoff ?? day.deadline));
   const minute = (s: string) => (s ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3)) : null);
   const canDepart = bounds && (bounds.earliest < day.start || (bounds.latestStart ?? day.start) > day.start);
   const late = bounds && bounds.latest > day.deadline;
+  const valid = (!canDepart || (minute(start) !== null && minute(start)! >= bounds!.earliest && minute(start)! <= (bounds!.latestStart ?? day.start))) && (!late || (minute(end) !== null && minute(end)! >= day.deadline && minute(end)! <= bounds!.latest)) && minute(start) !== null && minute(end) !== null && minute(start)! < minute(end)!;
   return (
     <form
       className="sa-line"
       onSubmit={(event) => {
         event.preventDefault();
-        edit([{ type: 'hours', routeId, start: minute(start), cutoff: minute(end) }]);
+        if (!valid || (!canDepart && !late)) return;
+        edit([{ type: 'hours', routeId, start: canDepart ? minute(start) : null, cutoff: late ? minute(end) : null }]);
       }}
     >
       <strong>{dateLabel(day.date)}</strong>
       <span>Saved departure {clock(day.start)} · cutoff {clock(day.deadline)}</span>
-      {canDepart && (
+      {(
         <label>
           Departure{' '}
           <input
             type="time"
-            min={clock(bounds.earliest)}
-            max={clock(bounds.latestStart ?? day.start)}
+            disabled={!canDepart}
+            required
+            min={clock(bounds?.earliest ?? day.start)}
+            max={clock(bounds?.latestStart ?? day.start)}
             value={start}
             onChange={(e) => setStart(e.target.value)}
           />
         </label>
       )}
-      {late && (
+      {(
         <label>
           Latest hotel cutoff{' '}
           <input
             type="time"
             min={clock(day.deadline)}
-            max={clock(bounds.latest)}
+            disabled={!late}
+            required
+            max={clock(bounds?.latest ?? day.deadline)}
             value={end}
             onChange={(e) => setEnd(e.target.value)}
           />
         </label>
       )}
       {canDepart || late ? (
-        <Button type="submit" variant="outline">
-          Apply New Timing
+        <Button type="submit" variant="outline" disabled={!valid}>
+          Check New Timing
         </Button>
       ) : (
-        'Saved hours protected'
+        <p className="text-sm text-red-700" role="status">Departure and return times are fixed for this day. No alternative timing is permitted by the current itinerary limits. Choose a replacement or remove a requested hotspot instead.</p>
       )}
       {current && (
         <Button

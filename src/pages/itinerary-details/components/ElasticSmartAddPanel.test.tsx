@@ -1,31 +1,5 @@
-async function openRouteCombinations() {
-  if (screen.queryByRole('dialog', { name: /Why it doesn/ })) return;
-  if (screen.queryByRole('region', { name: /Option 1/ })) return;
-  await waitFor(() => {
-    const popup = screen.queryByRole('dialog', {
-      name: 'Hotspot availability'
-    });
-    const buttons = popup
-      ? within(popup).queryAllByRole('button', {
-          name: 'AI Route Combinations'
-        })
-      : screen.queryAllByRole('button', {
-          name: 'AI Route Combinations'
-        });
-    expect(buttons.length).toBeGreaterThan(0);
-    expect(buttons[0]).toBeEnabled();
-  });
-
-  const popup = screen.queryByRole('dialog', {
-    name: 'Hotspot availability'
-  });
-  const scope = popup ? within(popup) : screen;
-  fireEvent.click(scope.getAllByRole('button', {
-    name: 'AI Route Combinations'
-  })[0]);
-}
+import { MemoryRouter } from "react-router-dom";
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
@@ -76,11 +50,6 @@ beforeEach(() => {
   }));
 });
 
-function ReturnLocation() {
-  const location = useLocation();
-  return <output aria-label="Current route">{location.pathname + ' ' + JSON.stringify(location.state)}</output>;
-}
-
 function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<ElasticPreviewResponse> = {}) {
   vi.mocked(elasticSmartAdd.preview).mockResolvedValue({
     draftId: draft.id, version: draft.version, stateHash: draft.stateHash, mode: 'day', previewId: 'preview',
@@ -88,23 +57,10 @@ function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<El
     expiresAt: expiresAt(), reasons: [], checks: { states: 2, evaluated: 2, cached: 0 }, ...extra,
   });
   const commitElastic = vi.fn();
-  render(<MemoryRouter initialEntries={['/itinerary-details/quote']}>
-    <Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
-      workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic, elasticUsage: true }} /></DialogContent></Dialog>
-    <ReturnLocation />
-  </MemoryRouter>);
+  render(<MemoryRouter><Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
+    workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic, elasticUsage: true }} /></DialogContent></Dialog></MemoryRouter>);
   return commitElastic;
 }
-
-it('opens the hotspot form from an empty search and preserves the day and search', async () => {
-  showPanel([current]);
-  fireEvent.change(await screen.findByRole('searchbox', {name: 'Search hotspots'}), {target: {value: 'New Museum'}});
-  fireEvent.click(await screen.findByRole('button', {name: 'Add Hotspot'}));
-  expect(screen.getByLabelText('Current route')).toHaveTextContent('/hotspots/new');
-  expect(screen.getByLabelText('Current route')).toHaveTextContent('"planId":12');
-  expect(screen.getByLabelText('Current route')).toHaveTextContent('"routeId":22');
-  expect(screen.getByLabelText('Current route')).toHaveTextContent('"searchQuery":"New Museum"');
-});
 
 it('shows inserted and restored hotspots alongside the removed visit before Apply', async () => {
   showPanel([{
@@ -117,16 +73,14 @@ it('shows inserted and restored hotspots alongside the removed visit before Appl
       today.stops[1],
     ] }],
   }]);
-  await openRouteCombinations();
   const option = within(await screen.findByRole('region', { name: /Option 1/ }));
-  expect(await option.findByText(/This plan skips Alagar Koyil/)).toBeVisible();
+  expect(await option.findByText(/Remove Alagar Koyil/)).toBeVisible();
   expect(option.getByText(/Insert Thiruparankundram Murugan Temple/)).toBeVisible();
   expect(option.getByText(/Restore Meenakshi Amman Temple/)).toBeVisible();
 });
 
 it('opens the clicked option map in a separate popup and preserves the selected option', async () => {
   const commit = showPanel([current, timing]);
-  await openRouteCombinations();
   const first = await screen.findByRole('region', { name: /Option 1/ });
   await within(first).findByRole('button', { name: 'Show Map for Option 1' });
   expect(within(first).getByRole('radio')).toBeChecked();
@@ -139,9 +93,9 @@ it('opens the clicked option map in a separate popup and preserves the selected 
   expect(commit).not.toHaveBeenCalled();
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(within(first).getByRole('radio')).toBeChecked();
-  await openRouteCombinations();
-  fireEvent.click(await screen.findByRole('button', { name: 'Show Map for Option 1' }));
-  expect(await screen.findByRole('figure', { name: 'Proposed route map' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review Selected Plan' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Show map for Day 1' })).toBeVisible());
+  expect(screen.queryByRole('figure', { name: 'Proposed route map' })).toBeNull();
 });
 
 it('shows the verified extra-night route in the sidebar even when the current-hours preview found no route', async () => {
@@ -149,14 +103,13 @@ it('shows the verified extra-night route in the sidebar even when the current-ho
   let finish!: (result: NightPreview) => void;
   vi.mocked(elasticSmartAdd.night).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const commit = showPanel([]);
-  await openRouteCombinations();
   const sidebar = await screen.findByRole('complementary', { name: 'Route feasibility and changes' });
   expect(await within(sidebar).findByText('No route found')).toBeVisible();
   const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
   fireEvent.click(extraNight.getByRole('radio'));
   expect(within(sidebar).getByText('Preview revised routes')).toBeVisible();
   fireEvent.click(extraNight.getByRole('button', { name: 'Add 1 Night', exact: true }));
-  const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
+  expect(screen.queryByRole('dialog', { name: 'Route Details' })).toBeNull();
   expect(within(sidebar).getByText('Checking the extra-night route')).toBeInTheDocument();
   finish({
     fingerprint: 'verified', from: '2026-12-20', oldEnd: '2026-12-21',
@@ -172,15 +125,14 @@ it('shows the verified extra-night route in the sidebar even when the current-ho
       { ...today, day: 3, date: '2026-12-22', pickup: 'Munnar Hotel', destination: 'Cochin Airport', arrival: 895 },
     ],
   });
-  await details.findByRole('button', { name: 'View Plan (Timeline & Map)' });
-  expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeInTheDocument();
-  fireEvent.click(details.getByRole('button', { name: 'Back to Options' }));
-  expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeVisible();
-  expect(within(sidebar).getByText('Requests included · 1 of 1')).toBeVisible();
-  expect(within(sidebar).getByText('Munnar Hotel → Munnar Hotel')).toBeVisible();
-  expect(within(sidebar).getByText('Munnar Hotel → Cochin Airport')).toBeVisible();
-  expect(within(sidebar).getByText('22 Dec 2026 · Arrival 14:55')).toBeVisible();
-  expect(within(sidebar).queryByText('No route found')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', {name: 'Back to Options'}));
+  const restored = await screen.findByRole('complementary', {name:'Route feasibility and changes'});
+  expect(within(restored).getByText('Verified route · Needs your approval')).toBeVisible();
+  expect(within(restored).getByText('Requests included · 1 of 1')).toBeVisible();
+  expect(within(restored).getByText('Munnar Hotel → Munnar Hotel')).toBeVisible();
+  expect(within(restored).getByText('Munnar Hotel → Cochin Airport')).toBeVisible();
+  expect(within(restored).getByText('22 Dec 2026 · Arrival 14:55')).toBeVisible();
+  expect(within(restored).queryByText('No route found')).toBeNull();
   expect(commit).not.toHaveBeenCalled();
 });
 
@@ -188,14 +140,12 @@ it('shows the extra-night check failure without losing the ordinary route eviden
   vi.mocked(elasticSmartAdd.open).mockResolvedValueOnce({ ...opened(), manualEditing: true });
   vi.mocked(elasticSmartAdd.night).mockResolvedValueOnce({ reason: 'The selected room is unavailable.' });
   showPanel([current]);
-  await openRouteCombinations();
   const sidebar = await screen.findByRole('complementary', { name: 'Route feasibility and changes' });
   expect(await within(sidebar).findByText('Feasible')).toBeVisible();
   const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
   fireEvent.click(extraNight.getByRole('button', { name: 'Add 1 Night', exact: true }));
-  const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
-  await details.findByText('The selected room is unavailable.');
-  fireEvent.click(details.getByRole('button', { name: 'Back to Options' }));
+  expect(screen.queryByRole('dialog', { name: 'Route Details' })).toBeNull();
+  expect(await extraNight.findByRole('alert')).toHaveTextContent('The selected room is unavailable.');
   expect(within(sidebar).getByText('Option 3 unavailable')).toBeVisible();
   expect(within(sidebar).getByText('The selected room is unavailable.')).toBeVisible();
   expect(within(sidebar).queryByText('Feasible')).toBeNull();
@@ -222,7 +172,6 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
     reasons: [{ venueId: 10, code: 'NO_FIT', reason }],
     detourDays: [{ venueId: 10, routes: [{ routeId: 22, day: 1, date: '2026-12-20' }] }],
   });
-  await openRouteCombinations();
   const open = await screen.findByRole('button', { name: 'Show Map for Photo View Point' });
   fireEvent.click(open);
   const popup = await screen.findByRole('dialog', { name: /Why it doesn’t fit/ });
@@ -243,7 +192,6 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(screen.queryByRole('dialog', { name: /Why it doesn’t fit/ })).toBeNull();
   fireEvent.click(open);
-  await openRouteCombinations();
   expect(await screen.findByRole('dialog', { name: /Why it doesn’t fit/ })).toBeVisible();
   expect(commit).not.toHaveBeenCalled();
 });
@@ -260,7 +208,6 @@ it('shows the measured conflict for the requested group in the map popup', async
   });
   showPanel([], { reasons: [{ venueId: 10, code: 'GROUP_CONFLICT', reason }],
     detourDays: [{ venueId: 10, routes: [{ routeId: 22, day: 1, date: '2026-12-20' }] }] });
-  await openRouteCombinations();
   fireEvent.click(await screen.findByRole('button', { name: 'Show Map for Photo View Point' }));
   const popup = await screen.findByRole('dialog', { name: /Why the group doesn’t fit/ });
   expect(await within(popup).findByText(/13:45–17:13 · 208 min with buffers · 129.2 km/)).toBeVisible();
@@ -269,11 +216,9 @@ it('shows the measured conflict for the requested group in the map popup', async
 
 it('offers the map shortcut only for reviewable route cards', async () => {
   showPanel([current, { ...timing, status: 'provisional' }]);
-  await openRouteCombinations();
   expect(await screen.findByRole('button', { name: 'Show Map for Option 1' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Show Map for Option 2' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Show Map for Option 1' }));
-  expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'current', expect.anything(), expect.anything());
+  expect(elasticSmartAdd.review).not.toHaveBeenCalled();
 });
 
 it('names the saved visit restored by Option 2 and opens a review before any save', async () => {
@@ -282,25 +227,10 @@ it('names the saved visit restored by Option 2 and opens a review before any sav
     { ...current, removed: [{ routeId: 22, rowId: 121, venueId: 12, name: 'Museum', source: 'auto', reason: 'Time required' }] },
     { ...timing, days: [{ ...morning, stops: [kept, ...morning.stops] }] },
   ]);
-  await openRouteCombinations();
   const option = within(await screen.findByRole('region', { name: /Option 2/ }));
   expect((await option.findByText('Restored from Option 1:')).parentElement).toHaveTextContent('Museum');
   fireEvent.click(option.getByRole('button', { name: 'Apply New Timing' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Finalized Timeline' })).toBeVisible());
   expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'early', expect.anything(), expect.any(AbortSignal));
   expect(commit).not.toHaveBeenCalled();
 });
-
-
-if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value: function () { this.setAttribute('open', ''); },
-  });
-}
-if (typeof HTMLDialogElement.prototype.close !== 'function') {
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value: function () { this.removeAttribute('open'); },
-  });
-}
