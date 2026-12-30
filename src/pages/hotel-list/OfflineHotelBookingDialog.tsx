@@ -11,6 +11,7 @@ import type { ItineraryHotelDetailsResponse, ItineraryHotelRow, ItineraryHotelSe
 import { LEAD_GUEST_SALUTATIONS } from "../itinerary-details/hooks/useQuotationState";
 import { formatDisplayDate } from "./hotelList.utils";
 import { OfflineHotelEmailActions, OfflineHotelVoucherPreview } from "./OfflineHotelEmailActions";
+import { AllVoucherMenu } from "./AllVoucherMenu";
 import {
   getOfflineBookingStays, getPersistedOfflineBookingStays, offlineBookingContactRequirements, offlineBookingKey, offlineBookingStatusLabels, offlineHotelBookingApi, offlineRoomMealPlan,
   retainExistingBookingRanges,
@@ -1040,6 +1041,12 @@ function GroupBookingDialog({
               <span className={styles.hotelIcon}><BedDouble aria-hidden="true" /></span>
               <DialogTitle tabIndex={-1} ref={dialogTitle}>Hotel Stays</DialogTitle>
               <span className={styles.approvedCount} aria-label={`${stays.length} hotel stays`}>{stays.length}</span>
+              {groupType != null && stays.length > 0 && (
+                <AllVoucherMenu
+                  planId={planId} groupType={groupType}
+                  disabled={freshLoading || Boolean(freshError || loadError) || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || packageBusy || packageBlocked || Boolean(Object.keys(drafts).length) || (integrated && (!panel?.ready || Boolean(panel?.guestError) || panel?.guestPending))}
+                />
+              )}
             </div>
             <DialogDescription className="sr-only">{groupLabel || `Recommended #${groupType}`} · {stays.length} {stays.length === 1 ? "stay" : "stays"}</DialogDescription>
 
