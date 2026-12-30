@@ -73,7 +73,7 @@ export function Changes({ option, labels, omissionAction }: { option: PlanOption
       ))}
       {option.removed.map((r) => (
         <p className="sa-notice" key={r.rowId}>
-          This plan skips {r.name ?? name(r.venueId)}
+          Remove {r.name ?? name(r.venueId)}
           {r.oldStart != null && r.oldEnd != null && ` (${clock(r.oldStart)}–${clock(r.oldEnd)})`} · {r.reason}
         </p>
       ))}
@@ -162,12 +162,14 @@ export type TimelineEditRequest = {
   minutes?: boolean; offset?: number;
 };
 
-export function Timeline({ day, onEditDeparture, onTimelineEdit, photos, newlyAddedIds }: {
+export function Timeline({ day, onEditDeparture, onTimelineEdit, newlyAddedIds, removedVisits, onCancelAddition, onKeepSaved }: {
   day: ElasticPreviewDay;
-  photos?: Record<number, string>;
-  newlyAddedIds?: number[];
   onEditDeparture?: () => void;
   onTimelineEdit?: (edit: TimelineEditRequest) => void;
+  newlyAddedIds?: number[];
+  removedVisits?: PlanOption["removed"];
+  onCancelAddition?: (id: number) => void;
+  onKeepSaved?: () => void;
 }) {
   function cell(display: string, request?: TimelineEditRequest) {
     return request && onTimelineEdit ? (
@@ -198,13 +200,15 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, photos, newlyAd
   }
   return (
     <ol className="sa-rail">
-      <li tabIndex={-1} data-map-stop={"start-" + day.start}>
+      <li>
         <time>{onEditDeparture ? <button type="button"
           className="rounded border border-violet-300 px-1" onClick={onEditDeparture}>{clock(day.start)} ✎</button> : clock(day.start)}</time>
         <strong>Start · {day.pickup ?? 'Pickup'}</strong>
       </li>
       {day.stops.map((s,i) => {
         const ref=s.ref;
+        const id = s.venueId ?? s.id ?? -1;
+        const added = s.kind !== "end" && newlyAddedIds?.includes(id);
         const measured=s.roadMinutes;
         const arrivalEdit = ref && measured !== undefined ? {
           ref, field: 'drive-buffer' as const, value:s.arrive, offset:s.departPrevious+measured,
@@ -223,7 +227,7 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, photos, newlyAd
               ' + '+duration(s.arrive-s.departPrevious-s.roadMinutes)+' buffer'}
           </li>
           {gap(s.arrive,s.start,ref,'wait-visit')}
-          <li tabIndex={-1} data-map-stop={s.id != null ? 'visit-' + s.id : s.kind + '-' + s.start}>
+          <li className={added ? "sa-visit-new" : undefined}>
             <time>
               {cell(clock(s.start),ref && s.editableVisit ? {ref,field:'visit-start',value:s.start,label:'Edit start of '+s.name}:
                 s.kind==='end' ? arrivalEdit : undefined)}
@@ -233,9 +237,11 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, photos, newlyAd
             </time>
             <strong>{s.kind==='end'?'End · ':''}{s.name}{s.kind !== 'end' && newlyAddedIds?.includes(s.venueId ?? s.id ?? -1) && <span className="ml-2 inline-block rounded bg-green-100 px-2 py-1 text-xs font-semibold text-green-800">Newly added</span>}</strong>
             {s.end>s.start && <small>{duration(s.end-s.start)}</small>}
+            {added && onCancelAddition && <button type="button" className="sa-visit-action" aria-label={`Cancel addition of ${s.name}`} onClick={() => onCancelAddition(id)}>×</button>}
           </li>
         </ol></li>;
       })}
+      {removedVisits?.filter(r => r.routeId === day.routeId).map(r => <li key={`removed-${r.rowId}`} className="sa-visit-removed"><time>{r.oldStart != null && r.oldEnd != null ? `${clock(r.oldStart)}–${clock(r.oldEnd)}` : "—"}</time><strong>{r.name ?? `Place #${r.venueId}`}</strong><span>To be removed</span>{r.oldStart != null && r.oldEnd != null && <small>{duration(r.oldEnd-r.oldStart)}</small>}{onKeepSaved && <button type="button" className="sa-visit-action" onClick={onKeepSaved}>Keep saved visits</button>}</li>)}
     </ol>
   );
 }
@@ -243,6 +249,7 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, photos, newlyAd
 /** Saved rows are displayed as recorded, not converted into verified route legs. */
 export function SavedTimeline({ day }: { day: StayDay }) {
   return <>
+    <p className="sa-notice">Saved · verification pending</p>
     <ol className="sa-rail" aria-label={'Saved timeline for Day ' + day.day}>
       <li><time>{clock(day.start)}</time><strong>Start · {day.pickup}</strong></li>
       {[...day.timeline].sort((a,b) => a.start-b.start || a.end-b.end).map((row,i) =>

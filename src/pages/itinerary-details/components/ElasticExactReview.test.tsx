@@ -35,13 +35,14 @@ it('shows the exact visit change and leaves the itinerary alone when returning t
   const required = [{ type: 'RETIME_LEGACY' as const, routeId: 22, rowId: 9, start: 684, end: 744 }];
   render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, legacyRetiming: retiming, required }}
     confirm={confirm} dismiss={back} busy={false} /></DialogContent></Dialog>);
-  expect(screen.queryByRole('button', { name: /keep saved visit time|reconsider/i })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'AI Route Combinations' }));
   expect(back).toHaveBeenCalledOnce();
   expect(confirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
   const check = screen.getByRole('checkbox', { name: /Approve moving Kuthira Maliga Palace Museum from 09:28–10:28 to 11:24–12:24/ });
   expect(check).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Confirm and apply' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /keep saved visit time|reconsider/i })).toBeNull();
   fireEvent.click(check);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and apply' }));
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
@@ -75,7 +76,7 @@ it('names each legacy move and removal and requires each approval', () => {
     confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
   fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
   expect(screen.getByText(/Move Pothamedu View Point from 16:33–17:33 to 14:23–15:23/)).toBeVisible();
-  expect(screen.getByText(/This plan skips Lakkam Waterfalls · Preserves the arrival margin/)).toBeVisible();
+  expect(screen.getByText(/(?:Remove|This plan skips) Lakkam Waterfalls · Preserves the arrival margin/)).toBeVisible();
   const labels = [/Day 2 departure at 07:00/, /moving Viripara/, /moving Pothamedu/, /removing Glass Bridge/, /removing Lakkam/];
   const checks = labels.map(name => screen.getByRole('checkbox', { name }));
   const button = screen.getByRole('button', { name: 'Confirm and apply' });

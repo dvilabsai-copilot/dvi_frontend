@@ -94,7 +94,7 @@ it('renders saved days in the premium rail without claiming verification', () =>
   const saved = { day: 2, routeId: 22, date: '2027-01-07', start: 480, pickup: 'Hotel A', destination: 'Hotel B', arrival: 660, margin: 20, target: 700, deadline: 720, warnings: [], spareMinutes: 40, protectedBy: [], controls: [], timeline: [{ name: 'Museum', kind: 'Visit', start: 540, end: 600, km: null, road: null }] };
   const view = render(<SavedTimeline day={saved}/>);
   expect(screen.getByRole('list', {name: 'Saved timeline for Day 2'})).toHaveClass('sa-rail');
-  expect(screen.queryByText('Route verified')).not.toBeInTheDocument();
+  expect(screen.getByText('Saved · verification pending')).toBeVisible();
   expect(screen.getByText('Museum')).toBeVisible();
   view.rerender(<SavedTimeline day={{...saved, day: 3, routeId: 33, pickup: 'Hotel B', destination: 'Hotel C', timeline: []}}/>);
   expect(screen.queryByText('Museum')).toBeNull();

@@ -40,7 +40,7 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   }, [plan, blocked, quote]);
 
   if (blocked || capability?.plan !== plan) return null;
-  return { plan, quote, wholeTrip: capability.wholeTrip, staySmartAddV2: capability.staySmartAddV2,
+  return { plan, quote, itineraryCost: itinerary?.overallCost, itineraryDayDetails: itinerary?.days, itineraryDays: (itinerary?.days ?? []).map(d => ({ routeId: Number(d.id), day: Number(d.dayNumber), date: d.date, pickup: d.departure ?? '', destination: d.arrival ?? '' })).sort((a,b) => a.day - b.day), wholeTrip: capability.wholeTrip, staySmartAddV2: capability.staySmartAddV2,
     elasticSmartAddV3: capability.enabled ? capability.elasticSmartAddV3 : undefined, elasticUsage: capability.elasticUsage, undo: capability.undo, busy,
     async commitElastic(route: number, reviewId: string, input: ElasticConfirmInput) {
       if (submitting.current) return false;
@@ -115,8 +115,8 @@ export function useSmartAdd(itinerary: ItineraryDetailsResponse | null,
   } };
 }
 type Workflow = NonNullable<ReturnType<typeof useSmartAdd>>;
-export type SmartWorkflow = Omit<Workflow, "wholeTrip" | "staySmartAddV2" | "elasticSmartAddV3" | "quote" | "commitElastic" | "elasticUsage"> &
-  Pick<Partial<Workflow>, "commitElastic" | "elasticUsage"> & {
+export type SmartWorkflow = Omit<Workflow, "wholeTrip" | "staySmartAddV2" | "elasticSmartAddV3" | "quote" | "commitElastic" | "elasticUsage" | "itineraryDays" | "itineraryCost" | "itineraryDayDetails"> &
+  Pick<Partial<Workflow>, "commitElastic" | "elasticUsage" | "itineraryDays" | "itineraryCost" | "itineraryDayDetails"> & {
   quote?: string; staySmartAddV2?: boolean; elasticSmartAddV3?: number; openWholeTrip?: (id?: number) => void;
 };
 

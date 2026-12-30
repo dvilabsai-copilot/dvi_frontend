@@ -81,6 +81,7 @@ export function SmartAddAction({
                 day={day}
                 close={close}
                 workflow={workflow}
+                initialWorkspace
                 initialSearch={returnSearch}
                 createdHotspotId={createdHotspotId}
               />
