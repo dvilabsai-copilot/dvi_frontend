@@ -6,6 +6,8 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import type { PricebookRow } from "./HotelForm";
 import { PriceBookStepView } from "./PriceBookStepView";
 import { DEFAULT_OFFLINE_GST_PERCENTAGE, DEFAULT_OFFLINE_GST_TYPE, formatCurrency, getAxisRoomsRatePlans, OCCUPANCY_FIELDS, ROOM_GRID_OCCUPANCY_TYPES, formatDateLabel, isOfflineHotelRecord, LOCAL_VALIDATION_MESSAGES, uiErrorMessage, VALID_RANGE_OCCUPANCY_TYPES } from "./priceBook.utils";
@@ -22,6 +24,12 @@ export default function PriceBookStep({
   onNext: () => void;
 }) {
   const qc = useQueryClient();
+  // OPERATION_HOTEL_DRAFT_PROTECTION: preserve edits during background refresh for Operation staff.
+  const preserveOperationDraft = getAuthenticatedRoleId() === USER_ROLES.OPERATION;
+  const operationDraftQueryOptions = preserveOperationDraft
+    ? { refetchOnWindowFocus: false, refetchOnReconnect: false }
+    : {};
+  const dirtyHotelIdRef = useRef<string | null>(null);
   const [hotelDetailsError, setHotelDetailsError] = useState<string>("");
   const [mealError, setMealError] = useState<string>("");
   const [amenitiesError, setAmenitiesError] = useState<string>("");
@@ -113,6 +121,7 @@ export default function PriceBookStep({
   ];
   /* ================= Load: Basic Info to prefill margin ================= */
   const { data: basicInfoRaw } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-basic-info-for-pricebook", hotelId],
     enabled: !!hotelId,
     queryFn: () =>
@@ -145,6 +154,7 @@ export default function PriceBookStep({
     return 1;
   };
   useEffect(() => {
+    if (preserveOperationDraft && dirtyHotelIdRef.current === hotelId) return;
     if (!basicInfoRaw) return;
     const row = Array.isArray(basicInfoRaw)
       ? basicInfoRaw[0] ?? null
@@ -171,7 +181,7 @@ export default function PriceBookStep({
     setHotelMargin(String(margin ?? ""));
     setHotelMarginGstType(gstTypeUi);
     setHotelMarginGstPercentage(gstPctId);
-  }, [basicInfoRaw]);
+  }, [basicInfoRaw, preserveOperationDraft, hotelId]);
   const basicRequiredFields = useMemo(() => {
     const row = Array.isArray(basicInfoRaw)
       ? basicInfoRaw[0] ?? null
@@ -187,6 +197,7 @@ export default function PriceBookStep({
   }, [basicInfoRaw, hotelId]);
   /* ================= Load: Amenities list ================= */
   const { data: amenityOptions = [] as AmenityOption[] } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-amenities", hotelId],
     enabled: !!hotelId,
     queryFn: async () => {
@@ -222,6 +233,7 @@ export default function PriceBookStep({
   }, [amenityOptions]);
   /* ================= Load: Rooms list ================= */
   const { data: rooms = [] as RoomRow[] } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-rooms-for-pricebook", hotelId],
     enabled: !!hotelId,
     queryFn: async () => {
@@ -281,6 +293,7 @@ export default function PriceBookStep({
       const roomId = Number(room.room_ID);
 
       return {
+        ...operationDraftQueryOptions,
         queryKey: ["hotel-room-rateplans", hotelId, roomId],
         enabled: !!hotelId && roomId > 0 && !isOfflineHotel,
         queryFn: async () =>
@@ -378,6 +391,7 @@ export default function PriceBookStep({
 
   const roomRangeQueries = useQueries({
     queries: roomRangeQueryInputs.map(({ roomId, rateplanId }) => ({
+      ...operationDraftQueryOptions,
       queryKey: [
         "hotel-pricebook-range-view",
         hotelId,
@@ -440,6 +454,7 @@ export default function PriceBookStep({
     data: mealRangeRaw,
     refetch: refetchMealRangeView,
   } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-meal-pricebook-range-view", hotelId, normalizedMealStart, normalizedMealEnd],
     enabled: canLoadMealRangeView,
     queryFn: async () => {
@@ -461,6 +476,7 @@ export default function PriceBookStep({
     data: amenitiesRangeRaw,
     refetch: refetchAmenitiesRangeView,
   } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-amenities-pricebook-range-view", hotelId, normalizedAmenitiesStart, normalizedAmenitiesEnd],
     enabled: canLoadAmenitiesRangeView,
     queryFn: async () => {
@@ -813,6 +829,7 @@ export default function PriceBookStep({
     hotelId && availRoomId && normalizedAvailStart && normalizedAvailEnd
   );
   const { data: availRangeRaw, refetch: refetchAvailView } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-room-avail-range", hotelId, availRoomId, normalizedAvailStart, normalizedAvailEnd],
     enabled: canLoadAvailView,
     queryFn: async () => {
@@ -1102,9 +1119,18 @@ export default function PriceBookStep({
     setDinnerCost,
     setHotelDetailsError,
     setHotelDetailsSuccess,
-    setHotelMargin,
-    setHotelMarginGstPercentage,
-    setHotelMarginGstType,
+    setHotelMargin: preserveOperationDraft ? (value: React.SetStateAction<string>) => {
+      dirtyHotelIdRef.current = hotelId;
+      setHotelMargin(value);
+    } : setHotelMargin,
+    setHotelMarginGstPercentage: preserveOperationDraft ? (value: React.SetStateAction<string>) => {
+      dirtyHotelIdRef.current = hotelId;
+      setHotelMarginGstPercentage(value);
+    } : setHotelMarginGstPercentage,
+    setHotelMarginGstType: preserveOperationDraft ? (value: React.SetStateAction<string>) => {
+      dirtyHotelIdRef.current = hotelId;
+      setHotelMarginGstType(value);
+    } : setHotelMarginGstType,
     setLunchCost,
     setMealEndDate,
     setMealError,
