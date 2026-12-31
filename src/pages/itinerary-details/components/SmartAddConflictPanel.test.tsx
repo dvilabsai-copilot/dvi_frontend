@@ -41,29 +41,150 @@ function show() {
     workflow={{plan:12,busy:false,undo:undefined,commit:vi.fn(),commitElastic,elasticUsage:true,itineraryDays:[saved,next]}} /></DialogContent></Dialog></MemoryRouter>);
   return commitElastic;
 }
-it('measures a failed visit inline, checks an earlier route, and adopts only the verified option without saving', async ()=>{
-  vi.mocked(elasticSmartAdd.preview).mockImplementation(async (_plan,_route,_id,input)=>input.alternatives?revised:rejected(input.mode));
-  const commit=show();
-  expect(await screen.findByText('16:40–17:40', {}, {timeout:10000})).toBeVisible();
-  const resolution = within(screen.getByRole('region',{name:'Resolve hotspot conflict'}));
-  expect(resolution.getByText(/10 min after last entry/)).toBeVisible();
-  fireEvent.click(resolution.getByRole('button',{name:'Check earlier route'}));
-  expect(await resolution.findByText(/Recommended/, {}, {timeout:10000})).toBeVisible();
-  fireEvent.click(resolution.getByRole('button',{name:'Preview Revised Plan'}));
-  await waitFor(()=>expect(elasticSmartAdd.review).toHaveBeenCalledWith(12,22,'early',
-    expect.objectContaining({previewId:'revised'}),expect.any(AbortSignal)));
-  expect(screen.queryByRole('region',{name:'Resolve hotspot conflict'})).toBeNull();
+
+it('shows an inline conflict and reviews a verified single-place replacement without saving', async () => {
+  const replacement: ElasticPreviewResponse = {
+    ...revised,
+    options: [{
+      ...revised.options[0],
+      status: 'needs_consent',
+      removed: [{
+        routeId: 22,
+        rowId: 70,
+        venueId: 7,
+        source: 'auto',
+        name: 'Saved beach',
+        reason: 'Room for Museum',
+        oldStart: 870,
+        oldEnd: 930,
+      }],
+    }],
+  };
+
+  vi.mocked(elasticSmartAdd.preview).mockImplementation(
+    async (_plan, _route, _id, input) =>
+      input.alternatives ? replacement : rejected(input.mode)
+  );
+
+  vi.mocked(elasticSmartAdd.review).mockImplementation(
+    async (_plan, _route, optionId, proof) => ({
+      ...proof,
+      optionId,
+      reviewId: 'review',
+      fingerprint: 'fp',
+      required: [{type: 'REMOVE', rowId: 70}],
+      days: [day],
+      expiresAt: expiresAt(),
+    })
+  );
+
+  const commit = show();
+
+  const issue = within(await screen.findByRole('region', {
+    name: 'Issue for Museum',
+  }, {timeout: 10000}));
+
+  expect(issue.getByText('Museum cannot fit the current plan.')).toBeVisible();
+
+  expect(await issue.findByText('Saved beach')).toBeVisible();
+
+  expect(issue.getByText(/Add: Museum/)).toBeVisible();
+
+  expect(screen.queryByRole('region', {
+    name: 'Resolve hotspot conflict',
+  })).toBeNull();
+
+  expect(elasticSmartAdd.preview).toHaveBeenCalledWith(
+    12, 22, 'draft',
+    expect.objectContaining({
+      alternatives: true,
+      deeper: true,
+      version: 1,
+      stateHash: 'hash',
+    }),
+    expect.any(AbortSignal)
+  );
+
+  fireEvent.click(issue.getByRole('button', {
+    name: 'Review replacement',
+  }));
+
+  await waitFor(() => expect(elasticSmartAdd.review).toHaveBeenCalledWith(
+    12, 22, 'early',
+    expect.objectContaining({previewId: 'revised'}),
+    expect.any(AbortSignal)
+  ));
+
   expect(commit).not.toHaveBeenCalled();
-});
-it('opens the stay scope and requests next-day placement without automatically saving',async ()=>{
-  vi.mocked(elasticSmartAdd.preview).mockImplementation(async (_plan,_route,_id,input)=>rejected(input.mode));
-  vi.mocked(elasticSmartAdd.events).mockResolvedValue({...draft,version:2,stateHash:'next-hash',placements:{10:23}});
-  const commit=show();
-  const resolution=within(await screen.findByRole('region',{name:'Resolve hotspot conflict'},{timeout:10000}));
-  fireEvent.click(resolution.getByRole('radio',{name:/Move to Next Day/}));
-  fireEvent.click(resolution.getByRole('button',{name:'Check next day'}));
-  await waitFor(()=>expect(elasticSmartAdd.events).toHaveBeenCalledWith(12,22,'draft',expect.objectContaining({
-    expectedVersion:1,actions:[{type:'place',venueId:10,routeId:23}],
-  })));
+}, 15000);
+
+it('does not offer an unverified replacement and removes only the pending request', async () => {
+  const provisional: ElasticPreviewResponse = {
+    ...revised,
+    coverage: 'partial',
+    options: [{
+      ...revised.options[0],
+      status: 'provisional',
+      removed: [{
+        routeId: 22,
+        rowId: 70,
+        venueId: 7,
+        source: 'auto',
+        name: 'Saved beach',
+        reason: 'Unverified replacement',
+      }],
+    }],
+  };
+
+  vi.mocked(elasticSmartAdd.preview).mockImplementation(
+    async (_plan, _route, _id, input) => {
+      if (input.version === 2) {
+        return {
+          ...rejected(input.mode),
+          version: 2,
+          stateHash: 'removed-hash',
+          requestedIds: [],
+          reasons: [],
+        };
+      }
+
+      return input.alternatives ? provisional : rejected(input.mode);
+    }
+  );
+
+  vi.mocked(elasticSmartAdd.events).mockResolvedValue({
+    ...draft,
+    version: 2,
+    stateHash: 'removed-hash',
+    requests: [],
+  });
+
+  const commit = show();
+
+  const issue = within(await screen.findByRole('region', {
+    name: 'Issue for Museum',
+  }, {timeout: 10000}));
+
+  expect(await issue.findByText(
+    /No verified single-place replacement found/
+  )).toBeVisible();
+
+  expect(issue.queryByRole('button', {
+    name: 'Review replacement',
+  })).toBeNull();
+
+  fireEvent.click(issue.getByRole('button', {
+    name: 'Remove request',
+  }));
+
+  await waitFor(() => expect(elasticSmartAdd.events).toHaveBeenCalledWith(
+    12, 22, 'draft',
+    expect.objectContaining({
+      expectedVersion: 1,
+      actions: [{type: 'remove', venueId: 10}],
+    })
+  ));
+
+  expect(elasticSmartAdd.review).not.toHaveBeenCalled();
   expect(commit).not.toHaveBeenCalled();
-});
+}, 15000);
