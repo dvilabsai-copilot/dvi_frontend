@@ -14,6 +14,7 @@ import {
 } from "./SuperAdminVehicleExcelWorkbook";
 import type { DayWisePricingItem, ItineraryVehicleRow } from "./VehicleList";
 import { useSuperAdminVehicleWorkbook } from "./SuperAdminVehicleWorkbookContext";
+import { VehicleTollBreakdownPopover } from "./VehicleTollBreakdownPopover";
 
 type DisplayKind = "currency" | "number" | "text";
 type CellValue = number | string | null;
@@ -702,6 +703,7 @@ export const SuperAdminCumulativeVehicleComparison: React.FC<ComparisonProps> = 
                   </th>
                 </tr>;
               }
+              const isTollRow = comparisonRow.label === "Toll charges";
               const isTotal = comparisonRow.emphasis === "total";
               const isCheck = comparisonRow.emphasis === "check";
               const cellBg = isTotal ? "bg-purple-50" : isCheck ? "bg-gray-50" : "bg-white";
@@ -727,12 +729,31 @@ export const SuperAdminCumulativeVehicleComparison: React.FC<ComparisonProps> = 
                       <span className="min-w-0 break-words">{comparisonRow.label}</span>
                       <span className="shrink-0 text-[10px] font-semibold text-purple-700">{locationIsOpen ? "Hide" : "Charges"}</span>
                     </button>
+                  ) : isTollRow ? (
+                    <VehicleTollBreakdownPopover
+                      kind="label"
+                      triggerText={comparisonRow.label}
+                      triggerLabel="View toll charge breakup"
+                      vendors={vehicles}
+                      defaultIndex={Math.max(0, data.findIndex((item) => item === assigned))}
+                      vehicleTypeLabel={vehicleTypeLabel}
+                      formatCurrencyINR={formatCurrencyINR}
+                    />
                   ) : comparisonRow.label}
                 </th>
                 {comparisonRow.values.map((value, index) => {
                   const mismatch = comparisonRow.label === "Reconciliation difference" && typeof value === "number" && Math.abs(value) >= 0.01;
                   return <td key={index} title={comparisonRow.label === "Additional Margin" && value === null ? "No verified vendor-specific margin is available. The itinerary may include other vehicles, hotels, or custom pricing; select a vendor and see Overall Cost for the package margin." : undefined} className={`border-b border-r border-gray-200 px-2 py-2 text-right tabular-nums ${cellBg} ${isTotal ? "font-bold text-purple-950" : ""} ${mismatch ? "font-bold text-red-700" : ""}`}>
-                    {renderValue(value, comparisonRow.kind)}
+                    {isTollRow && data[index] ? (
+                      <VehicleTollBreakdownPopover
+                        kind="amount"
+                        triggerText={String(renderValue(value, comparisonRow.kind))}
+                        triggerLabel={`View toll charge breakup for ${shortText(data[index].vehicle.vendorName)}`}
+                        vendors={[data[index].vehicle]}
+                        vehicleTypeLabel={vehicleTypeLabel}
+                        formatCurrencyINR={formatCurrencyINR}
+                      />
+                    ) : renderValue(value, comparisonRow.kind)}
                   </td>;
                 })}
               </tr>
