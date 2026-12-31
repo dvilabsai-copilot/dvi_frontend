@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 
 export type RoomOption = { id: number | string; name: string };
 
@@ -102,7 +104,18 @@ export function RoomTypeAutocomplete({
   dropdownId: string;
 }) {
   const [open, setOpen] = React.useState(false);
-  const [query, setQuery] = React.useState(value ?? "");
+  // OPERATION_ROOM_TYPE_ID_DISPLAY_FIX: keep the stored ID separate from the visible room type label.
+  const resolveOperationRoomType = getAuthenticatedRoleId() === USER_ROLES.OPERATION;
+  const storedValue = value ?? "";
+  const storedOption = resolveOperationRoomType
+    ? options.find((option) => String(option.id) === storedValue)
+    : undefined;
+  const unresolvedStoredId = resolveOperationRoomType && /^\d+$/.test(storedValue) && !storedOption;
+  const displayValue = resolveOperationRoomType
+    ? (storedOption?.name ?? (unresolvedStoredId ? "" : storedValue))
+    : storedValue;
+  const lastTypedValueRef = React.useRef<string | null>(null);
+  const [query, setQuery] = React.useState(displayValue);
   const [active, setActive] = React.useState(0);
   const wrapRef = React.useRef<HTMLDivElement>(null);
 
@@ -114,7 +127,12 @@ export function RoomTypeAutocomplete({
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  React.useEffect(() => setQuery(value ?? ""), [value]);
+  React.useEffect(() => {
+    // Do not replace a search as the user types (including numeric prefixes).
+    if (resolveOperationRoomType && lastTypedValueRef.current === storedValue) return;
+    lastTypedValueRef.current = null;
+    setQuery(displayValue);
+  }, [value, storedValue, displayValue, resolveOperationRoomType]);
 
   const filtered = React.useMemo(() => {
     const search = query.trim().toLowerCase();
@@ -122,8 +140,15 @@ export function RoomTypeAutocomplete({
     return optionsForQuery.slice(0, 8);
   }, [query, options]);
 
-  const selectValue = (name: string) => {
-    onChange(name);
+  const selectValue = (option: RoomOption | undefined) => {
+    if (!option) return;
+    if (resolveOperationRoomType) {
+      lastTypedValueRef.current = null;
+      setQuery(option.name);
+      onChange(String(option.id));
+    } else {
+      onChange(option.name);
+    }
     setOpen(false);
   };
 
@@ -131,9 +156,10 @@ export function RoomTypeAutocomplete({
     <div ref={wrapRef} className="relative">
       <input
         className="mt-1 w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-400 outline-none"
-        placeholder={placeholder}
+        placeholder={unresolvedStoredId ? "Room type unavailable" : placeholder}
         value={query}
         onChange={(event) => {
+          if (resolveOperationRoomType) lastTypedValueRef.current = event.target.value;
           setQuery(event.target.value);
           onChange(event.target.value);
           setOpen(true);
@@ -153,7 +179,7 @@ export function RoomTypeAutocomplete({
             setActive((previous) => (previous - 1 + filtered.length) % filtered.length);
           } else if (event.key === "Enter") {
             event.preventDefault();
-            selectValue(filtered[active].name);
+            selectValue(filtered[active]);
           } else if (event.key === "Escape") {
             setOpen(false);
           }
@@ -176,7 +202,7 @@ export function RoomTypeAutocomplete({
                 aria-selected={index === active}
                 className={`w-full text-left px-3 py-2 text-sm hover:bg-purple-50 ${index === active ? "bg-purple-50" : ""}`}
                 onMouseEnter={() => setActive(index)}
-                onClick={() => selectValue(option.name)}
+                onClick={() => selectValue(option)}
               >
                 {parts.map((part, partIndex) => part.toLowerCase() === query.toLowerCase() && query ? <span key={partIndex} className="font-semibold">{part}</span> : <span key={partIndex}>{part}</span>)}
               </button>

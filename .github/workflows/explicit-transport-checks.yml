@@ -24,4 +24,6 @@ jobs:
           src/pages/CreateItinerary/helpers/transportTripTypePersistence.test.ts
           src/pages/CreateItinerary/helpers/TransportTripTypeRoleWiring.test.ts
           src/pages/CreateItinerary/helpers/useTransportTripRouting.test.ts
+      - name: Operation hotel regression tests
+        run: npx --no-install vitest run src/pages/hotel-form/OperationHotelDraftProtection.test.tsx
       - run: npm run build
