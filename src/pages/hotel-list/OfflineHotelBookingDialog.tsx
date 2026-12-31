@@ -52,7 +52,7 @@ export function hasOnlySupplementPriceEdits(saved: OfflineBookingDetails, edited
 
 // Validate all rows, including collapsed/inactive stays, before automatic persistence.
 export function validateOfflineBookingDraft(stay: OfflineBookingStay, details: OfflineBookingDetails, previous?: OfflineBookingDetails): string {
-  const required = offlineBookingContactRequirements(details.status, previous);
+  const required = hotelStayContactRequirements(details.status, previous);
   const emails = details.emails.map(value => value.trim()).filter(Boolean);
   if (required.name && !details.confirmedBy.trim()) return "Enter the hotel contact name.";
   if (required.phone && !details.phone.trim()) return "Enter the hotel contact mobile number.";
@@ -201,7 +201,7 @@ function StayContactEditor({ details, savedDetails, active, onChange, onEmailEdi
   const formOwner = active ? undefined : inactiveFormId + "-inactive-contact";
   const change = (patch: Partial<OfflineBookingDetails>) => onChange({ ...details, ...patch });
   const emails = details.emails.length ? details.emails : [""];
-  const requiredContact = offlineBookingContactRequirements(details.status, savedDetails);
+  const requiredContact = hotelStayContactRequirements(details.status, savedDetails);
   // DVI Hotel Stays manual sections and email dropdown V6
   const [emailMenuOpen, setEmailMenuOpen] = useState(false);
   const emailMenuId = useId();
@@ -750,7 +750,7 @@ function GroupBookingDialog({
     return {
       stay,
       details,
-      requiresPhone: offlineBookingContactRequirements(details.status, bookings?.[key]?.details).phone,
+      requiresPhone: hotelStayContactRequirements(details.status, bookings?.[key]?.details).phone,
       savedVersion: bookings?.[key]?.version,
       hasDraft: Boolean(drafts[key]),
     };
@@ -1234,4 +1234,14 @@ function GroupBookingDialog({
       )}
     </Dialog>
   );
+}
+
+
+function hotelStayContactRequirements(
+  ...args: Parameters<typeof offlineBookingContactRequirements>
+) {
+  const required = offlineBookingContactRequirements(...args);
+  return args[0] === "confirmed"
+    ? { ...required, phone: false }
+    : required;
 }
