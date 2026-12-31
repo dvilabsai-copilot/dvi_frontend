@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Component, type ReactNode } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { CalendarDays, MapPin, Sparkles } from 'lucide-react';
@@ -121,6 +122,9 @@ export function DayRouteSummary({day, count, km, driving, verified, detail, note
 ); }
 
 export function ElasticExactReview({
+  removableRequestIds = [],
+  onRemoveRequest,
+  savedDays,
   review,
   confirm,
   dismiss,
@@ -133,10 +137,14 @@ export function ElasticExactReview({
   onTimelineActions,
   timingEditor,
   onDiscardDraft,
+  actionHost,
   embedded = false,
   activeRouteId,
   close,
 }: {
+  removableRequestIds?: number[];
+  onRemoveRequest?: (id: number) => void;
+  savedDays?: import('@/services/smartAdd').StayDay[];
   manual?: () => void;
   labels?: Labels;
   option?: PlanOption;
@@ -146,6 +154,7 @@ export function ElasticExactReview({
   onTimelineActions?: (actions: ElasticAction[]) => void;
   timingEditor?: (routeId: number) => ReactNode;
   onDiscardDraft?: () => void;
+  actionHost?: HTMLElement | null;
   embedded?: boolean;
   activeRouteId?: number;
   close?: () => void;
@@ -335,7 +344,12 @@ export function ElasticExactReview({
                     </div>
                   </form>
                 )}
-                <Timeline day={day} removedVisits={option?.removed} onCancelAddition={onTimelineActions && !busy && !expired ? id => onTimelineActions([{type: "remove", venueId: id}]) : undefined} onKeepSaved={onTimelineActions && !busy && !expired ? () => onTimelineActions([{type: "keep-all", value: true}]) : undefined} newlyAddedIds={option?.included.filter(id => !labels?.existing.includes(id))}
+                <Timeline
+                  removals={option?.removed.filter(r => review.required.some(a => a.type === 'REMOVE' && a.rowId === r.rowId))}
+                  removalNames={labels?.names}
+                  savedDay={savedDays?.find(d => d.routeId === day.routeId)}
+                  removableIds={removableRequestIds}
+                  onRemoveRequest={!busy && !expired ? onRemoveRequest : undefined} day={day} newlyAddedIds={option?.included.filter(id => !labels?.existing.includes(id))}
                   onEditDeparture={timingControl && !busy && !expired
                     ? () => setShowDayTiming(value => !value)
                     : undefined}
@@ -457,12 +471,14 @@ export function ElasticExactReview({
           </DialogContent>
         </Dialog>
       )}
-<footer className="sa-foot">
+<div className="sa-review-alerts">
         {expired && <p role="alert">Review expired. Return to the preview to check the current route again.</p>}
         {error && <p role="alert">{error}</p>}
-        <Button variant="outline" disabled={busy} onClick={dismiss}>
+</div>
+      {actionHost ? createPortal(<div className={actionHost ? "sa-header-actions" : "sa-foot"}>
+        {!actionHost && <Button variant="outline" disabled={busy} onClick={dismiss}>
           AI Route Combinations
-        </Button>
+        </Button>}
         {onDiscardDraft && <Button type="button" variant="ghost" disabled={busy} onClick={onDiscardDraft}>Discard draft</Button>}
         {manual && (
           <Button variant="outline" disabled={busy} onClick={manual}>
@@ -479,7 +495,27 @@ export function ElasticExactReview({
         >
           {busy ? 'Saving…' : 'Apply this plan'}
         </Button>
-      </footer>
+      </div>, actionHost) : <div className={actionHost ? "sa-header-actions" : "sa-foot"}>
+        {!actionHost && <Button variant="outline" disabled={busy} onClick={dismiss}>
+          AI Route Combinations
+        </Button>}
+        {onDiscardDraft && <Button type="button" variant="ghost" disabled={busy} onClick={onDiscardDraft}>Discard draft</Button>}
+        {manual && (
+          <Button variant="outline" disabled={busy} onClick={manual}>
+            Edit manually
+          </Button>
+        )}
+        <Button
+          ref={applyTrigger}
+          type="button"
+          className="sa-primary"
+          disabled={busy || expired || !day}
+          aria-haspopup={review.required.length ? 'dialog' : undefined}
+          onClick={() => { if (review.required.length) setApprovalOpen(true); else submit(); }}
+        >
+          {busy ? 'Saving…' : 'Apply this plan'}
+        </Button>
+      </div>}
     </section>
   );
 }
