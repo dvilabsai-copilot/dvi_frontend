@@ -1155,3 +1155,273 @@
 .fullWidthWorkspace .contactDropdownPanel .field { min-width: 0; }
 .fullWidthWorkspace .contactDropdownPanel .primaryEmailRow { flex-wrap: wrap; }
 .fullWidthWorkspace .contactDropdownPanel .primaryEmailRow > .field { flex: 1 1 180px; }
+
+/* DVI Hotel Stays: compact dates, direct contact columns, fluid width. */
+.fullWidthWorkspace .stayTableScroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+.fullWidthWorkspace .stayTable { width: 100%; min-width: 0; table-layout: fixed; }
+.fullWidthWorkspace .stayTable .expandCol { width: 34px; }
+.fullWidthWorkspace .stayTable .dateCol { width: 12%; }
+.fullWidthWorkspace .stayTable .locationCol { width: 8%; }
+.fullWidthWorkspace .stayTable .nameCol { width: auto; }
+.fullWidthWorkspace .stayTable .contactCol { width: 13%; }
+.fullWidthWorkspace .stayTable .emailCol { width: 23%; }
+.fullWidthWorkspace .stayTable .mobileCol { width: 12%; }
+.fullWidthWorkspace .stayTable .statusCol { width: 10%; }
+.fullWidthWorkspace .stayTable .checkCol { width: 32px; }
+.fullWidthWorkspace .stayTable .voucherCol { width: 48px; }
+.fullWidthWorkspace .stayTable th,
+.fullWidthWorkspace .stayTable td { padding: 5px 6px; }
+.fullWidthWorkspace .stayTable th { white-space: normal; line-height: 1.2; }
+.fullWidthWorkspace .stayTable th svg { width: 14px; height: 14px; }
+.fullWidthWorkspace .stayTable td:nth-child(2) strong,
+.fullWidthWorkspace .stayTable td:nth-child(3) strong { white-space: normal; overflow-wrap: anywhere; }
+.fullWidthWorkspace .stayTable .field,
+.fullWidthWorkspace .stayTable .emailList { min-width: 0; }
+.fullWidthWorkspace .stayTable tr[data-active] .field input,
+.fullWidthWorkspace .stayTable tr[data-active] .select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  min-height: 30px;
+  padding-inline: 6px;
+  font-size: .75rem;
+}
+.fullWidthWorkspace .stayTable tr[data-active] .select { padding-right: 3px; }
+.fullWidthWorkspace .stayTable .primaryEmailRow { align-items: center; gap: 3px; }
+.fullWidthWorkspace .stayTable .primaryEmailRow .inlineContactTools { gap: 2px; padding: 0; }
+.fullWidthWorkspace .stayTable .emailMenuToggle { min-width: 29px; height: 30px; padding: 2px 3px; gap: 1px; }
+.fullWidthWorkspace .stayTable .inlineContactTools .emailAddIcon {
+  width: 24px; height: 30px; min-height: 30px; flex-basis: 24px; padding: 3px;
+}
+.fullWidthWorkspace .stayTable .emailDropdown {
+  padding: 5px; box-shadow: none; overflow-wrap: anywhere;
+}
+.fullWidthWorkspace .stayTable .emailDropdown .field > span:first-child {
+  position: static; width: auto; height: auto; clip-path: none; overflow: visible;
+}
+.fullWidthWorkspace .stayTable .emailDropdownHeader,
+.fullWidthWorkspace .stayTable .emailDropdownPrimary { flex-wrap: wrap; }
+.fullWidthWorkspace .stayTable .expandStayButton { width: 25px; height: 30px; min-width: 0; padding: 0; }
+.fullWidthWorkspace .stayTable .rowVoucher { width: 28px; height: 30px; min-height: 30px; }
+.header.compactHeader .compactFilters > .select { width: 108px; flex: 0 0 108px; }
+.header.compactHeader .compactFilters { min-width: 0; flex-wrap: wrap; }
+.header.compactHeader .compactFilters > .hotelSendSlot { max-width: 100%; }
+.header.compactHeader .hotelSendActions { flex-wrap: wrap; }
+.fullWidthWorkspace .expandedRoomEditor .gridTable { overflow: visible; }
+.fullWidthWorkspace .expandedRoomEditor .roomRow {
+  min-width: 0;
+  grid-template-columns: minmax(0,1.65fr) minmax(0,.7fr) minmax(0,.65fr) minmax(0,.7fr) minmax(0,1.2fr) minmax(0,.7fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,1fr) 36px minmax(0,1.25fr);
+}
+.fullWidthWorkspace .expandedRoomEditor .roomRow input,
+.fullWidthWorkspace .expandedRoomEditor .roomRow select { width: 100%; min-width: 0; }
+
+/* Keep all actions and inputs visible at laptop zoom/smaller screens; switch
+   to labelled cards rather than squeezing the table or adding a scrollbar. */
+@media (max-width: 1199px) {
+  .fullWidthWorkspace .stayTable,
+  .fullWidthWorkspace .stayTable thead,
+  .fullWidthWorkspace .stayTable tbody { display: block; min-width: 0; width: 100%; }
+  .fullWidthWorkspace .stayTable colgroup { display: none; }
+  .fullWidthWorkspace .stayTable thead tr { display: flex; justify-content: flex-end; padding: 3px 8px; background: var(--booking-lavender); }
+  .fullWidthWorkspace .stayTable th:not(:nth-child(9)) {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+  }
+  .fullWidthWorkspace .stayTable thead th:nth-child(9) { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+  .fullWidthWorkspace .stayTable thead th:nth-child(9):has(input)::before { content: "Select all hotels"; }
+  .fullWidthWorkspace .stayTable tbody + tbody { border-top: 1px solid var(--booking-line); }
+  .fullWidthWorkspace .stayTable tr[data-active] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px 10px;
+    padding: 9px;
+  }
+  .fullWidthWorkspace .stayTable tr[data-active] > td {
+    display: block; min-width: 0; padding: 0; border: 0; text-align: left; background: transparent;
+  }
+  .fullWidthWorkspace .stayTable tr[data-active="true"] { background: #fcf9ff; }
+  .fullWidthWorkspace .stayTable tr[data-active] > td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 3px;
+    color: var(--booking-muted); font-size: .6875rem; font-weight: 650;
+  }
+  .fullWidthWorkspace .stayTable tr[data-active] > td:nth-child(6) { grid-column: span 2; }
+  .fullWidthWorkspace .stayTable tr[data-active] > td:nth-child(1) { align-self: end; }
+  .fullWidthWorkspace .stayTable tr[data-active] > td:nth-child(9),
+  .fullWidthWorkspace .stayTable tr[data-active] > td:nth-child(10) { align-self: end; }
+  .fullWidthWorkspace .stayTable .expandedStayRow:not([hidden]),
+  .fullWidthWorkspace .stayTable .expandedStayRow:not([hidden]) > td { display: block; width: 100%; min-width: 0; }
+  .fullWidthWorkspace .expandedRoomEditor .roomRow { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; }
+  .fullWidthWorkspace .expandedRoomEditor .tableHeading { display: none; }
+  .fullWidthWorkspace .expandedRoomEditor .roomRow .field > span:first-child {
+    position: static; width: auto; height: auto; overflow: visible; clip-path: none;
+  }
+  .fullWidthWorkspace .expandedRoomEditor .roomMealPlan,
+  .fullWidthWorkspace .expandedRoomEditor .roomNightCount,
+  .fullWidthWorkspace .expandedRoomEditor .roomRowTotal { flex-direction: column; height: auto; }
+  .fullWidthWorkspace .expandedRoomEditor :is(.roomMealPlan,.roomNightCount,.roomRowTotal)::before {
+    content: attr(aria-label); color: var(--booking-muted); font-size: .6875rem;
+  }
+}
+@media (max-width: 640px) {
+  .fullWidthWorkspace .stayTable tr[data-active] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .fullWidthWorkspace .stayTable tr[data-active] > td:nth-child(6) { grid-column: 1 / -1; }
+  .fullWidthWorkspace .stayTable tr[data-active] .field input,
+  .fullWidthWorkspace .stayTable tr[data-active] .select { min-height: 40px; }
+  .fullWidthWorkspace .stayTable .expandStayButton,
+  .fullWidthWorkspace .stayTable .rowVoucher,
+  .fullWidthWorkspace .stayTable .emailMenuToggle,
+  .fullWidthWorkspace .stayTable .inlineContactTools .emailAddIcon { min-height: 40px; min-width: 40px; }
+  .fullWidthWorkspace .expandedRoomEditor .roomRow { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .header.compactHeader .compactFilters > .search { min-width: 0; }
+}
+
+/* DVI compact email overlay: no table row expansion. */
+.fullWidthWorkspace .stayTable .emailList { position: relative; }
+.fullWidthWorkspace .stayTable .emailDropdown[hidden] { display: none !important; }
+.fullWidthWorkspace .stayTable .emailDropdown:not([hidden]) {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  z-index: 50;
+  max-height: 240px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: white;
+  border: 1px solid #e5d8f4;
+  border-radius: 8px;
+  padding: 8px;
+  box-shadow: 0 8px 24px #25113b26;
+}
+.fullWidthWorkspace .stayTable .emailDropdown .field { min-width: 0; }
+.fullWidthWorkspace .stayTable .emailDropdown input { min-width: 0; max-width: 100%; }
+/* Hotel Stays guest mobile header */
+.header.compactHeader:has(.approvedTitle) { grid-template-columns: minmax(0,1fr); }
+.header.compactHeader:has(.approvedTitle) .compactLeadGuest,
+.header.compactHeader:has(.approvedTitle) .compactLeadGuest:has(.compactGuestRecovery > button),
+.header.compactHeader:has(.approvedTitle) .compactLeadGuest:has(.compactGuestRecovery > button + button) { grid-column: 1; grid-row: 2; max-width: none; grid-template-columns: minmax(65px,90px) minmax(0,1fr) minmax(0,180px); gap: 8px; }
+.header.compactHeader:has(.approvedTitle) .compactGuestRecovery { display:flex; flex-wrap:wrap; grid-column:1/-1; grid-row:auto; }
+.header.compactHeader:has(.approvedTitle) .compactFilters { grid-column:1; grid-row:3; margin-top:0; }
+@media(max-width:600px) { .header.compactHeader:has(.approvedTitle) .compactLeadGuest { grid-template-columns: 75px minmax(0,1fr); } }
+
+/* Compact two-row Hotel Stays header */
+.header.compactHeader:has(.approvedTitle) {
+  display: grid !important;
+  grid-template-columns: auto minmax(160px, 220px) 1fr auto !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+.header.compactHeader .approvedTitle {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.header.compactHeader .compactFilters {
+  display: contents !important;
+}
+
+.header.compactHeader .search {
+  grid-column: 2;
+  grid-row: 1;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+.header.compactHeader .compactLeadGuest {
+  grid-column: 1 / 3;
+  grid-row: 2;
+  display: grid !important;
+  grid-template-columns: 90px minmax(120px, 1fr) 140px !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  gap: 8px !important;
+}
+
+.header.compactHeader .compactGuestName {
+  min-width: 0 !important;
+}
+
+.header.compactHeader .compactFilters > .select {
+  grid-column: 3;
+  grid-row: 2;
+  width: 135px !important;
+  justify-self: end;
+}
+
+.header.compactHeader .hotelSendSlot {
+  grid-column: 4;
+  grid-row: 2;
+}
+
+.header.compactHeader input,
+.header.compactHeader select {
+  height: 34px !important;
+  min-width: 0 !important;
+  font-size: 13px !important;
+}
+
+
+/* Hotel Stays final header alignment */
+.header.compactHeader:has(.approvedTitle) {
+  grid-template-columns: minmax(0, 1fr) 180px auto !important;
+}
+
+.header.compactHeader .approvedTitle {
+  display: contents !important;
+}
+
+.header.compactHeader .hotelIcon,
+.header.compactHeader .approvedTitle > h2,
+.header.compactHeader .approvedCount {
+  grid-row: 1;
+}
+
+.header.compactHeader .approvedTitle {
+  display: flex !important;
+  grid-column: 1 / -1 !important;
+  position: relative;
+  padding-right: 360px;
+}
+
+.header.compactHeader .headerVoucher {
+  position: absolute;
+  right: 32px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.header.compactHeader .search {
+  grid-column: 1 / -1 !important;
+  grid-row: 1 !important;
+  justify-self: end;
+  width: 180px !important;
+  margin-right: 185px;
+  z-index: 1;
+}
+
+.header.compactHeader .compactLeadGuest {
+  grid-column: 1 !important;
+  max-width: 540px !important;
+}
+
+.header.compactHeader .compactFilters > .select {
+  grid-column: 2 !important;
+}
+
+.header.compactHeader .hotelSendSlot {
+  grid-column: 3 !important;
+}
+
+.fullWidthWorkspace .expandedStayRow[hidden],
+.fullWidthWorkspace .expandedRoomEditor[hidden] {
+  display: none !important;
+}

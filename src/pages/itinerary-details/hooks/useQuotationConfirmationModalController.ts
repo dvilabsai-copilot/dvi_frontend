@@ -168,7 +168,7 @@ const guestDetailsSignature = JSON.stringify({
   }, [guestDetails, guestDetailsSignature, isConfirmQuotationModalOpen, isOpeningConfirmQuotation, itinerary?.planId, inlineGuestAutosave]);
 
   // Inline mode has one guest writer, never simultaneous lead-only and full-payload writes.
-  const inlineGuestSignature = inlineGuestFullValid ? guestDetailsSignature : JSON.stringify([itinerary?.planId, inlineGuestName, inlineGuestSalutation]);
+  const inlineGuestSignature = inlineGuestFullValid ? guestDetailsSignature : JSON.stringify([itinerary?.planId, inlineGuestName, inlineGuestSalutation, guestDetails.contactNo ?? ""]);
   const inlineGuestPending = inlineGuestAutosave && isConfirmQuotationModalOpen && !isOpeningConfirmQuotation &&
     (inlineGuestSaving || ((inlineGuestFullValid || inlineGuestLeadValid) && inlineGuestSignature !== inlineGuestLastSaved.current && !inlineGuestSaveError));
   useEffect(() => {
@@ -183,7 +183,7 @@ const guestDetailsSignature = JSON.stringify({
         if (inlineGuestFullValid) {
           await ItineraryService.saveHotelBlockGuestDetails(planId, guestDetails as unknown as Record<string, unknown>);
           lastPersistedGuestDetailsRef.current = guestDetailsSignature;
-        } else await offlineHotelBookingApi.saveLeadGuest(planId, { name: inlineGuestName, salutation: inlineGuestSalutation });
+        } else await offlineHotelBookingApi.saveLeadGuest(planId, { name: inlineGuestName, salutation: inlineGuestSalutation, contactNo: guestDetails.contactNo });
         inlineGuestLastSaved.current = inlineGuestSignature;
       } catch (error) {
         setInlineGuestSaveError(getSafeErrorMessage(error, "Unable to auto-save guest details."));
@@ -284,7 +284,7 @@ const guestDetailsSignature = JSON.stringify({
           setGuestDetails((previous) => ({ ...previous, ...savedGuest } as GuestDetails));
         } else if (options?.inline) {
           const lead = await offlineHotelBookingApi.leadGuest(itinerary.planId);
-          if (lead.name) setGuestDetails(previous => ({ ...previous, name: lead.name, salutation: lead.salutation || previous.salutation }));
+          if (lead.name) setGuestDetails(previous => ({ ...previous, name: lead.name, salutation: lead.salutation || previous.salutation, contactNo: lead.contactNo ?? previous.contactNo }));
         }
       } catch (error) {
         if (options?.inline) throw error;
