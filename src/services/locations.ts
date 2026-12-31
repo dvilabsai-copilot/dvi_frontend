@@ -124,6 +124,24 @@ export type TollRow = {
   vehicle_type_name: string;
   toll_charge: number;
 };
+export interface ExternalTollRow {
+  id: number | string;
+  name: string;
+  state: string | null;
+  highway: string | null;
+  car: number | null;
+  lcv: number | null;
+  bus: number | null;
+  revisionDate: string | null;
+  requiresVerification: boolean;
+}
+
+export interface ExternalTollPreview {
+  source: string;
+  readOnly: boolean;
+  total: number;
+  rows: ExternalTollRow[];
+}
 
 export type ViaRouteRow = {
   count: string;
@@ -838,6 +856,20 @@ async deleteSuggestedRoute(id: number, suggestedRouteId: number) {
       row: data?.row ? toLocationRow(data.row) : null,
     };
   },
+
+  async previewExternalTolls(
+  state?: string,
+): Promise<ExternalTollPreview> {
+  const data = await api(
+    `/locations/toll-sync/preview${qs({ state })}`,
+  ) as ExternalTollPreview;
+
+  if (!data || !Array.isArray(data.rows)) {
+    throw new Error("Invalid external toll response");
+  }
+
+  return data;
+},
 
   async tolls(id: number) {
     const data = (await api(`/locations/${id}/tolls`)) as any[];
