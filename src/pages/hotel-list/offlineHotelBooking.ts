@@ -89,7 +89,7 @@ export type OfflineHotelBookingDefaults = {
 };
 
 export type OfflineVoucherTemplate = "hotel-voucher";
-export type ItineraryLeadGuest = { salutation: string; name: string };
+export type ItineraryLeadGuest = { salutation: string; name: string; contactNo?: string };
 
 export const offlineVoucherStay = ({ routeId, hotelKey, checkIn, checkOut, hotelName, destination }: OfflineBookingStay): OfflineVoucherStay => ({
   routeId, hotelKey, checkIn, checkOut, hotelName, destination: destination || "",

@@ -6,8 +6,8 @@ export type OfflineBookingPanelBridge = {
   ready: boolean;
   busy: boolean;
   guestPending: boolean;
-  leadGuest: { name: string; salutation: string };
-  setLeadGuest: (patch: Partial<{ name: string; salutation: string }>) => void;
+  leadGuest: { name: string; salutation: string; contactNo?: string };
+  setLeadGuest: (patch: Partial<{ name: string; salutation: string; contactNo?: string }>) => void;
   guestError?: string;
   retryGuestSave: () => void;
   error?: string;
