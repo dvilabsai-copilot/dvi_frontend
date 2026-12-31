@@ -30,6 +30,8 @@ export default function PriceBookStep({
     ? { refetchOnWindowFocus: false, refetchOnReconnect: false }
     : {};
   const dirtyHotelIdRef = useRef<string | null>(null);
+  const marginDraftRevisionRef = useRef(0);
+  const [operationMarginRefreshVersion, setOperationMarginRefreshVersion] = useState(0);
   const [hotelDetailsError, setHotelDetailsError] = useState<string>("");
   const [mealError, setMealError] = useState<string>("");
   const [amenitiesError, setAmenitiesError] = useState<string>("");
@@ -181,7 +183,7 @@ export default function PriceBookStep({
     setHotelMargin(String(margin ?? ""));
     setHotelMarginGstType(gstTypeUi);
     setHotelMarginGstPercentage(gstPctId);
-  }, [basicInfoRaw, preserveOperationDraft, hotelId]);
+  }, [basicInfoRaw, preserveOperationDraft, hotelId, operationMarginRefreshVersion]);
   const basicRequiredFields = useMemo(() => {
     const row = Array.isArray(basicInfoRaw)
       ? basicInfoRaw[0] ?? null
@@ -498,6 +500,10 @@ export default function PriceBookStep({
    *  MUTATIONS
    * --------------------------------------------------------- */
   const hotelDetailsMut = useMutation({
+    onMutate: preserveOperationDraft ? () => ({
+      hotelId,
+      revision: marginDraftRevisionRef.current,
+    }) : undefined,
     mutationFn: async () => {
       const payload = {
         hotel_margin: toMaybeNum(hotelMargin) ?? 0,
@@ -513,8 +519,23 @@ export default function PriceBookStep({
       }
       return api.apiPost(patchPath, payload);
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["hotel-basic-info-for-pricebook", hotelId] });
+    onSuccess: async (_data, _variables, submittedDraft) => {
+      const queryKey = ["hotel-basic-info-for-pricebook", hotelId];
+
+      if (preserveOperationDraft) {
+        await qc.invalidateQueries({ queryKey });
+
+        if (
+          submittedDraft?.hotelId === hotelId &&
+          submittedDraft.revision === marginDraftRevisionRef.current
+        ) {
+          dirtyHotelIdRef.current = null;
+          setOperationMarginRefreshVersion((version) => version + 1);
+        }
+      } else {
+        qc.invalidateQueries({ queryKey });
+      }
+
       setHotelDetailsError("");
       setHotelDetailsSuccess("Hotel details updated successfully.");
     },
@@ -1121,14 +1142,17 @@ export default function PriceBookStep({
     setHotelDetailsSuccess,
     setHotelMargin: preserveOperationDraft ? (value: React.SetStateAction<string>) => {
       dirtyHotelIdRef.current = hotelId;
+      marginDraftRevisionRef.current += 1;
       setHotelMargin(value);
     } : setHotelMargin,
     setHotelMarginGstPercentage: preserveOperationDraft ? (value: React.SetStateAction<string>) => {
       dirtyHotelIdRef.current = hotelId;
+      marginDraftRevisionRef.current += 1;
       setHotelMarginGstPercentage(value);
     } : setHotelMarginGstPercentage,
     setHotelMarginGstType: preserveOperationDraft ? (value: React.SetStateAction<string>) => {
       dirtyHotelIdRef.current = hotelId;
+      marginDraftRevisionRef.current += 1;
       setHotelMarginGstType(value);
     } : setHotelMarginGstType,
     setLunchCost,

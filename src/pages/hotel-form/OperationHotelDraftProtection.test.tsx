@@ -24,6 +24,12 @@ vi.mock("./PriceBookStepView", () => ({
         onChange={(e) => context.setHotelMargin(e.target.value)} />
       <input aria-label="Breakfast price" value={context.breakfastCost}
         onChange={(e) => context.setBreakfastCost(e.target.value)} />
+      <button type="button"
+        disabled={context.hotelDetailsMut.isPending}
+        onClick={() => context.hotelDetailsMut.mutate()}>
+        Update hotel details
+      </button>
+      {context.hotelDetailsSuccess && <div>{context.hotelDetailsSuccess}</div>}
     </div>
   ),
 }));
@@ -141,6 +147,82 @@ describe("Operation room type identity and hotel draft protection", () => {
       expect(client.getQueryData<any[]>(["hotel-amenities", hotelId])?.[0].amenities_title).toBe(title);
       expect(input.value).toBe("Indoor pool");
     });
+  });
+
+
+  it("accepts refreshed server values after a successful margin save", async () => {
+    let margin = 10;
+    const api = {
+      apiGetFirst: vi.fn(async (paths: string[]) =>
+        paths[0] === "/api/v1/hotels/" + hotelId
+          ? { hotel_margin: margin, hotel_margin_gst_type: 1, hotel_margin_gst_percentage: 5 }
+          : []),
+      apiPost: vi.fn(async () => ({ success: true })),
+    };
+
+    const client = mount(<PriceBookStep api={api} {...props} />);
+    const input = await screen.findByRole("textbox", { name: "Hotel margin" }) as HTMLInputElement;
+
+    await waitFor(() => expect(input.value).toBe("10"));
+
+    fireEvent.change(input, { target: { value: "18" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update hotel details" }));
+
+    await screen.findByText("Hotel details updated successfully.");
+    await waitFor(() => expect(input.value).toBe("10"));
+
+    margin = 12;
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["hotel-basic-info-for-pricebook", hotelId],
+      });
+    });
+
+    await waitFor(() => expect(input.value).toBe("12"));
+  });
+
+  it("protects a newer margin edit made while a save is pending", async () => {
+    let margin = 10;
+    let completeSave!: () => void;
+
+    const api = {
+      apiGetFirst: vi.fn(async (paths: string[]) =>
+        paths[0] === "/api/v1/hotels/" + hotelId
+          ? { hotel_margin: margin, hotel_margin_gst_type: 1, hotel_margin_gst_percentage: 5 }
+          : []),
+      apiPost: vi.fn(() => new Promise<{ success: boolean }>((resolve) => {
+        completeSave = () => resolve({ success: true });
+      })),
+    };
+
+    const client = mount(<PriceBookStep api={api} {...props} />);
+    const input = await screen.findByRole("textbox", { name: "Hotel margin" }) as HTMLInputElement;
+
+    await waitFor(() => expect(input.value).toBe("10"));
+
+    fireEvent.change(input, { target: { value: "18" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update hotel details" }));
+
+    await waitFor(() => expect(api.apiPost).toHaveBeenCalled());
+
+    fireEvent.change(input, { target: { value: "22" } });
+    margin = 18;
+
+    await act(async () => completeSave());
+
+    await screen.findByText("Hotel details updated successfully.");
+    expect(input.value).toBe("22");
+
+    margin = 19;
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["hotel-basic-info-for-pricebook", hotelId],
+      });
+    });
+
+    expect(input.value).toBe("22");
   });
 
   it("preserves the hotel margin and meal price draft when Price Book data refreshes", async () => {
