@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Info, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { buildVehicleTollBreakdown, type TollBreakdownInput } from "./vehicleTollBreakdown";
+import { buildVehicleTollBreakdown, toTollPaise, type TollBreakdownInput } from "./vehicleTollBreakdown";
 
 type TollVendor = TollBreakdownInput & {
   vendorName?: string | null;
@@ -109,6 +109,34 @@ export function VehicleTollBreakdownPopover({
                     <span className="shrink-0 tabular-nums font-medium">{money(leg.paise)}</span>
                   </div>
                 ))}
+                {(day.plazaPreviews ?? []).map((preview, previewIndex) => (
+                  <div key={previewIndex} className="space-y-1.5 border-t border-purple-100 pt-2">
+                    <p className="font-medium text-gray-700">
+                      {day.route.trim().replace(/\s+/g, " ").toLowerCase() === `${preview.from} → ${preview.to}`.trim().replace(/\s+/g, " ").toLowerCase()
+                        ? "Toll plaza reference" : `${preview.from} → ${preview.to} · Toll plaza reference`}
+                    </p>
+                    {preview.plazas.map((plaza, plazaIndex) => (
+                      <div key={plazaIndex} className="flex items-start justify-between gap-3 border-t border-dashed border-gray-200 pt-1.5">
+                        <div className="min-w-0">
+                          <p className="break-words text-gray-800">{plaza.name}</p>
+                          <p className="text-[11px] text-gray-500">
+                            {plaza.charge === null ? "Potential plaza · charge not verified" : "Estimated toll"}
+                            {plaza.charge === null && plaza.note ? ` · ${plaza.note}` : ""}
+                          </p>
+                        </div>
+                        <span className="shrink-0 tabular-nums">{money(toTollPaise(plaza.charge))}</span>
+                      </div>
+                    ))}
+                    {preview.estimatedTotal !== null ? (
+                      <p className="flex justify-between gap-2 font-medium text-purple-800">
+                        <span>Route estimate per vehicle</span>
+                        <span>{money(toTollPaise(preview.estimatedTotal))}</span>
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-gray-500">{preview.reason || "Plaza details unavailable."}</p>
+                    )}
+                  </div>
+                ))}
                 {!day.legs.length && (
                   <p className="text-[11px] text-gray-500">
                     {day.paise === null ? "Day amount unavailable." :
@@ -130,7 +158,7 @@ export function VehicleTollBreakdownPopover({
             </p>
           )}
           <p className="text-[11px] leading-relaxed text-gray-500">
-            Saved quote charges. Plaza rows, when available, are matching reference estimates, not verified FASTag transactions.
+            Saved quote charges are unchanged. Plaza references are estimates, not verified FASTag transactions.
           </p>
         </div>
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-purple-200 bg-purple-50 px-4 py-3">

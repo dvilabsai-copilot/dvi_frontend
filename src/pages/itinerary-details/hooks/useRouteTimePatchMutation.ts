@@ -61,15 +61,50 @@ export function useRouteTimePatchMutation({
     endTimeHms: string,
     options?: RouteTimePatchOptions,
   ) => {
+    // Final departure has its own reporting and pickup adjustment rules.
+    if (options?.changeType !== "FINAL_DAY_DEPARTURE") {
+      const toSeconds = (value: string): number => {
+        const match = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
+
+        if (!match) return NaN;
+
+        const hours = Number(match[1]);
+        const minutes = Number(match[2]);
+        const seconds = Number(match[3] ?? 0);
+
+        if (hours > 23 || minutes > 59 || seconds > 59) {
+          return NaN;
+        }
+
+        return hours * 3600 + minutes * 60 + seconds;
+      };
+
+      const start = toSeconds(startTimeHms);
+      const end = toSeconds(endTimeHms);
+
+      if (!Number.isFinite(start) || !Number.isFinite(end)) {
+        toast.error("Please select valid day timings.");
+        return;
+      }
+
+      if (end <= start) {
+        toast.error("Day End Time must be later than Day Start Time.");
+        return;
+      }
+    }
+
     setIsApplyingRouteTimeUpdate(true);
     const estimatedMs = getRouteTimeUpdateEstimateMs(dayNumber);
     setRouteTimeEstimatedMs(estimatedMs);
     setRouteProgressTitle(`Updating Day ${dayNumber} timings`);
     setRouteProgressHistory([]);
     startRouteTimeProgress(estimatedMs);
+    const isDepartureEdit = options?.changeType === "FINAL_DAY_DEPARTURE";
     pushRouteProgressStage(
-      `Saving Day ${dayNumber} start/end time`,
-      `Updating Day ${dayNumber} timing window to ${startTimeHms.slice(0, 5)} - ${endTimeHms.slice(0, 5)} and triggering itinerary rebuild.`,
+      isDepartureEdit ? `Saving Day ${dayNumber} departure time` : `Saving Day ${dayNumber} start/end time`,
+      isDepartureEdit
+        ? `Updating departure to ${endTimeHms.slice(0, 5)} and recalculating pickup, reporting time and sightseeing.`
+        : `Updating Day ${dayNumber} timing window to ${startTimeHms.slice(0, 5)} - ${endTimeHms.slice(0, 5)} and triggering itinerary rebuild.`,
     );
 
     try {
@@ -105,7 +140,9 @@ export function useRouteTimePatchMutation({
       setRouteTimeProgressPercent(100);
       setPendingScrollDayNumber(dayNumber);
 
-      if (updateResult?.finalDayDeparture?.autoExpanded) {
+      if (updateResult?.finalDayDeparture?.pickupAdjusted) {
+        toast.success(`Day ${dayNumber} times updated; pickup moved earlier.`);
+      } else if (updateResult?.finalDayDeparture?.autoExpanded) {
         toast.success(
           "Final-day departure moved to 11:00 PM and the itinerary was rebuilt",
         );
