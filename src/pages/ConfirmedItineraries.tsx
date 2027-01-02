@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
-  Eye,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   XCircle,
@@ -31,13 +31,15 @@ import { toast } from 'sonner';
 import { CancelItineraryModal } from '@/components/modals/CancelItineraryModal';
 import { getAuthenticatedRoleId, getAuthenticatedUser, isTravelExpertUIAccount } from '@/services/accessControl';
 import { USER_ROLES } from '@/constants/systemRoles';
+import { isImpersonationBrowserSession } from '@/lib/api';
+import { canViewHotelInvoice as canViewInvoice, hasConfirmedHotelInvoice } from './confirmed-itineraries/hotelInvoiceAccess';
 import { VendorConfirmedActions } from '@/pages/vendor/VendorConfirmedActions';
 import { VendorBookingStatusBadge } from '@/pages/vendor/VendorBookingStatusBadge';
 
 import { ItineraryTypeBadge } from
   "@/components/ItineraryTypeBadge";
 
-import { createCombinedVoucherPdf } from
+import { createCombinedVoucherPdf, type VoucherBrand } from
   "@/services/combinedVoucherPdf";
 
 // Utility function to format dates
@@ -95,6 +97,8 @@ const DOCUMENT_ACTION_CLASS =
 
 export const ConfirmedItineraries: React.FC = () => {
  const role = getAuthenticatedRoleId(getAuthenticatedUser());
+  const canViewHotelInvoice = canViewInvoice(role, isImpersonationBrowserSession());
+  const canViewBookingInvoice = canViewHotelInvoice;
 
 const isAgent =
   role === USER_ROLES.AGENT;
@@ -163,6 +167,8 @@ const [
   ] = useState<string | null>(null);
 
 const voucherBusyRef = useRef(false);
+  const bookingInvoiceBusyRef = useRef(false);
+const hotelInvoiceBusyRef = useRef(false);
 
   /*
     Mirrors VoucherDetailsModal:
@@ -621,100 +627,88 @@ const voucherBusyRef = useRef(false);
     }
   };
 
-const handleCombinedVoucher = async (
+  const handleHotelInvoiceDownload = async (itinerary: ConfirmedItinerary) => {
+    const confirmedId = Number(itinerary.confirmed_itinerary_plan_ID);
+    if (!canViewHotelInvoice || !hasConfirmedHotelInvoice(itinerary) ||
+        documentDownloadKey || hotelInvoiceBusyRef.current) return;
+    hotelInvoiceBusyRef.current = true;
+    setDocumentDownloadKey(`hotel-invoice:${confirmedId}`);
+    try {
+      await ItineraryService.downloadAuthenticatedFile(
+        `itineraries/confirmed/${confirmedId}/hotel-profit-invoice.pdf`,
+        `itinerary-invoice-${confirmedId}.pdf`,
+      );
+      toast.success('Invoice downloaded successfully');
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'Unable to download invoice.');
+    } finally {
+      hotelInvoiceBusyRef.current = false;
+      setDocumentDownloadKey(null);
+    }
+  };
+
+const handleBookingInvoiceDownload = async (itinerary: ConfirmedItinerary) => {
+    const id = Number(itinerary.confirmed_itinerary_plan_ID);
+    if (!canViewBookingInvoice || documentDownloadKey || bookingInvoiceBusyRef.current) return;
+    if (!Number.isSafeInteger(id) || id <= 0) { toast.error('Confirmed booking ID unavailable'); return; }
+    bookingInvoiceBusyRef.current = true;
+    setDocumentDownloadKey(`booking-invoice:${id}`);
+    try {
+      await ItineraryService.downloadAuthenticatedFile(`itineraries/confirmed/${id}/booking-invoices/ALL.pdf`, `booking-invoices-${id}.pdf`);
+      toast.success('Booking invoice PDF downloaded');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to download booking invoice');
+    } finally {
+      bookingInvoiceBusyRef.current = false;
+      setDocumentDownloadKey(null);
+    }
+  };
+
+  const handleCombinedVoucher = async (
   itinerary: ConfirmedItinerary,
+  branding: VoucherBrand,
 ) => {
-  if (voucherBusyRef.current) return;
+  if (voucherBusyRef.current || isVendor) return;
 
-  // Preserve the separate Vendor workflow.
-  if (isVendor) return;
-
-  const planId = Number(
-    itinerary.itinerary_plan_ID,
-  );
-
-  const preference = Number(
-    itinerary.itinerary_preference,
-  );
+  const planId = Number(itinerary.itinerary_plan_ID);
+  const preference = Number(itinerary.itinerary_preference);
 
   if (!Number.isSafeInteger(planId) || planId <= 0) {
     toast.error("Invalid itinerary ID.");
     return;
   }
-
   if (![1, 2, 3].includes(preference)) {
     toast.error("Itinerary type is unavailable.");
     return;
   }
 
-  const preview = window.open("", "_blank");
-
-  if (!preview) {
-    toast.error(
-      "Please allow popups to open the voucher.",
-    );
-    return;
-  }
-
-  preview.opener = null;
-  preview.document.title = "Preparing Voucher";
-
-  preview.document.body.textContent =
-    "Preparing your combined voucher PDF...";
-
   voucherBusyRef.current = true;
-
-  setDocumentDownloadKey(
-    `combined:${planId}`,
-  );
-
+  setDocumentDownloadKey(`combined:${planId}`);
   let objectUrl: string | undefined;
 
   try {
-    objectUrl = await createCombinedVoucherPdf(
-      planId,
-      preference,
-    );
-
-    if (preview.closed) {
-      URL.revokeObjectURL(objectUrl);
-      return;
+    objectUrl = await createCombinedVoucherPdf(planId, preference, branding);
+    const quote = String(itinerary.booking_quote_id || planId)
+      .replace(/[^a-zA-Z0-9_-]+/g, "-");
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = `${branding}-voucher-${quote}.pdf`;
+    document.body.appendChild(anchor);
+    try {
+      anchor.click();
+    } finally {
+      anchor.remove();
     }
 
-    preview.location.replace(objectUrl);
-
-    const pdfUrl = objectUrl;
-
-    const cleanup = window.setInterval(() => {
-      if (preview.closed) {
-        URL.revokeObjectURL(pdfUrl);
-        window.clearInterval(cleanup);
-      }
-    }, 1000);
-
-    toast.success(
-      "Combined voucher opened successfully.",
-    );
-
+    const downloadedUrl = objectUrl;
+    window.setTimeout(() => URL.revokeObjectURL(downloadedUrl), 30000);
+    objectUrl = undefined;
+    toast.success("Voucher downloaded successfully.");
   } catch (error) {
-    preview.close();
-
-    if (objectUrl) {
-      URL.revokeObjectURL(objectUrl);
-    }
-
-    console.error(
-      "Combined voucher generation failed",
-      error,
-    );
-
-    toast.error(
-      error instanceof Error
-        ? error.message
-        : "Unable to generate combined voucher.",
-    );
-
+    console.error("Combined voucher generation failed", error);
+    toast.error(error instanceof Error ? error.message : "Unable to download voucher.");
   } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
     voucherBusyRef.current = false;
     setDocumentDownloadKey(null);
   }
@@ -1125,6 +1119,8 @@ const totalPages =
                      <TableHead>S.NO</TableHead>
                       <TableHead>BOOKING/QUOTE ID</TableHead>
                       {!isVendor && <TableHead>ACTION</TableHead>}
+                      {canViewHotelInvoice && <TableHead>PNL</TableHead>}
+                      {canViewBookingInvoice && <TableHead>BOOKING INVOICE</TableHead>}
                       <TableHead>CREATED BY</TableHead>
                       <TableHead>CREATED ON</TableHead>
                       <TableHead>ARRIVAL</TableHead>
@@ -1141,7 +1137,7 @@ const totalPages =
                     {itineraries.length === 0 ? (
                       <TableRow>
                         <TableCell
-  colSpan={11}
+  colSpan={(canViewHotelInvoice ? 12 : 11) + (canViewBookingInvoice ? 1 : 0)}
   className="text-center py-8"
 >
   <p className="text-sm text-[#6c6c6c]">
@@ -1162,7 +1158,17 @@ const totalPages =
                                 title="Open full confirmed itinerary in a new tab">
                                 {itinerary.booking_quote_id}
                               </a>
-                                                     ) : itinerary.booking_quote_id}
+                                                     ) : !isVendor ? (
+                              <a
+                                href={confirmedTicketPath(itinerary.booking_quote_id || String(itinerary.itinerary_plan_ID))}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold cursor-pointer underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600"
+                                title="View Itinerary"
+                              >
+                                {itinerary.booking_quote_id}
+                              </a>
+                            ) : itinerary.booking_quote_id}
 
                             <div className="mt-1 leading-none">
                               <ItineraryTypeBadge
@@ -1176,46 +1182,39 @@ const totalPages =
   <TableCell>
     <div className="flex items-center gap-1">
 
-      {/* Combined Voucher PDF */}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        className={DOCUMENT_ACTION_CLASS}
-        title="Open Combined Voucher PDF"
-        aria-label={`Open Combined Voucher for ${itinerary.booking_quote_id}`}
-        disabled={
-          documentDownloadKey !== null ||
-          ![1, 2, 3].includes(
-            Number(itinerary.itinerary_preference)
-          )
-        }
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          void handleCombinedVoucher(itinerary);
-        }}
-      >
-        {documentDownloadKey ===
-        `combined:${itinerary.itinerary_plan_ID}` ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <FileText className="h-4 w-4" />
-        )}
-      </Button>
-
-      {/* View Itinerary */}
-      <Button asChild size="sm" variant="ghost" className="h-8 w-8 p-0">
-        <a
-          href={confirmedTicketPath(itinerary.booking_quote_id || String(itinerary.itinerary_plan_ID))}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="View Latest Itinerary Ticket"
-          aria-label="View Latest Itinerary Ticket"
-        >
-          <Eye className="h-4 w-4 text-[#d546ab]" />
-        </a>
-      </Button>
+      {/* Branded voucher downloads */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={`${DOCUMENT_ACTION_CLASS} w-auto gap-1 px-1.5`}
+            title="Download Voucher"
+            aria-label={`Download voucher for ${itinerary.booking_quote_id}`}
+            disabled={
+              documentDownloadKey !== null ||
+              ![1, 2, 3].includes(Number(itinerary.itinerary_preference))
+            }
+            onClick={(event) => event.stopPropagation()}
+          >
+            {documentDownloadKey === `combined:${itinerary.itinerary_plan_ID}` ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4" />
+            )}
+            <ChevronDown className="h-3 w-3" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onSelect={() => void handleCombinedVoucher(itinerary, "agent")}>
+            Download Agent Voucher
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void handleCombinedVoucher(itinerary, "dvi")}>
+            Download DVI Voucher
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       {/* Cancel Itinerary */}
       {!isVehicleAgent && (
@@ -1236,6 +1235,37 @@ const totalPages =
     </div>
   </TableCell>
 )}
+                          {canViewHotelInvoice && (
+                            <TableCell>
+                              {hasConfirmedHotelInvoice(itinerary) ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className={`${DOCUMENT_ACTION_CLASS} w-auto gap-1.5 px-2 whitespace-nowrap`}
+                                  disabled={documentDownloadKey !== null}
+                                  aria-label={`Download invoice for ${itinerary.booking_quote_id}`}
+                                  onClick={() => void handleHotelInvoiceDownload(itinerary)}
+                                >
+                                  {documentDownloadKey === `hotel-invoice:${itinerary.confirmed_itinerary_plan_ID}` ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <FileText className="h-4 w-4" />
+                                  )}
+                                  PNL PDF
+                                </Button>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                          )}
+                          {canViewBookingInvoice && (
+                            <TableCell>
+                              <Button type="button" size="sm" variant="outline" className={`${DOCUMENT_ACTION_CLASS} w-auto gap-1.5 px-2 whitespace-nowrap`} disabled={documentDownloadKey !== null} onClick={() => void handleBookingInvoiceDownload(itinerary)}>
+                                {documentDownloadKey === `booking-invoice:${Number(itinerary.confirmed_itinerary_plan_ID)}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Invoice PDF
+                              </Button>
+                            </TableCell>
+                          )}
                           <TableCell>{itinerary.agent_name}</TableCell>
                           <TableCell>{formatDate(itinerary.created_on)}</TableCell>
                           <TableCell>{itinerary.arrival_location || 'N/A'}</TableCell>

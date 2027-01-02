@@ -303,7 +303,10 @@ const spacedHotspotContentHtml = hotspotContentHtml
   )}${spacedHotspotContentHtml}${html.slice(hotspotContentEnd)}`;
 };
 
-export const buildHighlightsHotspotDetailsHtml = (daysValue: unknown): string => {
+export const buildHighlightsHotspotDetailsHtml = (
+  daysValue: unknown,
+  options: { vehicleOnlyBody?: boolean } = {},
+): string => {
   const days = Array.isArray(daysValue) ? daysValue : [];
   if (!days.length) return '';
   const tableStyle =
@@ -345,7 +348,7 @@ const getHotspotLine = (
       day.arrival || '',
     ).trim();
 
-    if (isLastDay && finalDestination) {
+    if (isLastDay && finalDestination && !options.vehicleOnlyBody) {
       return `After check out proceed to ${escapeHtml(
         finalDestination,
       )}`;
@@ -389,16 +392,16 @@ const routeText = viaRoute
           </td>
         </tr>
         <tr>
-          <td style="${cellStyle}">
+          <td style="${cellStyle}${options.vehicleOnlyBody ? 'font-weight:700;' : ''}">
             ${getHotspotLine(day, isLastDay)}
           </td>
         </tr>
       `;
   }).join('');
  return `
-  <div style="${titleStyle}">
+  ${options.vehicleOnlyBody ? '' : `<div style="${titleStyle}">
     Hotspot Details
-  </div>
+  </div>`}
 
   <table
     width="700"

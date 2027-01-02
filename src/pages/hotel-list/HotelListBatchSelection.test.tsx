@@ -4,7 +4,7 @@ import * as apiClient from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { HotelRoomSelectionModal } from "@/components/hotels/HotelRoomSelectionModal";
 import { ItineraryService } from "@/services/itinerary";
-import { HotelList } from "../HotelList";
+import { HotelList, resetRememberedHotelPanes } from "../HotelList";
 import type { HotelListProps } from "./hotelList.types";
 import type { HotelCardQuote } from "./hotelCardPricing";
 import type { HotelAvailabilityMeta, ItineraryHotelRow } from "../itinerary-details/itinerary-details.types";
@@ -102,8 +102,59 @@ function liveFare(amount: number, hotel: ItineraryHotelRow = inventory[0]) {
   };
 }
 
+it("lists only full-stay choices in the hotel dropdown before supplier cards are loaded", ({ onTestFinished }) => {
+  const scrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+  onTestFinished(() => {
+    if (scrollTo) Object.defineProperty(HTMLElement.prototype, "scrollTo", scrollTo);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+  });
+  const props = fixture();
+  props.quoteId = "DVI-DROPDOWN-FULL-STAY";
+  const stayDates = [date, "2026-11-26", "2026-11-27"];
+  const stayRouteIds = stayDates.map((_, index) => routeId + index);
+  props.hotels = stayDates.map((night, index) => ({
+    ...currentHotel, day: `Day ${index + 1} | ${night}`, date: night, itineraryRouteId: stayRouteIds[index],
+    selectedPriceSnapshot: { completeStayRouteIds: stayRouteIds, selectionOrigin: "AUTO_SELECTED" },
+  }));
+  props.hotelAvailability.stayRoutes = stayDates.map((night, index) => ({
+    routeId: stayRouteIds[index], dayNumber: index + 1, date: night, destination: "Mangalore",
+  }));
+  props.hotelAvailability.sharedHotelInventory = stayDates.map((night, index) => ({
+    ...currentHotel, groupType: 0, itineraryRouteId: stayRouteIds[index], date: night,
+    hotelId: 929, hotelCode: "partial-rate", hotelName: "Partial Rate Payload Hotel",
+    isSelected: false, isSelectable: false, completeStayBookable: false,
+    hotelStayCompleteStayBookable: false, unavailableDates: [date],
+  }));
+  const selected = props.hotelSelectionState![0].routes[0].selected!;
+  props.hotelSelectionState![0].routes = stayDates.map((night, index) => ({
+    routeId: stayRouteIds[index], routeDate: night, selectionStatus: "SELECTED",
+    selected: { ...selected, selectedPriceSnapshot: { ...selected.selectedPriceSnapshot, completeStayRouteIds: stayRouteIds } },
+  }));
+  props.hotelIndex = stayDates.flatMap((night, index) => {
+    const scope = { groupType: 1, routeId: stayRouteIds[index], date: night, provider: "offline" };
+    return [
+      { ...scope, hotelCode: "complete", hotelName: "Full Stay Hotel", hotelDropdownBookable: true },
+      { ...scope, hotelCode: "partial", hotelName: "Partial Stay Hotel", hotelDropdownBookable: false },
+      { ...scope, hotelCode: "unknown", hotelName: "Unverified Index Hotel" },
+      ...(index < 2 ? [{ ...scope, hotelCode: "missing", hotelName: "Missing Night Hotel", hotelDropdownBookable: true }] : []),
+    ];
+  });
+
+  render(<HotelList {...props} />);
+  const row = screen.getByRole("row", { name: /Day 1.*The Ocean Pearl Inn Bejai/ });
+  fireEvent.click(within(row).getByRole("button", { name: /^Edit hotel for Day 1/ }));
+  fireEvent.click(within(row).getByRole("button", { name: "The Ocean Pearl Inn Bejai" }));
+  expect(screen.getByText("Full Stay Hotel")).toBeVisible();
+  expect(screen.queryByText("Partial Stay Hotel")).not.toBeInTheDocument();
+  expect(screen.queryByText("Partial Rate Payload Hotel")).not.toBeInTheDocument();
+  expect(screen.queryByText("Unverified Index Hotel")).not.toBeInTheDocument();
+  expect(screen.queryByText("Missing Night Hotel")).not.toBeInTheDocument();
+});
+
 describe("6+2 VSR selection in the normal hotel cards", () => {
   beforeEach(() => {
+    resetRememberedHotelPanes();
     const props = fixture();
     vi.spyOn(ItineraryService, "previewHotelIntent").mockResolvedValue(liveFare(19957.39));
     vi.spyOn(ItineraryService, "getPersistedHotelDetails").mockResolvedValue({
@@ -113,6 +164,42 @@ describe("6+2 VSR selection in the normal hotel cards", () => {
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it("keeps hotel search focused and matching cards visible while HOBSE results load", async () => {
+    let finishSearch!: (value: any) => void;
+    const search = vi.spyOn(ItineraryService, "searchHotels").mockImplementationOnce(
+      () => new Promise(resolve => { finishSearch = resolve; }),
+    ).mockResolvedValue([]);
+    render(<HotelList {...fixture()} />);
+    const { table } = openSavedStay();
+    const metro = await metroChoice();
+    const input = table.getByPlaceholderText("Search Hotel...");
+    input.focus();
+    fireEvent.change(input, { target: { value: "Metro" } });
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(table.getByText("Searching HOBSE hotels…")).toBeVisible();
+    expect(metro).toBeVisible();
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
+    finishSearch([]);
+    await waitFor(() => expect(table.queryByText("Searching HOBSE hotels…")).toBeNull());
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(metro).toBeVisible();
+
+    fireEvent.change(input, { target: { value: "Unmatched property xyz" } });
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(table.queryByText("No hotels match this search.")).toBeNull();
+    expect(await table.findByText("No hotels match this search.")).toBeVisible();
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(table.getByPlaceholderText("Search Hotel...")).toBe(input);
+    expect(input).toHaveFocus();
+    expect(await metroChoice()).toBeVisible();
+  }, 30000);
 
   it("loads one VSR room batch when the cards appear and reuses it when opening the selector", async () => {
     const props = fixture();

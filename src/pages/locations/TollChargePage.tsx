@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import TollLocationSelect from "./TollLocationSelect";
+import RouteTollEstimate from "./RouteTollEstimate";
 import { locationsApi } from "@/services/locations";
 import { loadTollRoute, parseTollCharge, saveTollRoutes, type TollRouteEditor } from "./tollChargeBatch";
 import { toast } from "sonner";
@@ -124,6 +125,21 @@ export default function TollChargePage() {
     }));
   }
 
+  function applyEstimatedCharges(routeIndex: number, locationId: number, charges: Record<number, number>) {
+    if (inFlight.current) return;
+    setRoutes(current => current.map((route, index) => {
+      if (index !== routeIndex || route.locationId !== locationId || route.loadError) return route;
+      let changed = false;
+      const rows = route.rows.map(row => {
+        const amount = charges[row.vehicle_type_id];
+        if (!Number.isFinite(amount) || amount <= 0 || parseTollCharge(row.charge) === amount) return row;
+        changed = true;
+        return { ...row, charge: String(amount) };
+      });
+      return changed ? { ...route, rows, dirty: true, saveState: "idle", saveError: "" } : route;
+    }));
+  }
+
   async function handleSave() {
     if (inFlight.current || !pending.length) return;
     inFlight.current = true;
@@ -214,22 +230,36 @@ export default function TollChargePage() {
             disabled={busy || loadingOptions || !!optionsError || !sources.length}
           />
 
-          <div className="flex items-end gap-2">
-            <Button
-              onClick={handleGetInfo}
-              disabled={busy || loadingOptions || !!optionsError || !validSelection}
-            >
-              {loading ? "Loading..." : "Get Info"}
-            </Button>
-            <Button variant="outline" onClick={handleClear} disabled={busy}>
-              Clear
-            </Button>
-          </div>
-        </div>
+        <div className="flex items-end gap-2">
+  <Button
+    onClick={handleGetInfo}
+    disabled={
+      busy ||
+      loadingOptions ||
+      !!optionsError ||
+      !validSelection
+    }
+  >
+    {loading ? "Loading..." : "Get Info"}
+  </Button>
 
-        <p className="text-sm text-muted-foreground">
-          Selections are paired in order: source 1 to destination 1, source 2 to destination 2, and so on.
-        </p>
+  <Button
+    variant="outline"
+    onClick={handleClear}
+    disabled={busy}
+  >
+    Clear
+  </Button>
+</div>
+</div>
+
+{/* State-wise preview retained internally. */}
+
+<p className="text-sm text-muted-foreground">
+  Selections are paired in order: source 1 to
+  destination 1, source 2 to destination 2,
+  and so on.
+</p>
 
         {loadingOptions && (
           <p role="status" className="text-sm">Loading locations...</p>
@@ -343,6 +373,10 @@ export default function TollChargePage() {
           </h2>
 
           <p className="text-sm">{route.source} to {route.destination}</p>
+
+          {routeIndex === activeTollIndex && !route.loadError && route.locationId !== null && (
+            <RouteTollEstimate key={route.locationId} locationId={route.locationId} disabled={busy} onApply={(charges) => applyEstimatedCharges(routeIndex, route.locationId!, charges)} />
+          )}
 
           {route.loadError ? (
             <p role="alert" className="text-sm text-red-600">

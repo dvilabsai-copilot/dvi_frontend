@@ -54,6 +54,9 @@ export type HotelSearchSectionSnapshot = {
   checkIn: string;
   checkOut: string;
   roomCount: number;
+  extraBeds?: number;
+  categoryIds?: number[];
+  occupancy?: { adults: number; children: number; infants: number };
   requestedMealPlanCode: string; // Selected in this Hotels search box
   status: "waiting" | "loading" | "done" | "error" | "stale";
   hotels: HotelPreview[];
@@ -387,6 +390,9 @@ export function TravelExpertHotelSearch({
       checkIn,
       checkOut,
       roomCount: rooms.length,
+      occupancy: { adults, children, infants },
+      extraBeds: rooms.reduce((sum, r) => sum + Number(r.extraBeds || 0), 0),
+      categoryIds: [...selectedHotelCategoryIds],
       requestedMealPlanCode: String(mealPlanCode || "").trim().toUpperCase(),
       status: !city ? "error" : validRequest ? (current?.status ?? "waiting") : "stale",
       hotels: validRequest ? (current?.hotels ?? []) : [],

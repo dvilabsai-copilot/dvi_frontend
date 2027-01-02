@@ -78,7 +78,20 @@ const addMissingOption = (options: any[], option: any | null) => {
   return exists ? options : [option, ...options];
 };
 
-const uiErrorMessage = (_err: any, fallback: string) => fallback;
+const uiErrorMessage = (err: any, fallback: string) => {
+  const payload = err?.payload;
+  const missing = payload?.errors && typeof payload.errors === "object"
+    ? Object.entries(payload.errors)
+        .filter(([, required]) => required)
+        .map(([key]) => key.replace(/_required$/, "").replace(/^hotel_/, "").replace(/_/g, " "))
+    : [];
+  if (missing.length) return `Please complete: ${missing.join(", ")}.`;
+  const message = payload?.message ?? err?.message;
+  if (Array.isArray(message)) return message.join(", ");
+  return typeof message === "string" && message.trim() && message !== "Bad Request"
+    ? message
+    : fallback;
+};
 
 export default function BasicStep({
   api,
@@ -271,10 +284,10 @@ export default function BasicStep({
     queryKey: ["gstTypes"],
     queryFn: () =>
       api
-        .apiGetFirst(["/api/v1/meta/gst/types", "/api/v1/gst/types", "/api/v1/meta/gsttypes"])
+        .apiGetFirst(["/api/v1/hotels/meta/gst/types", "/api/v1/meta/gst/types"])
         .catch(() => [
-          { id: "Included", name: "Included" },
-          { id: "Excluded", name: "Excluded" },
+          { id: 1, name: "Included" },
+          { id: 2, name: "Excluded" },
         ]),
   });
 
@@ -283,9 +296,8 @@ export default function BasicStep({
     queryFn: () =>
       api
         .apiGetFirst([
+          "/api/v1/hotels/meta/gst/percentages",
           "/api/v1/meta/gst/percentages",
-          "/api/v1/gst/percentages",
-          "/api/v1/meta/gst/percents",
         ])
         .catch(() => [
           { id: 0, name: "0%" },
@@ -302,7 +314,7 @@ export default function BasicStep({
         const n =
           typeof g === "number"
             ? g
-            : Number(g?.id ?? g?.value ?? String(g?.name ?? "").replace("%", ""));
+            : Number(g?.value ?? g?.id ?? String(g?.name ?? "").replace("%", ""));
         return Number.isFinite(n) ? n : NaN;
       })
       .filter((n) => Number.isFinite(n)) as number[];

@@ -20,6 +20,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -619,6 +620,10 @@ const handleConfirmTransportEarlyArrival = () => {
   setIsTransportEarlyArrivalDialogOpen(false);
 };
 
+const centeredCabsCalendar = pageMode === "create-itinerary" && itineraryPreference === "vehicle";
+const TripDatesRoot = centeredCabsCalendar ? Dialog : Popover;
+const TripDatesTrigger = centeredCabsCalendar ? DialogTrigger : PopoverTrigger;
+const TripDatesContent = centeredCabsCalendar ? DialogContent : PopoverContent;
 const {
   isTripDatesOpen,
   setHoveredToDate,
@@ -636,6 +641,7 @@ const {
   handleTripDatesOpenChange,
   disablePastAndToday,
 } = useItineraryPlanDates({
+  autoApply: centeredCabsCalendar,
   tripStartDate,
   tripEndDate,
   setTripStartDate,
@@ -1477,11 +1483,11 @@ const {
       data-field="tripEndDate"
     >
       <Label className="text-sm block mb-1">Trip Dates *</Label>
-      <Popover
+      <TripDatesRoot
    open={isTripDatesOpen}
    onOpenChange={handleTripDatesOpenChange}
 >
-  <PopoverTrigger asChild>
+  <TripDatesTrigger asChild>
     <Button
       variant="outline"
       className={`w-full justify-start h-9 text-left font-normal ${
@@ -1499,30 +1505,23 @@ const {
         "DD/MM/YYYY"
       )}
     </Button>
-  </PopoverTrigger>
+  </TripDatesTrigger>
 
-<PopoverContent
-  data-dvi-trip-dates="true"
-  side="bottom"
-  align="end"
-  sideOffset={4}
-  avoidCollisions={true}
-  collisionPadding={8}
-  className="
-    z-[9999]
-    w-auto
-    max-w-[calc(100vw-1rem)]
-    overflow-y-auto
-    overflow-x-hidden
-    p-0
-    bg-white
-    border
-    border-[#e5d7f6]
-    rounded-xl
-    shadow-xl
-  "
->
- <div className="dvi-trip-date-header border-b border-[#efe7fb] bg-white px-3 py-3">
+<TripDatesContent {...(centeredCabsCalendar ? { overlayClassName: "z-[9998] bg-slate-950/50", className: "z-[9999] w-[calc(100vw-20px)] max-w-[660px] sm:max-w-[660px] max-h-[calc(100dvh-20px)] min-w-0 grid-cols-[minmax(0,1fr)] gap-0 overflow-x-hidden overflow-y-auto rounded-xl border border-[#e5d7f6] bg-white p-3 shadow-2xl" } : { "data-dvi-trip-dates": "true", side: "bottom" as const, align: "end" as const, sideOffset: 4, avoidCollisions: true, collisionPadding: 8, className: "z-[9999] w-auto max-w-[calc(100vw-1rem)] overflow-y-auto overflow-x-hidden p-0 bg-white border border-[#e5d7f6] rounded-xl shadow-xl" })}>
+{centeredCabsCalendar && <DialogTitle className="sr-only">Select trip dates</DialogTitle>}
+ {centeredCabsCalendar ? (
+  <div className="border-b border-slate-100 px-2 pb-2 pt-2">
+    <div className="pr-6 text-sm font-semibold text-[#44375f]">Select trip dates</div>
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2" aria-live="polite">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1 text-xs font-semibold text-[#7139b2]">Arrival: {tripStartDateObj ? format(tripStartDateObj, "dd/MM/yyyy") : "Select date"}</span>
+        <span className="rounded-full border border-[#e9d8fd] bg-[#fbf7ff] px-2.5 py-1 text-xs font-semibold text-[#7139b2]">Departure: {tripEndDateObj ? format(tripEndDateObj, "dd/MM/yyyy") : "Select date"}</span>
+      </div>
+      <div className="ml-auto whitespace-nowrap rounded-md bg-[#f3e8ff] px-2.5 py-1 text-lg font-bold text-[#581c87] tabular-nums">{previewNoOfNights} {previewNoOfNights === 1 ? "Night" : "Nights"} | {tripStartDateObj ? previewNoOfDays : 0} {tripStartDateObj && previewNoOfDays === 1 ? "Day" : "Days"}</div>
+    </div>
+  </div>
+) : (
+<div className="dvi-trip-date-header border-b border-[#efe7fb] bg-white px-3 py-3">
   <div className="mb-2 text-sm font-medium text-[#4a4260]">
     {tripStartDateObj && !tripEndDateObj ? "Select departure date" : "Select trip dates"}
   </div>
@@ -1541,6 +1540,7 @@ const {
     </div>
   </div>
 </div>
+)}
 
    <Calendar
   mode="range"
@@ -1548,7 +1548,7 @@ const {
   showOutsideDays={false}
 
   // Month and year can now be changed from dropdowns.
-  captionLayout="dropdown-buttons"
+  captionLayout={centeredCabsCalendar ? "buttons" : "dropdown-buttons"}
   fromYear={today.getFullYear()}
   toYear={today.getFullYear() + 10}
 
@@ -1656,6 +1656,22 @@ day:
 
     day_hidden:
       "invisible",
+    ...(centeredCabsCalendar ? {
+      months: "flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-5 space-y-0 sm:space-x-0",
+      month: "w-[252px] shrink-0 space-y-3",
+      caption: "relative flex h-9 items-center justify-center",
+      caption_label: "text-sm font-medium",
+      table: "w-[252px] table-fixed border-collapse",
+      head_row: "grid grid-cols-7",
+      head_cell: "flex h-9 w-9 items-center justify-center text-xs text-slate-500",
+      row: "mt-1 grid grid-cols-7",
+      cell: "relative h-9 w-9 p-0 text-center text-sm",
+      day: "h-9 w-9 rounded-md p-0 font-medium hover:bg-blue-100 aria-selected:opacity-100",
+      day_range_start: "!rounded-md !bg-[#0b8ff6] !text-white",
+      day_range_end: "!rounded-md !bg-[#0b8ff6] !text-white",
+      day_selected: "!bg-[#0b8ff6] !text-white",
+      day_range_middle: "!rounded-none !bg-[#DDEFFE] !text-[#075985]",
+    } : {}),
    }}
  />
    <FestivalCalendarLegend
@@ -1663,16 +1679,16 @@ day:
      isLoading={visibleEventsQuery.isLoading}
      isError={visibleEventsQuery.isError}
    />
-   <div className="grid grid-cols-2 gap-2 border-t border-[#efe7fb] bg-white px-3 py-3">
-     <Button type="button" variant="outline" className="h-10 min-w-0 border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff] hover:text-[#5b21b6]" onClick={clearTripDates} disabled={!tripStartDate && !tripEndDate}>
+   <div className={centeredCabsCalendar ? "flex justify-start border-t border-slate-100 px-2 pt-2 pb-1" : "grid grid-cols-2 gap-2 border-t border-[#efe7fb] bg-white px-3 py-3"}>
+     <Button type="button" variant="outline" className={centeredCabsCalendar ? "h-8 px-3 text-xs border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff]" : "h-10 min-w-0 border-[#c4b5fd] text-[#5b21b6] hover:bg-[#f5f3ff] hover:text-[#5b21b6]"} onClick={clearTripDates} disabled={!tripStartDate && !tripEndDate}>
        Clear Dates
      </Button>
-     <Button type="button" className="h-10 min-w-0 bg-[#075fbf] text-white hover:bg-[#064d9b]" onClick={confirmTripDates} disabled={!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj}>
+     {!centeredCabsCalendar && <Button type="button" className="h-10 min-w-0 bg-[#075fbf] text-white hover:bg-[#064d9b]" onClick={confirmTripDates} disabled={!tripStartDateObj || !tripEndDateObj || tripEndDateObj < tripStartDateObj}>
        Confirm Dates
-     </Button>
+     </Button>}
    </div>
-   </PopoverContent>
-</Popover>
+   </TripDatesContent>
+</TripDatesRoot>
 
       {(validationErrors?.tripStartDate || validationErrors?.tripEndDate) && (
         <p className="mt-1 text-xs text-red-500">

@@ -1,7 +1,7 @@
 // DVI Hotel Stays policy-free V1
-import { Fragment, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BedDouble, CalendarDays, ChevronDown, Info, Layers, Loader2, MapPin, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
+import { BedDouble, CalendarDays, ChevronDown, Info, Layers, Loader2, MapPin, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -11,6 +11,7 @@ import type { ItineraryHotelDetailsResponse, ItineraryHotelRow, ItineraryHotelSe
 import { LEAD_GUEST_SALUTATIONS } from "../itinerary-details/hooks/useQuotationState";
 import { formatDisplayDate } from "./hotelList.utils";
 import { OfflineHotelEmailActions, OfflineHotelVoucherPreview } from "./OfflineHotelEmailActions";
+import { AllVoucherMenu } from "./AllVoucherMenu";
 import {
   getOfflineBookingStays, getPersistedOfflineBookingStays, offlineBookingContactRequirements, offlineBookingKey, offlineBookingStatusLabels, offlineHotelBookingApi, offlineRoomMealPlan,
   retainExistingBookingRanges,
@@ -51,7 +52,7 @@ export function hasOnlySupplementPriceEdits(saved: OfflineBookingDetails, edited
 
 // Validate all rows, including collapsed/inactive stays, before automatic persistence.
 export function validateOfflineBookingDraft(stay: OfflineBookingStay, details: OfflineBookingDetails, previous?: OfflineBookingDetails): string {
-  const required = offlineBookingContactRequirements(details.status, previous);
+  const required = hotelStayContactRequirements(details.status, previous);
   const emails = details.emails.map(value => value.trim()).filter(Boolean);
   if (required.name && !details.confirmedBy.trim()) return "Enter the hotel contact name.";
   if (required.phone && !details.phone.trim()) return "Enter the hotel contact mobile number.";
@@ -71,7 +72,7 @@ export function validateOfflineBookingDraft(stay: OfflineBookingStay, details: O
 
 type BookingDrafts = Record<string, { details: OfflineBookingDetails; version: number }>;
 const emptyDrafts: BookingDrafts = {};
-const emptyLeadGuest: ItineraryLeadGuest = { salutation: "", name: "" };
+const emptyLeadGuest: ItineraryLeadGuest = { salutation: "", name: "", contactNo: "" };
 
 const statuses = Object.keys(offlineBookingStatusLabels) as OfflineBookingStatus[];
 const formatRoomRate = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
@@ -159,6 +160,18 @@ export function calculateOfflineRoomRowTotal(rooms: readonly OfflineBookingRoom[
 const formatRange = (stay: OfflineBookingStay) =>
   `${formatDisplayDate(stay.checkIn)} – ${formatDisplayDate(stay.checkOut)}`;
 
+// Only collapse dates when the month AND year match; keep both endpoints otherwise.
+export function formatCompactStayRange(checkIn: string, checkOut: string): string {
+  const start = /^(\d{2}) (\S+) (\d{4})$/.exec(formatDisplayDate(checkIn));
+  const end = /^(\d{2}) (\S+) (\d{4})$/.exec(formatDisplayDate(checkOut));
+  if (!start || !end) return `${formatDisplayDate(checkIn)} – ${formatDisplayDate(checkOut)}`;
+  const [, startDay, startMonth, startYear] = start;
+  const [, endDay, endMonth, endYear] = end;
+  const endLabel = `${endMonth}-${endYear.slice(-2)}`;
+  if (startYear === endYear && startMonth === endMonth) return `${startDay}-${endDay} ${endLabel}`;
+  return `${startDay} ${startMonth}-${startYear.slice(-2)} – ${endDay} ${endLabel}`;
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className={styles.field}><span>{label}</span>{children}</label>;
 }
@@ -171,14 +184,15 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
   );
 }
 
-type StayContactSlots = { confirmed: ReactNode; email: ReactNode; status: ReactNode };
+type StayContactSlots = { confirmed: ReactNode; email: ReactNode; phone: ReactNode; status: ReactNode };
 
 // DVI Hotel Stays editable contact fields on every row V1
-function StayContactEditor({ details, savedDetails, active, onChange, render }: {
+function StayContactEditor({ details, savedDetails, active, onChange, onEmailEditingChange, render }: {
   details: OfflineBookingDetails;
   savedDetails?: OfflineBookingDetails;
   active: boolean;
   onChange: (next: OfflineBookingDetails) => void;
+  onEmailEditingChange: (id: string, editing: boolean) => void;
   render: (contacts: StayContactSlots) => ReactNode;
 }) {
   const inactiveFormId = useId();
@@ -187,28 +201,47 @@ function StayContactEditor({ details, savedDetails, active, onChange, render }: 
   const formOwner = active ? undefined : inactiveFormId + "-inactive-contact";
   const change = (patch: Partial<OfflineBookingDetails>) => onChange({ ...details, ...patch });
   const emails = details.emails.length ? details.emails : [""];
-  const requiredContact = offlineBookingContactRequirements(details.status, savedDetails);
+  const requiredContact = hotelStayContactRequirements(details.status, savedDetails);
   // DVI Hotel Stays manual sections and email dropdown V6
-  const [editPhone, setEditPhone] = useState(false);
   const [emailMenuOpen, setEmailMenuOpen] = useState(false);
   const emailMenuId = useId();
+  const [emailInputFocused, setEmailInputFocused] = useState(false);
+  const emailEditing = emailMenuOpen || emailInputFocused;
+  useEffect(() => {
+    onEmailEditingChange(emailMenuId, emailEditing);
+    return () => onEmailEditingChange(emailMenuId, false);
+  }, [emailMenuId, emailEditing, onEmailEditingChange]);
   const emailMenuButton = useRef<HTMLButtonElement>(null);
+  // DVI compact email outside dismissal
+  const emailAreaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!emailMenuOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !emailAreaRef.current?.contains(event.target)) {
+        setEmailMenuOpen(false);
+        setEmailInputFocused(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [emailMenuOpen]);
   const closeEmailMenu = () => {
     setEmailMenuOpen(false);
     emailMenuButton.current?.focus();
   };
-  const missingRequiredPhone = requiredContact.phone && !details.phone.trim();
-  const phoneVisible = editPhone || missingRequiredPhone;
 
   return render({
             confirmed: (<Field label="Confirmed by">
-              <Input form={formOwner} value={details.confirmedBy} required={requiredContact.name} maxLength={250}
+              <Input form={formOwner} value={details.confirmedBy} placeholder="Name" required={requiredContact.name} maxLength={250}
                 onChange={(event) => change({ confirmedBy: event.target.value })} />
             </Field>),
-            email: (<div className={styles.emailList}>
+            email: (<div ref={emailAreaRef} className={styles.emailList}
+              onClick={event => event.stopPropagation()}
+              onFocusCapture={event => { if (event.target instanceof HTMLInputElement) setEmailInputFocused(true); }}
+              onBlurCapture={event => { if (event.target instanceof HTMLInputElement) setEmailInputFocused(false); }}>
               <div className={`${styles.inputAction} ${styles.inlineEmailRow} ${styles.primaryEmailRow}`}>
                 <Field label="Email ID">
-                  <Input form={formOwner} type="email" value={emails[0]} required={requiredContact.email} maxLength={254}
+                  <Input form={formOwner} type="email" value={emails[0]} placeholder="Email ID" required={requiredContact.email} maxLength={254}
                     onChange={event => change({ emails: emails.map((item, i) => i === 0 ? event.target.value : item) })} />
                 </Field>
                 <div className={styles.inlineContactTools}>
@@ -220,13 +253,8 @@ function StayContactEditor({ details, savedDetails, active, onChange, render }: 
                   </Button>
                   <Button type="button" variant="ghost" size="icon" className={styles.emailAddIcon}
                     aria-label="Add Email ID" title="Add Email ID" disabled={emails.length >= 20}
-                    onClick={() => { change({ emails: [...emails, ""] }); setEmailMenuOpen(true); }}>
+                    onClick={() => { if (!emailMenuOpen && emails.length === 1) change({ emails: [...emails, ""] }); setEmailMenuOpen(!emailMenuOpen); }}>
                     <Plus aria-hidden="true" />
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon" className={styles.phoneToggle}
-                    aria-label="Edit hotel contact" title="Edit mobile number" aria-expanded={phoneVisible}
-                    disabled={missingRequiredPhone} onClick={() => setEditPhone(open => !open)}>
-                    <Phone aria-hidden="true" />
                   </Button>
                 </div>
               </div>
@@ -271,11 +299,11 @@ function StayContactEditor({ details, savedDetails, active, onChange, render }: 
                   <Plus aria-hidden="true" /> Add another email
                 </Button>
               </div>
-              {phoneVisible && <Field label="Mobile number">
-                <Input form={formOwner} type="tel" value={details.phone} required={requiredContact.phone} maxLength={32}
-                  placeholder="Mobile number" onChange={(event) => { setEditPhone(true); change({ phone: event.target.value }); }} />
-              </Field>}
             </div>),
+            phone: (<Field label="Mobile number">
+              <Input form={formOwner} type="tel" value={details.phone} required={requiredContact.phone} maxLength={32}
+                placeholder="Mobile no." onChange={event => change({ phone: event.target.value })} />
+            </Field>),
             status: (<Field label="Status">
               <select form={formOwner} className={styles.select} aria-label="Status" data-status={details.status} value={details.status}
                 onChange={(event) => change({ status: event.target.value as OfflineBookingStatus })}>
@@ -576,13 +604,22 @@ function GroupBookingDialog({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [mobileDetail, setMobileDetail] = useState(false);
-  const [expandedPanels, setExpandedPanels] = useState<Record<string, { contact?: boolean; rooms?: boolean }>>({});
-  const setPanel = (key: string, panel: "contact" | "rooms", open: boolean) =>
+  const [expandedPanels, setExpandedPanels] = useState<Record<string, { rooms?: boolean }>>({});
+  const setPanel = (key: string, panel: "rooms", open: boolean) =>
     setExpandedPanels(previous => ({ ...previous, [key]: { ...previous[key], [panel]: open } }));
   const [sendTarget, setSendTarget] = useState<HTMLDivElement | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [emailEditors, setEmailEditors] = useState<Set<string>>(() => new Set());
+  const onEmailEditingChange = useCallback((id: string, editing: boolean) => {
+    setEmailEditors(previous => {
+      if (previous.has(id) === editing) return previous;
+      const next = new Set(previous);
+      if (editing) next.add(id); else next.delete(id);
+      return next;
+    });
+  }, []);
   const [sending, setSending] = useState(false);
   const [leadGuest, setLeadGuest] = useState(emptyLeadGuest);
   const [savedLeadGuest, setSavedLeadGuest] = useState(emptyLeadGuest);
@@ -636,11 +673,13 @@ function GroupBookingDialog({
     return () => controller.abort();
   }, [planId, groupType, openedStays, leadGuestLoadAttempt, integrated]);
 
-  const leadGuestDirty = !integrated && (leadGuest.name.trim() !== savedLeadGuest.name || leadGuest.salutation !== savedLeadGuest.salutation);
+  const leadGuestDirty = !integrated && (leadGuest.name.trim() !== savedLeadGuest.name || leadGuest.salutation !== savedLeadGuest.salutation || (leadGuest.contactNo ?? "").trim() !== (savedLeadGuest.contactNo ?? ""));
   const leadGuestInputDisabled = loadingLeadGuest || saving || sending || Boolean(leadGuestLoadError) || (integrated && (!panel?.ready || Boolean(panel?.busy)));
   const leadGuestDisabled = leadGuestInputDisabled || savingLeadGuest;
   const salutationOptions = [...new Set<string>([...LEAD_GUEST_SALUTATIONS, integrated ? (panel?.leadGuest.salutation ?? "") : savedLeadGuest.salutation].filter(Boolean))];
   const leadGuestValid = Boolean(leadGuest.name.trim() && leadGuest.salutation);
+  const voucherGuest = integrated ? panel?.leadGuest : leadGuest;
+  const voucherGuestValid = Boolean(voucherGuest?.salutation?.trim() && voucherGuest?.name?.trim() && voucherGuest?.contactNo?.trim());
 
   // Keep the existing itinerary-level API and validation. Only save changed, valid data.
   useEffect(() => {
@@ -657,7 +696,7 @@ function GroupBookingDialog({
         });
         setSavedLeadGuest(saved);
         // Do not overwrite a newer edit made while this request was running.
-        setLeadGuest(current => current.name === submitted.name && current.salutation === submitted.salutation
+        setLeadGuest(current => current.name === submitted.name && current.salutation === submitted.salutation && current.contactNo === submitted.contactNo
           ? saved : current);
       } catch (error) {
         setLeadGuestSaveError(error instanceof Error ? error.message : "Unable to save the lead guest.");
@@ -713,7 +752,7 @@ function GroupBookingDialog({
     return {
       stay,
       details,
-      requiresPhone: offlineBookingContactRequirements(details.status, bookings?.[key]?.details).phone,
+      requiresPhone: hotelStayContactRequirements(details.status, bookings?.[key]?.details).phone,
       savedVersion: bookings?.[key]?.version,
       hasDraft: Boolean(drafts[key]),
     };
@@ -836,7 +875,7 @@ function GroupBookingDialog({
   // All stays share one versioned write queue. Preserve newer drafts and never auto-retry an uncertain write.
   const nextDraft = pendingDrafts.find(entry => !entry.error);
   useEffect(() => {
-    if (!groupType || !bookings || !nextDraft || orphanDraft || groupChanging || saving || sending ||
+    if (!groupType || !bookings || !nextDraft || emailEditors.size > 0 || orphanDraft || groupChanging || saving || sending ||
         savingLeadGuest || loadingLeadGuest || leadGuestDirty || saveError || packageBusy || bookingWriteInFlight.current) return;
     const { stay, key, draft } = nextDraft;
     const timeout = window.setTimeout(() => {
@@ -877,17 +916,18 @@ function GroupBookingDialog({
   const renderStayTable = (roomEditor: ReactNode) => (
     <section className={styles.staySection} aria-label="Hotel stays in this recommendation">
       <div className={styles.stayTableScroll}>
-        <table className={styles.stayTable} aria-label="Hotel stays">
-          <colgroup><col className={styles.expandCol}/><col className={styles.dateCol}/><col className={styles.dateCol}/><col className={styles.locationCol}/><col className={styles.nameCol}/><col className={styles.contactCol}/><col className={styles.statusCol}/><col className={styles.checkCol}/><col className={styles.voucherCol}/></colgroup>
-          <thead><tr>
-            <th scope="col"><span className="sr-only">Expand hotel details</span></th>
-            <th scope="col"><span><CalendarDays aria-hidden="true" /> Check In</span></th>
-            <th scope="col"><span><CalendarDays aria-hidden="true" /> Check Out</span></th>
-            <th scope="col"><span><MapPin aria-hidden="true" /> Location</span></th>
-            <th scope="col"><span><BedDouble aria-hidden="true" /> Hotel Name</span></th>
-            <th scope="col"><span><UserRound aria-hidden="true" /> Hotel Contact</span></th>
-            <th scope="col"><span><Layers aria-hidden="true" /> Status</span></th>
-            <th scope="col" className={styles.checkCell}>
+        <table className={styles.stayTable} role="table" aria-label="Hotel stays">
+          <colgroup><col className={styles.expandCol}/><col className={styles.dateCol}/><col className={styles.locationCol}/><col className={styles.nameCol}/><col className={styles.contactCol}/><col className={styles.emailCol}/><col className={styles.mobileCol}/><col className={styles.statusCol}/><col className={styles.checkCol}/><col className={styles.voucherCol}/></colgroup>
+          <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col"><span className="sr-only">Expand hotel details</span></th>
+            <th role="columnheader" scope="col"><span><CalendarDays aria-hidden="true" /> Check IN/OUT</span></th>
+            <th role="columnheader" scope="col"><span><MapPin aria-hidden="true" /> Location</span></th>
+            <th role="columnheader" scope="col"><span><BedDouble aria-hidden="true" /> Hotel Name</span></th>
+            <th role="columnheader" scope="col"><span><UserRound aria-hidden="true" /> Confirmed By</span></th>
+            <th role="columnheader" scope="col">Email ID</th>
+            <th role="columnheader" scope="col">Mobile No.</th>
+            <th role="columnheader" scope="col"><span><Layers aria-hidden="true" /> Status</span></th>
+            <th role="columnheader" scope="col" className={styles.checkCell}>
               {/* DVI SCRUM-466 secure voucher PDF rendering recovery: the row checkbox is sufficient for a single stay. */}
               {(stays?.length ?? 0) > 1 ? <input type="checkbox" className={styles.stayCheckbox}
               aria-label="Select all hotels for email" checked={Boolean(stays?.length && emailSelected.length === stays.length)}
@@ -895,57 +935,51 @@ function GroupBookingDialog({
               disabled={sending || !stays?.length}
               onChange={() => setCheckedStayKeys(emailSelected.length === stays?.length ? new Set() : new Set((stays ?? []).map(offlineBookingKey)))} /> : <span className="sr-only">Select hotel for email</span>}
             </th>
-            <th scope="col" className={styles.checkCell}>Voucher</th>
+            <th role="columnheader" scope="col" className={styles.checkCell}>Voucher</th>
           </tr></thead>
           {visibleStays.map(stay => {
             const key = offlineBookingKey(stay);
             const selected = key === activeKey;
             const rowDetails = drafts[key]?.details ?? savedDetailsFor(stay, key);
-            const contactOpen = expandedPanels[key]?.contact ?? false;
-            const roomsOpen = selected && (expandedPanels[key]?.rooms ?? false);
+            const roomsOpen = selected && (expandedPanels[key]?.rooms ?? true);
             const toggleRow = () => {
               if (saving || sending) return;
               if (roomsOpen) setPanel(key, "rooms", false);
               else openStay(stay, !selected);
             };
             // Reveal invalid hidden controls before focusing them; keep native validation intact.
-            const revealInvalid = (panel: "contact" | "rooms", open: boolean, event: FormEvent<HTMLDivElement>) => {
+            const revealInvalid = (panel: "rooms", open: boolean, event: FormEvent<HTMLDivElement>) => {
               if (open || !selected) return;
               event.preventDefault();
               const target = event.target;
               setPanel(key, panel, true);
               if (target instanceof HTMLElement) requestAnimationFrame(() => target.focus());
             };
-            // DVI Hotel Stays inline contact icons V1 — show dates only.
-            const shortDate = (value: string) => formatDisplayDate(value).replace(/\b(20)(\d{2})\b$/, "$2");
             return <StayContactEditor key={key} details={rowDetails} savedDetails={bookings?.[key]?.details}
-              active={selected} onChange={details => editBooking(stay, details)} render={contacts => (
-              <tbody data-active={selected}>
-              <tr data-active={selected} onClick={event => {
+              active={selected} onEmailEditingChange={onEmailEditingChange} onChange={details => editBooking(stay, details)} render={contacts => (
+              <tbody role="rowgroup" data-active={selected}>
+              <tr role="row" data-active={selected} onClick={event => {
                 // Contact/status/voucher/checkbox controls keep their own independent actions.
                 if (!(event.target instanceof Element) || event.target.closest('button, input, select, textarea, label, a, [role="button"], [role="combobox"]')) return;
                 toggleRow();
               }}>
-              <td className={styles.checkCell}><Button type="button" variant="outline" size="icon" className={styles.expandStayButton}
+              <td role="cell" className={styles.checkCell}><Button type="button" variant="outline" size="icon" className={styles.expandStayButton}
                 aria-label={roomsOpen ? "Collapse hotel details" : "Expand hotel details"}
                 aria-expanded={roomsOpen} disabled={saving || sending} onClick={toggleRow}>
                 <ChevronDown aria-hidden="true" />
               </Button></td>
-              <td><strong>{shortDate(stay.checkIn)}</strong></td>
-              <td><strong>{shortDate(stay.checkOut)}</strong></td>
-              <td>{stay.destination || "—"}</td>
-              <td><button type="button" className={styles.tableHotelButton} aria-current={selected ? "true" : undefined}
+              <td role="cell" data-label="Check IN/OUT"><strong title={formatRange(stay)}>{formatCompactStayRange(stay.checkIn, stay.checkOut)}</strong></td>
+              <td role="cell" data-label="Location">{stay.destination || "—"}</td>
+              <td role="cell" data-label="Hotel Name"><button type="button" className={styles.tableHotelButton} aria-current={selected ? "true" : undefined}
                 aria-label={[stay.hotelName, formatRange(stay), stay.destination, stay.providerLabel, offlineBookingStatusLabels[statusFor(stay)], drafts[key] ? "Unsaved" : selected ? "Open" : "Edit"].filter(Boolean).join(" ")}
                 ref={selected ? activeStayButton : undefined} disabled={saving || sending} onClick={() => openStay(stay)}>
                <strong>{stay.hotelName}</strong>
               </button></td>
-              <td><StayContactDropdown open={contactOpen}
-                onOpenChange={open => setPanel(key, "contact", open)}
-                onInvalid={event => revealInvalid("contact", contactOpen, event)}>
-                {contacts.confirmed}{contacts.email}
-              </StayContactDropdown></td>
-              <td>{contacts.status}</td>
-              <td className={styles.checkCell}>
+              <td role="cell" data-label="Confirmed By">{contacts.confirmed}</td>
+              <td role="cell" data-label="Email ID">{contacts.email}</td>
+              <td role="cell" data-label="Mobile No.">{contacts.phone}</td>
+              <td role="cell" data-label="Status">{contacts.status}</td>
+              <td role="cell" className={styles.checkCell} data-label="Select">
 <input type="checkbox" className={styles.stayCheckbox}
                         aria-label={`Select ${stay.hotelName} for email, ${formatRange(stay)}`}
                         checked={checkedStayKeys.has(key)}
@@ -961,13 +995,13 @@ function GroupBookingDialog({
                         }}
                       />
               </td>
-              <td className={styles.checkCell}>
+              <td role="cell" className={styles.checkCell} data-label="Voucher">
                 <OfflineHotelVoucherPreview planId={planId} groupType={groupType!} stay={stay}
                   details={{ ...savedDetailsFor(stay, key), rooms: rowDetails.rooms }} disabled={saving || sending || savingLeadGuest || leadGuestDirty} />
               </td>
               </tr>
-              <tr className={styles.expandedStayRow} hidden={!roomsOpen}>
-                <td colSpan={9} className={styles.compactRoomCell}>
+              <tr role="row" className={styles.expandedStayRow} hidden={!roomsOpen}>
+                <td role="cell" colSpan={10} className={styles.compactRoomCell}>
                   {selected && <div className={styles.expandedRoomEditor} tabIndex={-1} ref={editorHeading} hidden={!roomsOpen}
                     onInvalidCapture={event => revealInvalid("rooms", roomsOpen, event)}>
                     {roomEditor}
@@ -982,9 +1016,9 @@ function GroupBookingDialog({
       </div>
       {activeStay && activeDetails && !activeHiddenBySearch && !visibleStays.some(stay => offlineBookingKey(stay) === activeKey) && (
         <StayContactEditor key={activeKey} details={activeDetails} savedDetails={bookings?.[activeKey]?.details}
-          active onChange={details => editBooking(activeStay, details)} render={contacts => (
+          active onEmailEditingChange={onEmailEditingChange} onChange={details => editBooking(activeStay, details)} render={contacts => (
             <div className={styles.tableContactExtra} data-active-contact-fallback="true">
-              <div className={styles.contacts}>{contacts.confirmed}{contacts.email}{contacts.status}</div>
+              <div className={styles.contacts}>{contacts.confirmed}{contacts.email}{contacts.phone}{contacts.status}</div>
               <div tabIndex={-1} ref={editorHeading} className={styles.expandedRoomEditor}>
                 {roomEditor}
               </div>
@@ -1040,6 +1074,13 @@ function GroupBookingDialog({
               <span className={styles.hotelIcon}><BedDouble aria-hidden="true" /></span>
               <DialogTitle tabIndex={-1} ref={dialogTitle}>Hotel Stays</DialogTitle>
               <span className={styles.approvedCount} aria-label={`${stays.length} hotel stays`}>{stays.length}</span>
+<div className={styles.headerVoucher}>{groupType != null && stays.length > 0 && (
+                <AllVoucherMenu
+                  planId={planId} groupType={groupType}
+                  guestDetailsValid={voucherGuestValid}
+                  disabled={loadingLeadGuest || Boolean(leadGuestLoadError || leadGuestSaveError || saveError) || freshLoading || Boolean(freshError || loadError) || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || packageBusy || packageBlocked || Boolean(Object.keys(drafts).length) || (integrated && (!panel?.ready || Boolean(panel?.guestError) || panel?.guestPending))}
+                />
+              )}</div>
             </div>
             <DialogDescription className="sr-only">{groupLabel || `Recommended #${groupType}`} · {stays.length} {stays.length === 1 ? "stay" : "stays"}</DialogDescription>
 
@@ -1089,6 +1130,15 @@ function GroupBookingDialog({
                     </span>
                   )}
                 </div>
+                <Field label="Guest Mobile No.">
+                  <Input type="tel" autoComplete="tel" maxLength={30} value={integrated ? panel?.leadGuest.contactNo ?? "" : leadGuest.contactNo ?? ""} disabled={leadGuestInputDisabled}
+                    onChange={event => {
+                      const contactNo = event.target.value;
+                      if (integrated) { panel?.setLeadGuest({ contactNo }); return; }
+                      setLeadGuest(current => ({ ...current, contactNo }));
+                      setLeadGuestSaveError("");
+                    }} />
+                </Field>
                 {(leadGuestLoadError || leadGuestSaveError || (leadGuestDirty && !leadGuestValid)) && (
                   <div className={styles.compactGuestRecovery}>
                     {(leadGuestLoadError || leadGuestSaveError) && <p className={styles.error} role="alert">{leadGuestLoadError || leadGuestSaveError}</p>}
@@ -1187,4 +1237,14 @@ function GroupBookingDialog({
       )}
     </Dialog>
   );
+}
+
+
+function hotelStayContactRequirements(
+  ...args: Parameters<typeof offlineBookingContactRequirements>
+) {
+  const required = offlineBookingContactRequirements(...args);
+  return args[0] === "confirmed"
+    ? { ...required, phone: false }
+    : required;
 }

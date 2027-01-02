@@ -60,7 +60,7 @@ function AdditionalHotelSearch({ base, previousCheckout, onCheckout, onDates }: 
 const MAX_SEARCH_SECTIONS = 10;
 
 // Used only within the existing Travel Expert Hotel mode gate.
-export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
+export function TravelExpertHotelSearchRepeater(props: HotelSearchProps & { bookingAgentId?: number | null }) {
   const [additionalIds, setAdditionalIds] = useState<number[]>([]);
   const nextId = useRef(1);
   const [stayDates, setStayDates] = useState<Record<number, { start: string; end: string }>>({});
@@ -113,7 +113,17 @@ export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
   const ends = validStays.map(stay => stay.end).sort((a,b) => iso(a).localeCompare(iso(b)));
   return (
     <div className="space-y-4">
-      <TripDurationBalloons arrivalDate={starts[0]} departureDate={ends[ends.length - 1]} hotelOnly />
+      <TripDurationBalloons
+  arrivalDate="2000-01-01"
+  departureDate={new Date(
+    Date.UTC(2000, 0, 1) +
+    validStays.reduce(
+      (sum, stay) => sum + (getTripDuration(stay.start, stay.end)?.nights ?? 0),
+      0
+    ) * 86400000
+  ).toISOString().slice(0, 10)}
+  hotelOnly
+/>
       <div className="relative" ref={firstSectionRef}>
         <TravelExpertHotelSearch {...props} searchRequestId={searchRequestId} searchSectionId="primary" onHotelResultsChange={onHotelResultsChange} hideInlineHotelResults />
         <div className="absolute right-2 z-10 xl:-right-4" style={{ top: addButtonTop ?? '50%', transform: 'translateY(-50%)' }}>
@@ -177,6 +187,7 @@ export function TravelExpertHotelSearchRepeater(props: HotelSearchProps) {
         searchRequestId={searchRequestId}
         sectionIds={["primary", ...additionalIds.map(String)]}
         snapshots={searchSnapshots}
+        bookingAgentId={props.bookingAgentId}
       />
     </div>
   );

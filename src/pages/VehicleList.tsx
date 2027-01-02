@@ -37,6 +37,7 @@ export interface DayWisePricingItem {
   rentalCharges: number;
   tollCharges: number;
   tollBreakupText?: string[];
+  tollPlazaPreviews?: import("./vehicleTollBreakdown").TollPlazaPreview[];
   parkingCharges: number;
   parkingBreakupText?: string[];
   driverCharges: number;

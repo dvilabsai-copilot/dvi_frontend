@@ -6,7 +6,8 @@ import { api, isImpersonationBrowserSession } from "@/lib/api";
 import { WholeTripAction, type TripLauncher } from "./WholeTripAction";
 import { LearnSelectedRoute } from "./LearnSelectedRoute";
 
-vi.mock("@/lib/api", () => ({ api: vi.fn(), isImpersonationBrowserSession:vi.fn() }));
+vi.mock("@/lib/api", () => ({
+  API_BASE_URL: "http://localhost:4006/api/v1", api: vi.fn(), isImpersonationBrowserSession:vi.fn() }));
 
 const stop = { kind: "Visit", name: "Memorial", start: 718, end: 763, hotspotId: 18, km: null, road: null };
 const first = { day: 1, date: "2026-12-29", pickup: "Madurai", destination: "Rameswaram",
@@ -177,4 +178,20 @@ it("runs a legacy check only on request and never treats a complete stay with no
   view.rerender(<LearnSelectedRoute context={context} selection={{...selection,version:"stay-v2"}}/>);
   expect(screen.queryByText("Check other hotspots")).toBeNull();
   expect(screen.queryByText("Museum")).toBeNull();
+});
+
+ it("retains a current route and requests a new preview without saving", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    vi.mocked(api).mockResolvedValueOnce(preview).mockResolvedValueOnce({ ...preview, days: preview.days.map(d => ({ ...d, after: null, movedIn: [], movedOut: [], added: [], status: "protected" })) });
+    render(<WholeTripAction quote="QA1" plan={47} />);
+    open();
+    await screen.findByText("Memorial moved from Day 2 to Day 1.");
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose Current Route" }));
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith("itineraries/47/whole-trip/preview", expect.objectContaining({ body: { retainedDays: [1] } })));
+    expect(await screen.findByRole("button", { name: /Day 1.*Current Route Selected/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Choose Proposed Route" })).toBeNull();
+    expect(api).toHaveBeenCalledTimes(2);
+  } finally { confirm.mockRestore(); }
 });

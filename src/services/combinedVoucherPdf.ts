@@ -1,21 +1,19 @@
 import { PDFDocument } from "pdf-lib";
 import { fetchPdfDocument } from "./itineraryPdf";
 
-export function getVoucherDocuments(preference: number) {
+export type VoucherBrand = "agent" | "dvi";
+
+export function getVoucherDocuments(preference: number, branding?: VoucherBrand) {
+  const pluck = branding ? `${branding}-pluck-card` : "pluck-card";
+  const vehicle = branding ? `${branding}-vehicle-voucher` : "vehicle-voucher";
+  const hotel = branding === "agent" ? "agent-hotel-voucher" : "hotel-voucher";
   switch (preference) {
     case 1:
-      return ["pluck-card", "hotel-voucher"];
-
+      return [pluck, hotel];
     case 2:
-      return ["pluck-card", "vehicle-voucher"];
-
+      return [pluck, vehicle];
     case 3:
-      return [
-        "pluck-card",
-        "vehicle-voucher",
-        "hotel-voucher",
-      ];
-
+      return [pluck, vehicle, hotel];
     default:
       throw new Error("Invalid itinerary preference.");
   }
@@ -24,12 +22,13 @@ export function getVoucherDocuments(preference: number) {
 export async function createCombinedVoucherPdf(
   planId: number,
   preference: number,
+  branding?: VoucherBrand,
 ): Promise<string> {
   if (!Number.isSafeInteger(planId) || planId <= 0) {
     throw new Error("Invalid itinerary ID.");
   }
 
-  const documents = getVoucherDocuments(preference);
+  const documents = getVoucherDocuments(preference, branding);
   const combinedPdf = await PDFDocument.create();
 
   for (const document of documents) {

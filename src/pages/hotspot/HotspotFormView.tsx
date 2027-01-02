@@ -25,9 +25,10 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
   const { navigate, isEdit, form, setForm, options, loading, locationInput, setLocationInput, locationOpen, setLocationOpen, toLocationInput, setToLocationInput, toLocationOpen, setToLocationOpen, pendingGalleryFiles, galleryInputRef, onUploadFiles, vehNamesById, locationOptionsFiltered, toLocationOptionsFiltered, addLocation, removeLocation, addToLocation, removeToLocation, normalizeDurationHHmm, DAYS, TimePickerField, specialOpeningDates, formatSpecialDateForDisplay, handleDeleteSpecialDate, showSpecialDateForm, setShowSpecialDateForm, specialDateForm, setSpecialDateForm, handleSaveSpecialDate, handleCancelSpecialDate, handleSubmit } = context;
   const { timingSaving, saveOpeningHoursOnly, hideAdminAccountsHotspotFields } = context; // DVI HOTSPOT SA ACCOUNTS HIDE V2
   const location = useLocation();
+  const optionsReady = context.optionsReady !== false;
   const hotspotAi: HotspotAiEnrichment | undefined = context.hotspotAi;
   const ai = /^\/hotspots\/(?:new|\d+\/edit)\/?$/i.test(location.pathname) && hotspotAi?.enabled ? hotspotAi : undefined;
-  const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading || timingSaving} />;
+  const aiAction = ai && <HotspotAiAction ai={ai} disabled={loading || timingSaving || !optionsReady} />;
   const queuedPhotos: HotspotGalleryPhoto[] = context.queuedPhotos ?? [];
   const venue = ai?.current?.result?.status !== "duplicate" ? ai?.current?.result?.venue : undefined;
   const galleryName = venue?.name ?? ai?.name;
@@ -110,7 +111,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     <button
                       type="button"
                       className="text-muted-foreground hover:text-foreground"
-                      onClick={() => removeLocation(loc)}
+                      disabled={!optionsReady}
+                  onClick={() => removeLocation(loc)}
                       aria-label={`Remove ${loc}`}
                     >
                       x
@@ -122,6 +124,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               <div className={hideAdminAccountsHotspotFields ? "relative min-w-0" : "relative"}>
                 <Input
                   id="hotspotLocation"
+                  disabled={!optionsReady}
                   value={locationInput}
                   onFocus={() => setLocationOpen(true)}
                   onChange={(e) => {
@@ -140,13 +143,14 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                   }}
                   placeholder={hideAdminAccountsHotspotFields ? "Search locations" : "Type to search locations and press Enter to add"}
                 />
-                {locationOpen && locationOptionsFiltered.length > 0 && (
+                {optionsReady && locationOpen && locationOptionsFiltered.length > 0 && (
                   <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-md">
                     {locationOptionsFiltered.map((loc) => (
                       <button
                         key={loc}
                         type="button"
-                        onClick={() => addLocation(loc)}
+                        disabled={!optionsReady}
+                  onClick={() => addLocation(loc)}
                         className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
                       >
                         {loc}
@@ -161,6 +165,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={!optionsReady}
                   onClick={() => addLocation(locationInput)}
                 >
                   Add Location
@@ -187,7 +192,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
           <button
             type="button"
             className="text-muted-foreground hover:text-foreground"
-            onClick={() => removeToLocation(loc)}
+            disabled={!optionsReady}
+                  onClick={() => removeToLocation(loc)}
             aria-label={`Remove ${loc}`}
           >
             x
@@ -199,6 +205,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
     <div className={hideAdminAccountsHotspotFields ? "relative min-w-0" : "relative"}>
       <Input
         id="hotspotToLocation"
+                  disabled={!optionsReady}
         value={toLocationInput}
         onFocus={() => setToLocationOpen(true)}
         onChange={(e) => {
@@ -222,13 +229,14 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
         placeholder={hideAdminAccountsHotspotFields ? "Search locations" : "Type to search locations and press Enter to add"}
       />
 
-      {toLocationOpen && toLocationOptionsFiltered.length > 0 && (
+      {optionsReady && toLocationOpen && toLocationOptionsFiltered.length > 0 && (
         <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-md">
           {toLocationOptionsFiltered.map((loc) => (
             <button
               key={loc}
               type="button"
-              onClick={() => addToLocation(loc)}
+              disabled={!optionsReady}
+                  onClick={() => addToLocation(loc)}
               className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
             >
               {loc}
@@ -243,7 +251,8 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => addToLocation(toLocationInput)}
+        disabled={!optionsReady}
+                  onClick={() => addToLocation(toLocationInput)}
       >
         Add Location
       </Button>
@@ -264,7 +273,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     required
                     placeholder="Hotspot Name"
                   />
-                  {aiAction}
+                  {!isEdit && aiAction}
                 </div>
           
             <div>
@@ -334,7 +343,9 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               <h2 className="text-lg font-semibold text-primary">Basic Info</h2>
             )}
 
-            <Button
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {isEdit && aiAction}
+              <Button
               type="button"
               variant="outline"
               size="sm"
@@ -342,6 +353,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
             >
               Back
             </Button>
+            </div>
           </div>
           {isTravelExpertAddHotspot && (
             <div data-dvi-te-hotspot-top-fields="true" className="w-full min-w-0">
@@ -365,7 +377,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                     required
                     placeholder="Hotspot Name"
                   />
-                  {aiAction}
+                  {!isEdit && aiAction}
                 </div>
                 )}
                 {editAiPanel}
@@ -471,7 +483,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                               required
                               placeholder="Hotspot Name"
                             />
-                            {aiAction}
+                            {!isEdit && aiAction}
                           </div>
                           {editAiPanel}
                           {!hideAdminAccountsHotspotFields && (
@@ -479,6 +491,7 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
                             <Label htmlFor="type">Hotspot Type *</Label>
                             <Input
                               id="type"
+                  disabled={!optionsReady}
                               list="hotspot-type-options"
                               value={form.type ?? ""}
                               onChange={(e) => setForm({ ...form, type: e.target.value || null })}
@@ -798,7 +811,12 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
 <div className="bg-white rounded-lg border p-6 space-y-4">
           <h2 className="text-lg font-semibold text-primary">Vehicle Parking Charge Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {options.vehicleTypes.map((v) => (
+            {!optionsReady && (
+              <p role="status" className="col-span-full text-sm text-muted-foreground">
+                Loading vehicle parking options...
+              </p>
+            )}
+            {optionsReady && options.vehicleTypes.map((v) => (
               <div key={v.id}>
                 <Label>{v.name}</Label>
                 <Input
@@ -1324,7 +1342,12 @@ export const HotspotFormView = ({ context }: { context: Record<string, any> }) =
               <span>I’ve reviewed the priority and hours. Verify entry fees and parking charges separately.</span>
             </label>
           )}
-          <Button type="submit" disabled={loading || timingSaving || (isEdit && context.editReady === false) || (ai && !ai.priorityConfirmed)}>
+          {!optionsReady && (
+            <span role="status" className="text-sm text-muted-foreground">
+              Waiting for hotspot options. Refresh if loading fails.
+            </span>
+          )}
+          <Button type="submit" disabled={!optionsReady || loading || timingSaving || (isEdit && context.editReady === false) || (ai && !ai.priorityConfirmed)}>
             {isEdit ? "Update" : "Save"}
           </Button>
         </div>

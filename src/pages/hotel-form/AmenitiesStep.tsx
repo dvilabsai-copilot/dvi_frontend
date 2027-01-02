@@ -2,6 +2,8 @@
 import React, { useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import type { AmenityRow } from "./HotelForm";
 
 type ApiCtx = {
@@ -23,6 +25,12 @@ export default function AmenitiesStep({
   onNext: () => void;
 }) {
   const qc = useQueryClient();
+  // OPERATION_HOTEL_DRAFT_PROTECTION: preserve edits during background refresh for Operation staff.
+  const preserveOperationDraft = getAuthenticatedRoleId() === USER_ROLES.OPERATION;
+  const operationDraftQueryOptions = preserveOperationDraft
+    ? { refetchOnWindowFocus: false, refetchOnReconnect: false }
+    : {};
+  const dirtyHotelIdRef = useRef<string | null>(null);
   const [rows, setRows] = useState<AmenityRow[]>([]);
   const initialRowsRef = useRef<any[]>([]);
   const [validationError, setValidationError] = useState<string>("");
@@ -50,6 +58,7 @@ const [deleteAmenityIndex, setDeleteAmenityIndex] = useState<number | null>(null
   };
 
   useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-amenities", hotelId],
     enabled: !!hotelId,
     queryFn: async () => {
@@ -72,6 +81,7 @@ const [deleteAmenityIndex, setDeleteAmenityIndex] = useState<number | null>(null
         amenities_code: r.amenities_code ?? r.code ?? "",
       }));
       const effectiveRows = mapped.length ? mapped : [{ ...defaultRow }];
+      if (preserveOperationDraft && dirtyHotelIdRef.current === hotelId) return mapped;
       setRows(effectiveRows);
       initialRowsRef.current = effectiveRows.map((row) => ({
         id: row.id ?? null,
@@ -99,6 +109,7 @@ const [deleteAmenityIndex, setDeleteAmenityIndex] = useState<number | null>(null
   });
 
   const handleChange = (index: number, field: keyof AmenityRow, value: any) => {
+    if (preserveOperationDraft) dirtyHotelIdRef.current = hotelId;
     setValidationError("");
     setStatusMessage("");
     setStatusKind("");
@@ -109,9 +120,14 @@ const [deleteAmenityIndex, setDeleteAmenityIndex] = useState<number | null>(null
     });
   };
 
-  const addRow = () => setRows((prev) => [...prev, { ...defaultRow }]);
-  const removeRow = (index: number) =>
+  const addRow = () => {
+    if (preserveOperationDraft) dirtyHotelIdRef.current = hotelId;
+    setRows((prev) => [...prev, { ...defaultRow }]);
+  };
+  const removeRow = (index: number) => {
+    if (preserveOperationDraft) dirtyHotelIdRef.current = hotelId;
     setRows((prev) => (prev.length === 1 ? prev : prev.filter((_, i) => i !== index)));
+  };
 
   const validateRows = (items: AmenityRow[]) => {
     for (let i = 0; i < items.length; i += 1) {

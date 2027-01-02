@@ -55,3 +55,22 @@ it('automatically checks a limited single request again before showing a result'
   await waitFor(() => expect(result.current.preview?.previewId).toBe('full'));
   expect(vi.mocked(elasticSmartAdd.preview).mock.calls.map(call => call[3].deeper)).toEqual([false, true]);
 });
+
+it('checks flexible lunch on a fresh draft without a sightseeing request', async () => {
+  vi.mocked(elasticSmartAdd.preview).mockImplementation(async (_plan, _route, draftId, request) => ({
+    ...request, draftId, previewId: 'lunch', expiresAt: '2099-01-01T00:00:00.000Z',
+    requestedIds: [], source: 'rules', coverage: 'complete', options: [], recommendedOptionId: null,
+    reasons: [], checks: { states: 1, evaluated: 1, cached: 0 },
+  }));
+  const { result, rerender } = renderHook((lunchOnly: boolean) =>
+    useElasticPreview(31, 22, 'day', draft([], 0), false, true, lunchOnly), { initialProps: false });
+  expect(result.current.checking).toBe(false);
+  rerender(true);
+  expect(result.current.checking).toBe(true);
+  await waitFor(() => expect(result.current.preview?.previewId).toBe('lunch'));
+  expect(elasticSmartAdd.preview).toHaveBeenCalledExactlyOnceWith(31, 22, 'draft',
+    expect.objectContaining({ lunchOnly: true, version: 0, mode: 'day' }), expect.any(AbortSignal));
+  expect(elasticSmartAdd.recommend).not.toHaveBeenCalled();
+  rerender(false);
+  expect(result.current.preview).toBeUndefined();
+});

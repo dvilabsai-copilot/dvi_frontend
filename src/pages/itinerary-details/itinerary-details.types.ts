@@ -578,6 +578,7 @@ export type ItineraryHotelIndexEntry = {
   hotelId?: number | string;
   hotelCode?: string;
   hotelName: string;
+  hotelDropdownBookable?: boolean;
   category?: number | string;
   groupType?: number;
   routeId?: number;
@@ -858,6 +859,7 @@ export type AutomaticSightseeingRun = {
 };
 
 export type ItineraryDetailsResponse = {
+  onlineHotelCheckout?: { paymentEnabled: boolean; holdEnabled: boolean; state: string } | null;
   automaticOptimization?: { enabled: boolean; selectionEnabled?: boolean; run: AutomaticSightseeingRun | null };
   selectedHotelGroupType?: number | null;
   quoteRevision?: {

@@ -14,10 +14,10 @@ export function optimisticElasticOrder(server: ElasticDraft | undefined, pending
 type Queued = { actions: ElasticAction[]; mutationId: string };
 const message = (error: unknown) => error instanceof Error ? error.message : 'Smart Add could not load the itinerary.';
 
-export function useElasticSmartAdd(plan: number, route: number) {
+export function useElasticSmartAdd(plan: number, route: number, initialSearch = '') {
   const scopeKey = `dvi-smart-add-scope:${plan}:${route}`;
   const [mode, setMode] = useState<ElasticMode>(() => sessionStorage.getItem(scopeKey) === 'stay' ? 'stay' : 'day');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [offset, setOffset] = useState(0);
   const [reloadVersion, setReloadVersion] = useState(0);
   const [open, setOpen] = useState<ElasticOpen>();
@@ -107,6 +107,14 @@ export function useElasticSmartAdd(plan: number, route: number) {
     setReloadVersion(n => n + 1);
   }
 
+  // Refresh a preview without discarding any queued user edits.
+  function refreshPreviewDraft() {
+    if (running.current || queue.current.length || discarded.current || discarding || loading) return false;
+    setLoading(true);
+    setReloadVersion(n => n + 1);
+    return true;
+  }
+
   async function discard() {
     const saved = current.current;
     if (!saved || running.current || discarding || queue.current.length) return false;
@@ -139,7 +147,7 @@ export function useElasticSmartAdd(plan: number, route: number) {
       setOffset(0);
     },
     setSearch: (value: string) => { setSearch(value); setOffset(0); },
-    setOffset, edit, reload, discard,
+    setOffset, edit, reload, refreshPreviewDraft, discard,
     toggle(venueId: number) {
       const queued = queue.current.flatMap(item => item.actions);
       const active = optimisticElasticOrder(current.current, queued);

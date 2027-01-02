@@ -57,6 +57,11 @@ export function QuotationWalletTopUpActions({
         </div>
       </div>}
 
+      {!allowManualCredit && !canRecharge && (
+        <p role="status" className="text-xs text-slate-600">
+          Recharge is not permitted for this login or selected wallet. Ask the booking agent to recharge their own wallet, or contact a Super Admin for an authorized cash top-up. Refresh the wallet afterwards.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {allowManualCredit && (
           <Button type="button" onClick={onSubmit} disabled={submitting} className="bg-[#d546ab] hover:bg-[#be3f97]">

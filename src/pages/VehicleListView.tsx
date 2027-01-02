@@ -15,6 +15,16 @@ import {
   type VehicleUpgradePricesResponse,
 } from "@/services/vehicleUpgradePrices";
 
+// Compare monetary amounts in paise so near-equal quotes never render +₹0.00 or -₹0.00.
+const vehiclePriceDifference = (targetPrice: number, currentPrice: number) =>
+  (Math.round(targetPrice * 100) - Math.round(currentPrice * 100)) / 100;
+
+const formatSignedVehicleDifference = (
+  difference: number,
+  formatCurrency: (value: number) => string,
+) =>
+  `${difference > 0 ? "+" : difference < 0 ? "-" : ""}${formatCurrency(Math.abs(difference))}`;
+
 export const VehicleListView = ({ context }: { context: Record<string, any> }) => {
   const {
     vehicleTypeLabel, vehicles, vehicleTypeId, itineraryPlanId, dateRange, routes, canViewCostBreakdown, showVendorDetails,
@@ -91,6 +101,8 @@ const [isConfirmingUpgrade, setIsConfirmingUpgrade] =
 
 React.useEffect(() => {
   if (!showUpgradeInline) return;
+
+  setSelectedUpgradeTypeId(null);
 
   const planId = Number(itineraryPlanId);
   const typeId = Number(vehicleTypeId);
@@ -203,9 +215,29 @@ const vehicleUpgradeDisplayLabel =
     ? `${vehicleUpgradeQuantity}-${String(vehicleTypeLabel).toUpperCase()}`
     : vehicleTypeLabel;
 
-const rawSelectedPrice = selectedVehicle
-  ? Number(resolveVehicleDisplayAmount(selectedVehicle))
-  : NaN;
+const upgradePricingRows = Array.from(uniqueQuantityRows.values());
+
+const rawSelectedPrice =
+  selectedVehicle && upgradePricingRows.length === 1 &&
+  upgradePricingRows[0] === selectedVehicle
+    ? (() => {
+        const unitPrice = Number(
+          resolveVehicleDisplayAmount(selectedVehicle),
+        );
+        const qty = Number(selectedVehicle.totalQty);
+
+        if (
+          !Number.isFinite(unitPrice) ||
+          unitPrice <= 0 ||
+          !Number.isSafeInteger(qty) ||
+          qty <= 0
+        ) {
+          return NaN;
+        }
+
+        return Math.round(unitPrice * qty * 100) / 100;
+      })()
+    : NaN;
 const selectedVehiclePrice =
   Number.isFinite(rawSelectedPrice) && rawSelectedPrice > 0
     ? rawSelectedPrice
@@ -213,6 +245,9 @@ const selectedVehiclePrice =
 
 const priceBaseMatches =
   upgradePricePreview !== null &&
+  Number(upgradePricePreview.itineraryPlanId) === Number(itineraryPlanId) &&
+  Number(upgradePricePreview.currentVehicleTypeId) === Number(vehicleTypeId) &&
+  Number(upgradePricePreview.quantity) === vehicleUpgradeQuantity &&
   selectedVehiclePrice !== null &&
   typeof upgradePricePreview.currentVehiclePrice === "number" &&
   Number.isFinite(upgradePricePreview.currentVehiclePrice) &&
@@ -344,6 +379,11 @@ const displayedUpgradeOptions =
 const selectedUpgrade = visibleUpgradeOptions.find(
   (option) => option.vehicleTypeId === selectedUpgradeTypeId,
 ) ?? null;
+
+const selectedPriceDifference =
+  selectedUpgrade?.price != null && selectedVehiclePrice !== null
+    ? vehiclePriceDifference(selectedUpgrade.price, selectedVehiclePrice)
+    : null;
 
 const quoteToConfirm = (upgradePricePreview?.prices ?? []).find(
   (option) =>
@@ -514,7 +554,7 @@ style={showSharedVehicleLayout
         >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
   <h6 className="text-lg font-bold text-gray-900">
-    Vehicle Upgrade
+    Vehicle Upgrade / Downgrade
   </h6>
 
 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -564,7 +604,13 @@ style={showSharedVehicleLayout
           throw new Error("Vehicle upgrade was not confirmed.");
         }
 
-        toast.success("Vehicle upgraded successfully.");
+        toast.success(
+          result.extraPayment < 0
+            ? "Vehicle downgraded successfully."
+            : result.extraPayment > 0
+              ? "Vehicle upgraded successfully."
+              : "Vehicle changed successfully.",
+        );
 
         // Reload the authoritative itinerary details and overall cost.
         window.location.reload();
@@ -585,7 +631,11 @@ style={showSharedVehicleLayout
         Confirming...
       </>
     ) : (
-      "Confirm Upgrade"
+      selectedPriceDifference !== null && selectedPriceDifference < 0
+        ? "Confirm Downgrade"
+        : selectedPriceDifference === 0
+          ? "Confirm Vehicle Change"
+          : "Confirm Upgrade"
     )}
   </Button>
 </div>
@@ -606,24 +656,23 @@ style={showSharedVehicleLayout
 
   <div className="flex items-center justify-between gap-3 border-t border-purple-100 pt-3">
     <span className="font-medium text-gray-700">
-      {selectedUpgrade?.price == null &&
-      selectedUpgrade?.estimatedExtra != null
-        ? "Estimated upgradation charge"
-        : "Vehicle upgradation charge"}
+      {selectedPriceDifference !== null && selectedPriceDifference < 0
+        ? "Vehicle downgrade savings"
+        : selectedPriceDifference !== null && selectedPriceDifference > 0
+          ? "Vehicle upgradation charge"
+          : "Vehicle price difference"}
     </span>
 
-    <span className="shrink-0 font-bold text-purple-700">
-      {selectedUpgrade && selectedVehiclePrice !== null
-        ? (() => {
-            const extra = selectedUpgrade.price != null
-              ? selectedUpgrade.price - selectedVehiclePrice
-              : selectedUpgrade.estimatedExtra;
-
-            return extra == null
-              ? "Quote required"
-              : `${extra > 0 ? "+" : extra < 0 ? "-" : ""}${formatCurrencyINR(Math.abs(extra))}`;
-          })()
-        : "—"}
+    <span className={`shrink-0 font-bold ${
+      selectedPriceDifference !== null && selectedPriceDifference < 0
+        ? "text-green-700"
+        : selectedPriceDifference === 0
+          ? "text-gray-700"
+          : "text-purple-700"
+    }`}>
+      {selectedPriceDifference !== null
+        ? formatSignedVehicleDifference(selectedPriceDifference, formatCurrencyINR)
+        : selectedUpgrade ? "Quote required" : "—"}
     </span>
   </div>
 
@@ -667,7 +716,7 @@ style={showSharedVehicleLayout
   </div>
 ) : (
   <p className="mb-2 text-sm font-semibold text-gray-900">
-    Upgrade to
+    Change vehicle to
   </p>
 )}
           {upgradePriceLoading && (
@@ -684,7 +733,7 @@ style={showSharedVehicleLayout
 
 {upgradePricePreview && !priceBaseMatches && (
   <p className="mb-2 text-sm text-amber-700">
-    Backend and displayed vehicle totals do not match.
+    Vehicle quotation does not match the current itinerary selection.
     New preview prices have not been applied.
   </p>
 )}
@@ -720,7 +769,7 @@ style={showSharedVehicleLayout
 
 const extra =
   option.price != null
-    ? option.price - selectedVehiclePrice
+    ? vehiclePriceDifference(option.price, selectedVehiclePrice)
     : null;
 
 const estimatedExtra =
@@ -765,14 +814,15 @@ Number.isFinite(extra) &&
                     >
                       <span className="flex min-w-0 items-center justify-between gap-3">
                         <span className="truncate text-sm font-semibold text-gray-900">{option.name}</span>
-                        <span className={`shrink-0 text-sm font-bold ${canCompare ? "text-purple-700" : "text-gray-500"}`}>
+                        <span className={`shrink-0 text-sm font-bold ${
+                          !canCompare ? "text-gray-500"
+                            : extra !== null && extra < 0 ? "text-green-700"
+                            : extra === 0 ? "text-gray-700"
+                            : "text-purple-700"
+                        }`}>
                           {extra !== null
-                          ? extra > 0
-                            ? `+${formatCurrencyINR(extra)}`
-                            : extra < 0
-                              ? `${formatCurrencyINR(Math.abs(extra))} lower`
-                              : "Same price"
-                          : "Quote required"}
+                            ? formatSignedVehicleDifference(extra, formatCurrencyINR)
+                            : "Quote required"}
                         </span>
                       </span>
                       {option.price != null && (

@@ -1,5 +1,5 @@
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ElasticExactReview } from './ElasticExactReview';
 import type { ElasticReviewResponse } from '@/services/elasticSmartAddContract';
@@ -13,17 +13,18 @@ const review: ElasticReviewResponse = {
     roadKm: 30, roadMinutes: 40, previousKm: 23, previousMinutes: 32, stops: [] }],
 };
 
-it('requires every distinct approval before sending the exact review fingerprint', () => {
+it('sends every reviewed approval only on direct confirmation', () => {
   const confirm = vi.fn().mockResolvedValue(undefined);
   render(<Dialog open><DialogContent><ElasticExactReview review={review} confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
-  const button = screen.getByRole('button', { name: 'Apply this plan' });
-  expect(button).toBeDisabled();
-  const approval = screen.getAllByRole('checkbox');
-  expect(approval).toHaveLength(6);
-  approval.slice(0, 5).forEach(item => fireEvent.click(item));
-  expect(button).toBeDisabled();
-  fireEvent.click(approval[5]);
-  fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
+  const button = screen.getByRole('button', { name: 'Confirm and apply' });
+  expect(button).toBeEnabled();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and apply' }));
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ fingerprint: 'fingerprint', version: 4, approvals: review.required }));
 });
 
@@ -34,15 +35,13 @@ it('shows the exact visit change and leaves the itinerary alone when returning t
   const required = [{ type: 'RETIME_LEGACY' as const, routeId: 22, rowId: 9, start: 684, end: 744 }];
   render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, legacyRetiming: retiming, required }}
     confirm={confirm} dismiss={back} busy={false} /></DialogContent></Dialog>);
-  const check = screen.getByRole('checkbox', { name: /Approve moving Kuthira Maliga Palace Museum from 09:28–10:28 to 11:24–12:24/ });
-  expect(check).not.toBeChecked();
-  expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
-  expect(screen.queryByRole('button', { name: /keep saved visit time|reconsider/i })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to options' }));
+  fireEvent.click(screen.getByRole('button', { name: 'AI Route Combinations' }));
   expect(back).toHaveBeenCalledOnce();
   expect(confirm).not.toHaveBeenCalled();
-  fireEvent.click(check);
   fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
+  expect(screen.getByText(/Review: moving Kuthira Maliga Palace Museum from 09:28–10:28 to 11:24–12:24/)).toBeVisible();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and apply' }));
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
 });
 
@@ -53,7 +52,7 @@ it('prevents confirmation after expiry', () => {
   expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
 });
 
-it('names each legacy move and removal and requires each approval', () => {
+it('names legacy changes and confirms them together', () => {
   const confirm = vi.fn().mockResolvedValue(undefined);
   const legacyRetimings = [
     { routeId: 22, rowId: 9, name: 'Viripara Waterfalls', oldStart: 671, oldEnd: 761, start: 684, end: 774 },
@@ -72,14 +71,13 @@ it('names each legacy move and removal and requires each approval', () => {
     option={{ optionId: 'option', status: 'needs_consent', days: review.days, included: [14], omitted: [],
       timeChanges: [], removed, moves: [], evidenceCodes: [] }}
     confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
   expect(screen.getByText(/Move Pothamedu View Point from 16:33–17:33 to 14:23–15:23/)).toBeVisible();
-  expect(screen.getByText(/Remove Lakkam Waterfalls · Preserves the arrival margin/)).toBeVisible();
-  const labels = [/Day 2 departure at 07:00/, /moving Viripara/, /moving Pothamedu/, /removing Glass Bridge/, /removing Lakkam/];
-  const checks = labels.map(name => screen.getByRole('checkbox', { name }));
-  const button = screen.getByRole('button', { name: 'Apply this plan' });
-  checks.slice(0, -1).forEach(check => fireEvent.click(check));
-  expect(button).toBeDisabled();
-  fireEvent.click(checks.at(-1)!);
+  expect(screen.getByText(/(?:Remove|This plan skips) Lakkam Waterfalls · Preserves the arrival margin/)).toBeVisible();
+  expect(screen.getByText(/Review: Day 2 departure at 07:00/)).toBeVisible();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  const button = screen.getByRole('button', { name: 'Confirm and apply' });
+  expect(button).toBeEnabled();
   fireEvent.click(button);
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
 });
@@ -88,6 +86,7 @@ it('shows the priced vehicle total with parking already included', () => {
   render(<Dialog open><DialogContent><ElasticExactReview review={{ ...review, price: {
     entryBefore: 0, entryAfter: 35, parkingBefore: 10, parkingAfter: 30, vehicleBefore: 3300, vehicleAfter: 3645,
   } }} confirm={vi.fn()} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
   expect(screen.getByText(/Vehicle total \(includes parking\)/)).toHaveTextContent(/3,300\.00.*3,645\.00/);
 });
 
@@ -107,10 +106,9 @@ it('T25 T29 reviews the two existing and three requested places and requires con
   expect(screen.getByText('Selected Places · 5')).toBeVisible();
   expect(screen.getByText('Existing in itinerary · 2')).toBeVisible();
   expect(screen.getByText('Requested to add · 3')).toBeVisible();
-  const check = screen.getByRole('checkbox', { name: /Approve Day 2 departure at 09:30/ });
-  expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeDisabled();
-  fireEvent.click(check);
-  expect(screen.getByRole('button', { name: 'Apply this plan' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
+  expect(screen.getByText(/Review: Day 2 departure at 09:30/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Confirm and apply' })).toBeEnabled();
 });
 it('requires approval for the named omission as well as the saved visit change', () => {
   const confirm = vi.fn().mockResolvedValue(undefined);
@@ -126,16 +124,31 @@ it('requires approval for the named omission as well as the saved visit change',
     option={{ optionId: 'option', status: 'needs_consent', days: review.days, included: [3, 4, 5],
       omitted: [14], timeChanges: [], removed: [], moves: [], evidenceCodes: [] }}
     confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
   expect(screen.getByText(new RegExp(reason, 'u'))).toBeVisible();
-  const apply = screen.getByRole('button', { name: 'Apply this plan' });
-  const omission = screen.getByRole('checkbox', { name: /Approve leaving out Zoological Park/ });
-  const move = screen.getByRole('checkbox', { name: /Approve moving Kuthira Maliga Palace Museum/ });
-  fireEvent.click(move);
-  expect(apply).toBeDisabled();
-  fireEvent.click(move);
-  fireEvent.click(omission);
-  expect(apply).toBeDisabled();
-  fireEvent.click(move);
+  const apply = screen.getByRole('button', { name: 'Confirm and apply' });
+  expect(screen.getByText(/Review: leaving out Zoological Park/)).toBeVisible();
+  expect(screen.getByText(/Review: moving Kuthira Maliga Palace Museum/)).toBeVisible();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  expect(apply).toBeEnabled();
   fireEvent.click(apply);
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
+});
+
+
+it('locks rapid confirmation and retries a failed save with the same mutation ID', async () => {
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<void>((_, fail) => { reject = fail; });
+  const confirm = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+  render(<Dialog open><DialogContent><ElasticExactReview review={review} confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
+  const button = screen.getByRole('button', { name: 'Confirm and apply' });
+  act(() => { fireEvent.click(button); fireEvent.click(button); });
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(button).toBeDisabled();
+  await act(async () => { reject(new Error('Save failed')); });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[1][0]).toEqual(confirm.mock.calls[0][0]);
 });

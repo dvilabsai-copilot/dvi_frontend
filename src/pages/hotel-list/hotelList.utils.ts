@@ -1922,6 +1922,18 @@ export const isSelectableHotel = (hotel?: HotelLike | null): boolean => {
   return Number.isFinite(amount) && amount > 0;
 };
 
+/** Property changes can use a different room or rate on another night. */
+export const isHotelDropdownOption = (hotel: HotelLike): boolean => {
+  if (typeof hotel.hotelDropdownBookable === 'boolean') return hotel.hotelDropdownBookable;
+  if (typeof hotel.hotelStayCompleteStayBookable === 'boolean') {
+    return hotel.hotelStayCompleteStayBookable && hotel.hotelStayIsSelectable !== false;
+  }
+  return hotel.isSelectable !== false &&
+    String(hotel.availabilityStatus ?? '').toUpperCase() !== 'NO_AVAILABILITY' &&
+    !(hotel.unavailableDates?.length) &&
+    isSelectableHotel(hotel);
+};
+
 /**
  * Returns true when the provider's room/rate response is the authoritative
  * occupancy price. Offline hotels are confirmed manually, and AxisRooms

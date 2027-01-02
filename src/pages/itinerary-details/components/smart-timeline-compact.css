@@ -1,0 +1,81 @@
+/* Compact day workflow: one rail, three stable columns, no nested scroll. */
+.sa-timeline-compact { --sa-timeline-time: 126px; --sa-timeline-duration: 102px; container-type: inline-size; min-width: 0; font-size: 13px; color: #17152f; }
+.sa-timeline-compact .sa-timeline-columns,
+.sa-timeline-compact .sa-rail.sa-timeline-rows > li.sa-timeline-row {
+  display: grid; grid-template-columns: minmax(0, min(var(--sa-timeline-time), 27%)) minmax(0,1fr) minmax(0, min(var(--sa-timeline-duration), 24%));
+  align-items: center; gap: 8px; padding: 7px 8px 7px 28px; min-width: 0; flex-wrap: unset;
+}
+.sa-timeline-compact .sa-timeline-columns { font-weight: 700; padding-block: 8px; border-bottom: 1px solid #e4dfec; }
+.sa-timeline-columns > span:first-child { display: flex; align-items: center; gap: 5px; }
+.sa-timeline-columns > span:last-child { text-align: right; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows { position: relative; margin: 0; padding: 0; border: 0; list-style: none; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows::before { content: ''; position: absolute; top: 10px; bottom: 10px; left: 13px; width: 2px; background: #a58add; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows > li.sa-timeline-row { position: relative; border-bottom: 1px solid #eeebf3; min-height: 37px; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows > li.sa-timeline-row::before { content: ''; position: absolute; left: 8px; width: 12px; height: 12px; border: 2px solid #7735cb; border-radius: 50%; background: white; z-index: 1; }
+.sa-timeline-compact .sa-timeline-rows > li[data-kind="transfer"]::before { border-color: #9e8bc6; }
+.sa-timeline-compact .sa-timeline-rows time { min-width: 0; color: inherit; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: inherit; }
+.sa-timeline-activity { display: flex; gap: 7px; align-items: center; min-width: 0; }
+.sa-timeline-activity > svg { flex: none; color: #6232ac; }
+.sa-timeline-name { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; min-width: 0; }
+.sa-timeline-name > strong { font-weight: 700; overflow-wrap: anywhere; }
+.sa-timeline-name > small { flex: 0 0 100%; font-size: 11px; color: inherit; opacity: .85; overflow-wrap: anywhere; }
+.sa-timeline-duration { display: flex; justify-content: flex-end; align-items: center; gap: 5px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 0; }
+.sa-timeline-badge { font-size: 11px; font-weight: 700; border-radius: 9px; padding: 2px 7px; line-height: 1.3; white-space: nowrap; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows > li[data-change="new"] { background: #edfced; color: #14532d; border: 1px solid #a5dbaf; border-radius: 8px; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows > li[data-change="new"]::before { content: '+'; color: white; background: #15803d; border-color: #15803d; width: 16px; height: 16px; left: 5px; text-align: center; font: 700 13px/12px sans-serif; }
+.sa-timeline-rows [data-change="new"] .sa-timeline-badge { background: #15803d; color: white; }
+.sa-timeline-rows [data-change="new"] .sa-timeline-activity > svg { color: #15803d; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows > li[data-change="removed"] { background: #fff0f2; color: #991b1b; border: 1px solid #f3c7d0; border-radius: 8px; }
+.sa-timeline-compact .sa-rail.sa-timeline-rows > li[data-change="removed"]::before { content: '×'; color: white; background: #c51d42; border-color: #c51d42; width: 16px; height: 16px; left: 5px; text-align: center; font: 700 13px/12px sans-serif; }
+.sa-timeline-rows [data-change="removed"] :is(time,strong) { text-decoration: line-through; }
+.sa-timeline-rows [data-change="removed"] .sa-timeline-badge { color: #991b1b; padding-inline: 0; }
+.sa-timeline-rows [data-change="removed"] .sa-timeline-activity > svg { color: #b91c1c; }
+.sa-timeline-remove, .sa-timeline-edit { border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer; color: inherit; }
+.sa-timeline-remove { display: inline-flex; padding: 3px; flex: none; }
+.sa-timeline-edit { padding: 1px 2px; border-color: #c7b6e5; }
+.sa-timeline-remove:hover, .sa-timeline-edit:hover { background: #e6dff4; }
+.sa-timeline-remove:focus-visible, .sa-timeline-edit:focus-visible { outline: 2px solid #7137c2; outline-offset: 2px; }
+@media (max-width: 700px) {
+  .sa-timeline-compact { --sa-timeline-time: 110px; --sa-timeline-duration: 78px; font-size: 12px; }
+  .sa-timeline-compact .sa-timeline-columns, .sa-timeline-compact .sa-rail.sa-timeline-rows > li.sa-timeline-row { gap: 5px; }
+}
+@media (max-width: 420px) {
+  .sa-timeline-compact { --sa-timeline-time: 88px; --sa-timeline-duration: 64px; font-size: 11px; }
+  .sa-timeline-compact .sa-timeline-rows time { white-space: normal; }
+  .sa-timeline-duration { flex-wrap: wrap; }
+}
+
+@container (max-width: 410px) {
+  .sa-timeline-compact .sa-timeline-rows time { white-space: normal; }
+  .sa-timeline-duration { flex-wrap: wrap; }
+  .sa-timeline-activity { gap: 4px; }
+}
+
+/* One actual clock per editable timeline row, with a local time editor. */
+.sa-timeline-compact { --sa-timeline-time: 146px; }
+.sa-row-clock {
+  display:inline-flex; align-items:center; justify-content:space-between; gap:4px;
+  max-width:100%; color:inherit; font:inherit; font-weight:700;
+  border:1px solid #d5c7ee; background:#f8f5ff; border-radius:5px; padding:3px 5px; cursor:pointer;
+}
+.sa-row-clock > svg { flex:none; color:#7137c2; }
+.sa-row-clock > span { min-width:0; }
+.sa-row-clock:hover, .sa-row-clock[aria-expanded="true"] { background:#eee5ff; border-color:#8c60c9; }
+.sa-row-clock:focus-visible { outline:2px solid #7137c2; outline-offset:2px; }
+.sa-row-clock-panel { grid-column:1/-1; padding:9px; border:1px solid #ded1f2; background:#fff; color:#17152f; border-radius:7px; min-width:0; }
+.sa-row-clock-panel > strong { display:block; margin-bottom:6px; }
+.sa-row-clock-form { display:grid; gap:6px; }
+.sa-row-clock-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr)); gap:6px; }
+.sa-row-clock-fields label { display:grid; gap:3px; color:#3f315d; font-size:12px; font-weight:700; }
+.sa-row-clock-fields input { width:100%; min-width:0; border:1px solid #c8c4da; background:white; border-radius:5px; padding:5px; color:#17152f; font:inherit; }
+.sa-row-clock-buttons { display:flex; flex-wrap:wrap; gap:6px; }
+.sa-row-clock-buttons button { min-height:28px; height:auto; font-size:12px; padding:4px 9px; }
+.sa-row-clock-panel .sa-card { margin:0; padding:6px; box-shadow:none; }
+.sa-row-clock-close { margin-top:4px; color:#6232ac; font-weight:700; text-decoration:underline; }
+@media(max-width:700px) {
+  .sa-timeline-compact { --sa-timeline-time: 124px; }
+}
+@container(max-width:410px) {
+  .sa-row-clock { white-space:normal; flex-wrap:wrap; justify-content:flex-start; gap:2px; padding:2px; }
+  .sa-row-clock > svg { width:12px; height:12px; }
+}

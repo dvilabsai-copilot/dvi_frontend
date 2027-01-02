@@ -203,6 +203,7 @@ const {
   const isHistoricalRevision = itinerary?.quoteRevision?.historical === true;
   const hotelReadOnly = baseHotelReadOnly || isHistoricalRevision;
   const effectiveReadOnly = Boolean(readOnly || isExpiredItinerary || isHistoricalRevision);
+  const routeTimeReadOnly = Boolean(readOnly || isHistoricalRevision || isConfirmedItinerary);
   const smartAdd = useSmartAdd(itinerary, routeState.setItinerary, effectiveReadOnly || isConfirmedItinerary);
   const tripLauncher = useRef<TripLauncher>(null);
   const { canScheduleSelected, scheduleSelectedSightseeing, improveSightseeingWithAi, isImproving } = useAutomaticSightseeing(
@@ -1598,13 +1599,14 @@ confirmRequiredAmount,
     if (embeddedLeg) return;
     const params = new URLSearchParams(location.search);
     if (params.get("openHotelConfirmation") !== "1" || hotelConfirmationLinkConsumedRef.current || !itinerary?.planId) return;
+    if (itinerary.onlineHotelCheckout && (!hotelDetails || loadingHotels)) return;
     hotelConfirmationLinkConsumedRef.current = true;
     void openConfirmQuotationModal().finally(() => {
       params.delete("openHotelConfirmation");
       const nextSearch = params.toString();
       navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
     });
-  }, [embeddedLeg, itinerary?.planId, location.pathname, location.search, navigate, openConfirmQuotationModal]);
+  }, [embeddedLeg, itinerary?.planId, itinerary?.onlineHotelCheckout, hotelDetails, loadingHotels, location.pathname, location.search, navigate, openConfirmQuotationModal]);
   const cancelHotelHold = useCallback(async (requestId: number, hotelierContact?: { name: string; phone: string }) => {
     try {
       await ItineraryService.cancelHotelBlock(requestId, hotelierContact);
@@ -1909,23 +1911,18 @@ const effectiveDayDisplayOffset = embeddedLeg
   ? dayDisplayOffset
   : previousDaysOffset;
 
-const canPreviewTrip = window.location.hostname === "staging.dvi.travel" && smartAdd?.wholeTrip &&
+const canPreviewTrip = ["staging.dvi.travel", "localhost", "127.0.0.1"]
+  .includes(window.location.hostname) && smartAdd?.wholeTrip &&
   !embeddedLeg && !effectiveReadOnly && !isConfirmedItinerary && !isImpersonationBrowserSession() &&
   currentLegVisible && Number(itineraryPreference) !== 1 && !!itinerary.days?.length &&
   !isSwitchingRouteOption && !isApplyingRouteTimeUpdate && !isRebuilding && !isImproving && !smartAdd.busy;
-const improveAction = !effectiveReadOnly && !isConfirmedItinerary && !embeddedLeg && !isImpersonationBrowserSession() &&
-  itinerary.automaticOptimization?.enabled && Number(itineraryPreference) !== 1 && itinerary.days?.length ? (
-    <Button type="button" variant="outline" size="sm" disabled={isImproving}
-      onClick={() => void improveSightseeingWithAi()}>
-      {isImproving ? "Optimizing sightseeing…" : "Improve with AI"}
-    </Button>
-  ) : undefined;
+const improveAction = undefined;
 
 return <OfflineBookingPanelContext.Provider value={{ ...offlinePanelScope,
   ready: Boolean(offlinePanel?.ready), error: offlinePanel?.error,
   busy: isOpeningConfirmQuotation || isPrebooking || quotationState.isConfirmingQuotation || quotationState.isWalletTopUpSubmitting || offlinePanelBusy,
   guestPending: inlineGuestPending, guestError: inlineGuestSaveError, retryGuestSave: retryInlineGuestSave,
-  leadGuest: { name: quotationState.guestDetails.name, salutation: quotationState.guestDetails.salutation },
+  leadGuest: { name: quotationState.guestDetails.name, salutation: quotationState.guestDetails.salutation, contactNo: quotationState.guestDetails.contactNo },
   setLeadGuest: patch => { quotationState.setGuestDetails(previous => ({ ...previous, ...patch })); retryInlineGuestSave(); },
   closedHost: offlinePanel?.ready && !confirmQuotationModal ? offlinePanel.host : undefined,
   register: registerOfflinePanel, unregister: unregisterOfflinePanel, update: updateOfflinePanel,
@@ -1949,7 +1946,9 @@ travelSections={{
   hideCurrentLegContent: !embeddedLeg && !currentLegVisible,
   header: {
   improveSightseeingAction: canPreviewTrip && smartAdd ? <>
-    <WholeTripAction key={smartAdd.plan} ref={tripLauncher} plan={smartAdd.plan} quote={itinerary.quoteId} />
+    <WholeTripAction key={smartAdd.plan} ref={tripLauncher} plan={smartAdd.plan} quote={itinerary.quoteId}
+      hideLauncher={roleId === USER_ROLES.ADMIN} workflow={smartAdd} onSaved={() => window.location.reload()}
+      routeForDay={day => { const matches = itinerary.days.filter(item => Number(item.dayNumber) === day); return matches.length === 1 ? Number(matches[0].id) : undefined; }} />
     {improveAction}
   </> : improveAction,
   embeddedLeg,
@@ -2005,7 +2004,7 @@ handleDownloadInvoice,
   getDisplayDistances,
   getGuestFoodPreferenceText,
   itinerary,
-          guideAssignments, readOnly: effectiveReadOnly, guideAvailability, guideAvailabilityLoading, isGuidePriceAvailableForDay, getGuideAssignmentForDay, routeNeedsRebuild, summaryStickyHeight, isRebuilding, handleRebuildRoute, handleUpdateRouteTimesDirectFromHook, openSourcePreview, openAddHotspotModal, handleWholeItineraryGuideClick, handleAddGuideClick, openGuideModal, setDeleteGuideModal, destinationHotelDisplayName: hotspotPreviewViewModel.destinationHotelDisplayName, selectedHotelMetaByRoute, selectedHotelBookings, hotelDetails, hotelsForDisplay, hotelReadOnly, openDeleteHotspotModal, openAddActivityModal, openGalleryModal, openVideoModal, openDeleteActivityModal, toImgSrc, isAttractionCoveredByGuide, requestHotelListChange: hotelWorkflowState.requestHotelListChange, setRoomSelectionModal, toast, extractTravelFromToFromText, extractTravelToFromText },
+          guideAssignments, readOnly: effectiveReadOnly, routeTimeReadOnly, guideAvailability, guideAvailabilityLoading, isGuidePriceAvailableForDay, getGuideAssignmentForDay, routeNeedsRebuild, summaryStickyHeight, isRebuilding, handleRebuildRoute, handleUpdateRouteTimesDirectFromHook, openSourcePreview, openAddHotspotModal, handleWholeItineraryGuideClick, handleAddGuideClick, openGuideModal, setDeleteGuideModal, destinationHotelDisplayName: hotspotPreviewViewModel.destinationHotelDisplayName, selectedHotelMetaByRoute, selectedHotelBookings, hotelDetails, hotelsForDisplay, hotelReadOnly, openDeleteHotspotModal, openAddActivityModal, openGalleryModal, openVideoModal, openDeleteActivityModal, toImgSrc, isAttractionCoveredByGuide, requestHotelListChange: hotelWorkflowState.requestHotelListChange, setRoomSelectionModal, toast, extractTravelFromToFromText, extractTravelToFromText },
         specialInstructionsText,
         earlyArrivalPreferenceMessage,
         transportEarlyArrivalDialog: {
@@ -2025,7 +2024,7 @@ handleDownloadInvoice,
         // by Reset/check-availability. hotelsForDisplay is intentionally
         // reduced for the itinerary summary and can collapse a continuous
         // stay to its first night.
-        hotelList: { loadOfflineBookingHotelDetails: !isConfirmedItinerary && quoteId ? () => fetchCompleteHotelDetails(quoteId) : undefined, anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "", hotelListRef, summaryStickyHeight, hotels: hotelDetails?.hotels?.length ? hotelDetails.hotels : hotelsForDisplay, restrictedHotels: hotelDetails?.restrictedHotels || [], hotelTabs: hotelDetails?.hotelTabs || [], hotelSelectionState: hotelDetails?.hotelSelectionState || [], hotelIndex: hotelDetails?.hotelIndex || [], hotelRatesVisible: Boolean(hotelDetails?.hotelRatesVisible), showHotelMargins: Boolean(hotelDetails?.showHotelMargins), roomCount: Number(itinerary.roomCount || 1), adultCount: Number(itinerary.adults || 2), childCount: Number(itinerary.children || 0), infantCount: Number(itinerary.infants || 0), guestNationality: String(quotationState.guestDetails.nationality || 'IN'), extraBedCount: Number(itinerary.extraBed || 0), childWithBedCount: Number(itinerary.childWithBed || 0), childWithoutBedCount: Number(itinerary.childWithoutBed || 0), onToggleHotelRates: setClipboardRatesVisible, quoteId: quoteId!, planId: itinerary.planId, hotelHoldRequests: holdRequests, onRefreshHotelHoldRequests: refreshHoldRequests, onViewHotelVoucher: handleCreateVoucher, onCancelHotelHold: cancelHotelHold,
+        hotelList: { isHotelOnly: Number(itineraryPreference) === 1, loadOfflineBookingHotelDetails: !isConfirmedItinerary && quoteId ? () => fetchCompleteHotelDetails(quoteId) : undefined, anchorPrefix: embeddedLeg ? `leg-${itinerary.planId}-` : "", hotelListRef, summaryStickyHeight, hotels: hotelDetails?.hotels?.length ? hotelDetails.hotels : hotelsForDisplay, restrictedHotels: hotelDetails?.restrictedHotels || [], hotelTabs: hotelDetails?.hotelTabs || [], hotelSelectionState: hotelDetails?.hotelSelectionState || [], hotelIndex: hotelDetails?.hotelIndex || [], hotelRatesVisible: Boolean(hotelDetails?.hotelRatesVisible), showHotelMargins: Boolean(hotelDetails?.showHotelMargins), roomCount: Number(itinerary.roomCount || 1), adultCount: Number(itinerary.adults || 2), childCount: Number(itinerary.children || 0), infantCount: Number(itinerary.infants || 0), guestNationality: String(quotationState.guestDetails.nationality || 'IN'), extraBedCount: Number(itinerary.extraBed || 0), childWithBedCount: Number(itinerary.childWithBed || 0), childWithoutBedCount: Number(itinerary.childWithoutBed || 0), onToggleHotelRates: setClipboardRatesVisible, quoteId: quoteId!, planId: itinerary.planId, hotelHoldRequests: holdRequests, onRefreshHotelHoldRequests: refreshHoldRequests, onViewHotelVoucher: handleCreateVoucher, onCancelHotelHold: cancelHotelHold,
             hotelChangeRequest: hotelWorkflowState.hotelChangeRequest,
             onHotelChangeRequestHandled: () => hotelWorkflowState.setHotelChangeRequest(null),
             onHotelChangeDialogClosed: handleHotelChangeDialogClosed,
@@ -2209,6 +2208,7 @@ onBackToTop: () =>
           setConfirmQuotationModal(open);
         },
         ...quotationDialogProps,
+        onlineHotelCheckout: itinerary.onlineHotelCheckout,
         offlineBookingScope: {
           planId: Number(itinerary.planId || 0),
           groupType: Number(activeHotelGroupType || itinerary.selectedHotelGroupType || hotelDetails?.hotelTabs?.[0]?.groupType || 0),

@@ -45,6 +45,7 @@ export const VendorStepPermitCost: React.FC<Props> = ({
   const [entriesPerPage] = useState(10);
   const [searchText, setSearchText] = useState("");
   const [isAddMode, setIsAddMode] = useState(false);
+  const [editingVehicleTypeId, setEditingVehicleTypeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingRow, setDeletingRow] = useState<PermitRow | null>(null);
@@ -216,6 +217,7 @@ const permitStateListRef = useRef<HTMLDivElement | null>(null);
   };
 
   const resetPermitEditor = () => {
+    setEditingVehicleTypeId(null);
     setPermitForm({ vehicleType: "", state: "" });
     setDestinationCosts({});
     setIsAddMode(false);
@@ -244,10 +246,26 @@ const permitVehicleTypeOptions = useMemo(() => {
     driverCostVehicleTypeIds.map((id) => String(id))
   );
 
-  return vehicleTypeOptions.filter((option) =>
-    configuredIds.has(String(option.id))
+  const savedPermitVehicleTypeIds = new Set(
+    rows.map((row) => String(row.vehicleTypeId))
   );
-}, [vehicleTypeOptions, driverCostVehicleTypeIds]);
+
+  return vehicleTypeOptions.filter((option) => {
+    const id = String(option.id);
+
+    if (editingVehicleTypeId === id) return true;
+
+    return (
+      configuredIds.has(id) &&
+      !savedPermitVehicleTypeIds.has(id)
+    );
+  });
+}, [
+  vehicleTypeOptions,
+  driverCostVehicleTypeIds,
+  rows,
+  editingVehicleTypeId,
+]);
 
 const selectedVehicleTypeLabel =
   permitVehicleTypeOptions.find(
@@ -421,7 +439,19 @@ const handlePermitStateKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
 };
 
   const handleSavePermit = async () => {
-    if (!vendorId) return;
+    if (!vendorId || loading || saving) return;
+
+    if (!permitVehicleTypeOptions.some(
+      (option) => String(option.id) === permitForm.vehicleType
+    )) {
+      toast.error("Please select an available vehicle type");
+      return;
+    }
+
+    if (!permitForm.state) {
+      toast.error("Please select a source state");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -455,6 +485,7 @@ const handlePermitStateKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
   };
 
   const handleEdit = (row: PermitRow) => {
+    setEditingVehicleTypeId(String(row.vehicleTypeId));
     setPermitForm({
       vehicleType: String(row.vehicleTypeId),
       state: String(row.sourceStateId),
@@ -508,11 +539,13 @@ const handlePermitStateKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
             type="button"
             className="bg-purple-100 px-5 text-sm font-semibold text-purple-700 hover:bg-purple-200"
             onClick={() => {
+              setEditingVehicleTypeId(null);
+              setVehicleTypeSearchText("");
               setPermitForm({ vehicleType: "", state: "" });
               setDestinationCosts({});
               setIsAddMode(true);
             }}
-            disabled={!vendorId}
+            disabled={!vendorId || loading || saving}
           >
             + Add Permit Cost
           </Button>
@@ -755,7 +788,9 @@ const handlePermitStateKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
             })
           ) : (
             <div className="px-3 py-3 text-sm text-gray-500">
-              No vehicle types found
+              {permitVehicleTypeOptions.length === 0
+                ? "No available vehicle types"
+                : "No matching vehicle types"}
             </div>
           )}
         </div>

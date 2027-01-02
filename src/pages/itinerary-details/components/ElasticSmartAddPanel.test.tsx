@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from "react-router-dom";
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { elasticSmartAdd } from '@/services/elasticSmartAdd';
@@ -56,8 +57,8 @@ function showPanel(options: ElasticPreviewResponse['options'], extra: Partial<El
     expiresAt: expiresAt(), reasons: [], checks: { states: 2, evaluated: 2, cached: 0 }, ...extra,
   });
   const commitElastic = vi.fn();
-  render(<Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
-    workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic, elasticUsage: true }} /></DialogContent></Dialog>);
+  render(<MemoryRouter><Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={1} close={vi.fn()}
+    workflow={{ plan: 12, busy: false, undo: undefined, commit: vi.fn(), commitElastic, elasticUsage: true }} /></DialogContent></Dialog></MemoryRouter>);
   return commitElastic;
 }
 
@@ -93,7 +94,7 @@ it('opens the clicked option map in a separate popup and preserves the selected 
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(within(first).getByRole('radio')).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Review Selected Plan' }));
-  expect(await screen.findByRole('button', { name: 'Show map for Day 1' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Show map for Day 1' })).toBeVisible());
   expect(screen.queryByRole('figure', { name: 'Proposed route map' })).toBeNull();
 });
 
@@ -108,7 +109,7 @@ it('shows the verified extra-night route in the sidebar even when the current-ho
   fireEvent.click(extraNight.getByRole('radio'));
   expect(within(sidebar).getByText('Preview revised routes')).toBeVisible();
   fireEvent.click(extraNight.getByRole('button', { name: 'Add 1 Night', exact: true }));
-  const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
+  expect(screen.queryByRole('dialog', { name: 'Route Details' })).toBeNull();
   expect(within(sidebar).getByText('Checking the extra-night route')).toBeInTheDocument();
   finish({
     fingerprint: 'verified', from: '2026-12-20', oldEnd: '2026-12-21',
@@ -124,15 +125,14 @@ it('shows the verified extra-night route in the sidebar even when the current-ho
       { ...today, day: 3, date: '2026-12-22', pickup: 'Munnar Hotel', destination: 'Cochin Airport', arrival: 895 },
     ],
   });
-  await details.findByRole('button', { name: 'View Plan (Timeline & Map)' });
-  expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeInTheDocument();
-  fireEvent.click(details.getByRole('button', { name: 'Back to Options' }));
-  expect(within(sidebar).getByText('Verified route · Needs your approval')).toBeVisible();
-  expect(within(sidebar).getByText('Requests included · 1 of 1')).toBeVisible();
-  expect(within(sidebar).getByText('Munnar Hotel → Munnar Hotel')).toBeVisible();
-  expect(within(sidebar).getByText('Munnar Hotel → Cochin Airport')).toBeVisible();
-  expect(within(sidebar).getByText('22 Dec 2026 · Arrival 14:55')).toBeVisible();
-  expect(within(sidebar).queryByText('No route found')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', {name: 'Back to Options'}));
+  const restored = await screen.findByRole('complementary', {name:'Route feasibility and changes'});
+  expect(within(restored).getByText('Verified route · Needs your approval')).toBeVisible();
+  expect(within(restored).getByText('Requests included · 1 of 1')).toBeVisible();
+  expect(within(restored).getByText('Munnar Hotel → Munnar Hotel')).toBeVisible();
+  expect(within(restored).getByText('Munnar Hotel → Cochin Airport')).toBeVisible();
+  expect(within(restored).getByText('22 Dec 2026 · Arrival 14:55')).toBeVisible();
+  expect(within(restored).queryByText('No route found')).toBeNull();
   expect(commit).not.toHaveBeenCalled();
 });
 
@@ -144,9 +144,8 @@ it('shows the extra-night check failure without losing the ordinary route eviden
   expect(await within(sidebar).findByText('Feasible')).toBeVisible();
   const extraNight = within(screen.getByRole('region', { name: /Option 3/ }));
   fireEvent.click(extraNight.getByRole('button', { name: 'Add 1 Night', exact: true }));
-  const details = within(await screen.findByRole('dialog', { name: 'Route Details' }));
-  await details.findByText('The selected room is unavailable.');
-  fireEvent.click(details.getByRole('button', { name: 'Back to Options' }));
+  expect(screen.queryByRole('dialog', { name: 'Route Details' })).toBeNull();
+  expect(await extraNight.findByRole('alert')).toHaveTextContent('The selected room is unavailable.');
   expect(within(sidebar).getByText('Option 3 unavailable')).toBeVisible();
   expect(within(sidebar).getByText('The selected room is unavailable.')).toBeVisible();
   expect(within(sidebar).queryByText('Feasible')).toBeNull();
@@ -183,12 +182,12 @@ it('shows a rejected request’s actual gap and detour, and allows reopening aft
   expect(within(figure).getByText('Photo View Point', { selector: 'svg text', exact: true })).toBeVisible();
   const requestedStop = within(figure).getByRole('group', { name: 'Requested detour stop' });
   expect(within(requestedStop).getByText('Photo View Point', { exact: true })).toBeVisible();
-  expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
+  expect(within(popup).getByText('Airport', { exact: true, selector: 'p' })).toBeVisible();
   fireEvent.click(within(popup).getByRole('button', { name: 'Zoom to detour' }));
-  expect(within(popup).queryByText('Airport', { exact: true })).toBeNull();
+  expect(within(popup).queryByText('Airport', { exact: true, selector: 'p' })).toBeNull();
   expect(within(figure).getByText('Photo View Point', { selector: 'svg text', exact: true })).toBeVisible();
   fireEvent.click(within(popup).getByRole('button', { name: 'Show whole route' }));
-  expect(within(popup).getByText('Airport', { exact: true })).toBeVisible();
+  expect(within(popup).getByText('Airport', { exact: true, selector: 'p' })).toBeVisible();
   expect(elasticSmartAdd.detour).toHaveBeenCalledWith(12, 22, 'preview', 22, 10, expect.any(AbortSignal));
   fireEvent.click(within(popup).getByRole('button', { name: 'Close map' }));
   expect(screen.queryByRole('dialog', { name: /Why it doesn’t fit/ })).toBeNull();
@@ -231,7 +230,7 @@ it('names the saved visit restored by Option 2 and opens a review before any sav
   const option = within(await screen.findByRole('region', { name: /Option 2/ }));
   expect((await option.findByText('Restored from Option 1:')).parentElement).toHaveTextContent('Museum');
   fireEvent.click(option.getByRole('button', { name: 'Apply New Timing' }));
-  expect(await screen.findByRole('heading', { name: 'Finalized Timeline' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Finalized Timeline' })).toBeVisible());
   expect(elasticSmartAdd.review).toHaveBeenCalledWith(12, 22, 'early', expect.anything(), expect.any(AbortSignal));
   expect(commit).not.toHaveBeenCalled();
 });

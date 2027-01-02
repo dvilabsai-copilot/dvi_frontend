@@ -10,8 +10,14 @@ const duration = (m: number) => (m < 0 ? "−" : "") + Math.floor(Math.abs(m) / 
 const distance = (km: number | null) => km == null ? "—" : km.toFixed(2) + " km";
 const money = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR" });
 
-function SavedMap({ plan, route }: { plan: number; route: number }) {
-  const [shown, setShown] = useState(false);
+export function SavedMap({
+  plan, route, initiallyShown = false, hideToggle = false
+}: {
+  plan: number;
+  route: number;
+  initiallyShown?: boolean; hideToggle?: boolean;
+}) {
+  const [shown, setShown] = useState(initiallyShown);
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<Awaited<ReturnType<typeof elasticSmartAdd.savedMap>>>();
   const [failed, setFailed] = useState(false);
@@ -28,7 +34,7 @@ function SavedMap({ plan, route }: { plan: number; route: number }) {
     return () => controller.abort();
   }, [plan, route, shown, attempt]);
   return <>
-    <Button variant="outline" aria-expanded={shown} onClick={()=>setShown(!shown)}>{shown?'Hide map':'Show map'}</Button>
+    {!hideToggle && <Button variant="outline" aria-expanded={shown} onClick={()=>setShown(!shown)}>{shown?'Hide map':'Show map'}</Button>}
     {shown && (failed ? <Button variant="link" onClick={()=>retry(n=>n+1)}>Map unavailable. Retry</Button> :
       result?.routeId === route ? <ProposedRouteMap saved expanded stops={result.stops} roads={result.roads}
         mapId={'saved-'+route} clock={clock} onRetry={()=>retry(n=>n+1)} /> : <span role="status">Loading route…</span>)}
@@ -75,7 +81,7 @@ export function SmartAddTimeline({ savedMap, dayNumber, before, review, reload, 
     {showCosts && after && before.entry != null && after.entry != null && before.parking != null && after.parking != null &&
       <p className="rounded-lg border p-2 text-xs">Entry {money(before.entry)} → {money(after.entry)} · Parking {money(before.parking)} → {money(after.parking)}</p>}
     {!mapShown && map && !!after?.mapStops?.length && <ProposedRouteMap expanded stops={after.mapStops} selectedIds={additions} roads={review?.roads} onRetry={reload} clock={clock} />}
-    {!after && savedMap && <SavedMap key={savedMap.route} {...savedMap}/>}
+    {!after && savedMap && <SavedMap key={savedMap.route} {...savedMap} initiallyShown={mapShown}/>}
     {day.warnings.map(w => <p className="text-xs text-amber-900" key={w}>{w}</p>)}
     {after && <details><summary className="cursor-pointer text-sm font-medium text-violet-800">Saved timeline · {distance(previous)}</summary>
       <Rows day={before} /></details>}

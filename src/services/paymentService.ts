@@ -18,10 +18,10 @@ export interface VerifyPaymentData {
 }
 
 export const paymentService = {
-  createWalletTopupOrder: async (amountInInr: number): Promise<CreateOrderResponse> => {
+  createWalletTopupOrder: async (amountInInr: number, agentId?: number, planId?: number): Promise<CreateOrderResponse> => {
     return api('/payments/razorpay/wallet-topup/create-order', {
       method: 'POST',
-      body: { amountInInr },
+      body: { amountInInr, ...(agentId !== undefined ? { agentId } : {}), ...(planId !== undefined ? { planId } : {}) },
     });
   },
 

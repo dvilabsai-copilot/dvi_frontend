@@ -33,7 +33,7 @@ const makeDay = (
   ],
 });
 
-describe("SCRUM-447 Day 1 hotel check-in display", () => {
+describe("Hotel check-in on non-final itinerary days", () => {
   it("handles 11 PM arrival and 3 AM check-in", () => {
     const day = makeDay(
       "11:00 PM",
@@ -41,7 +41,7 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       "03:00 AM",
     );
 
-    expect(getDayOneHotelCheckinDisplay(day)).toEqual({
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toEqual({
       time: "03:00 AM",
       nextDay: true,
     });
@@ -54,7 +54,7 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       "03:00 AM",
     );
 
-    expect(getDayOneHotelCheckinDisplay(day)).toEqual({
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toEqual({
       time: "03:00 AM",
       nextDay: true,
     });
@@ -67,7 +67,7 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       "11:00 AM",
     );
 
-    expect(getDayOneHotelCheckinDisplay(day)).toEqual({
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toEqual({
       time: "11:00 AM",
       nextDay: false,
     });
@@ -80,7 +80,7 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       "12:00 AM",
     );
 
-    expect(getDayOneHotelCheckinDisplay(day)).toEqual({
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toEqual({
       time: "12:00 AM",
       nextDay: true,
     });
@@ -97,7 +97,7 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       (segment) => segment.type !== "checkin",
     );
 
-    expect(getDayOneHotelCheckinDisplay(day)).toBeNull();
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toBeNull();
   });
 
   it("does not display an invalid check-in time", () => {
@@ -107,7 +107,7 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       "invalid",
     );
 
-    expect(getDayOneHotelCheckinDisplay(day)).toBeNull();
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toBeNull();
   });
 
   it("does not claim next day for inconsistent travel times", () => {
@@ -117,7 +117,7 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       "08:00 PM",
     );
 
-    expect(getDayOneHotelCheckinDisplay(day)).toEqual({
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toEqual({
       time: "08:00 PM",
       nextDay: false,
     });
@@ -137,13 +137,13 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       time: "10:00 PM",
     });
 
-    expect(getDayOneHotelCheckinDisplay(day)).toEqual({
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toEqual({
       time: "03:00 AM",
       nextDay: true,
     });
   });
 
-  it("does not display check-in information on Day 2", () => {
+  it("displays Day 2's own check-in time", () => {
     const day = makeDay(
       "11:00 PM",
       "12:00 AM - 03:00 AM",
@@ -152,7 +152,21 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
 
     day.dayNumber = 2;
 
-    expect(getDayOneHotelCheckinDisplay(day)).toBeNull();
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toEqual({
+      time: "03:00 AM",
+      nextDay: true,
+    });
+  });
+
+  it("does not display a final-day check-in", () => {
+    const day = makeDay("08:00 AM", "09:00 AM - 11:00 AM", "11:00 AM");
+    day.dayNumber = 4;
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toBeNull();
+  });
+
+  it("does not display a check-in on a single-day itinerary", () => {
+    const day = makeDay("08:00 AM", "09:00 AM - 11:00 AM", "11:00 AM");
+    expect(getDayOneHotelCheckinDisplay(day, 1)).toBeNull();
   });
 
   it("does not use a nonterminal hotel check-in", () => {
@@ -168,6 +182,6 @@ describe("SCRUM-447 Day 1 hotel check-in display", () => {
       time: "04:00 AM",
     });
 
-    expect(getDayOneHotelCheckinDisplay(day)).toBeNull();
+    expect(getDayOneHotelCheckinDisplay(day, 4)).toBeNull();
   });
 });

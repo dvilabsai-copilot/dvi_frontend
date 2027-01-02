@@ -24,6 +24,7 @@ type ItineraryDaysContext = {
   requestHotelListChange: (routeId: number, routeDate: string) => void;
   guideAssignments: ItineraryGuideAssignment[];
   readOnly: boolean;
+  routeTimeReadOnly?: boolean;
   guideAvailability: unknown;
   guideAvailabilityLoading: boolean;
   isGuidePriceAvailableForDay: (day: DayRecord) => boolean;
@@ -47,6 +48,7 @@ export function ItineraryDaysSection({ context }: ItineraryDaysSectionProps) {
     itinerary,
     guideAssignments,
     readOnly,
+    routeTimeReadOnly = readOnly,
     guideAvailability,
     guideAvailabilityLoading,
     isGuidePriceAvailableForDay,
@@ -168,7 +170,7 @@ const canShowGuideActionButton =
   dayDisplayOffset, anchorPrefix: context.anchorPrefix, smartAdd: context.smartAdd,
   handleUpdateRouteTimesDirect: handleUpdateRouteTimesDirectFromHook,
               canShowGuideActionButton, openSourcePreview, canShowAddHotspotButton, openAddHotspotModal, addHotspotCta, addHotspotLocationName,
-              readOnly, isWholeItineraryGuideMode, handleWholeItineraryGuideClick, handleAddGuideClick, currentGuideAssignment, guestFoodPreferenceText,
+              readOnly, routeTimeReadOnly, isWholeItineraryGuideMode, handleWholeItineraryGuideClick, handleAddGuideClick, currentGuideAssignment, guestFoodPreferenceText,
               intercityDistance, openGuideModal, setDeleteGuideModal,
             }} />
             <Card className="border border-[#e5d9f2] bg-white">

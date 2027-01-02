@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Loader2, RefreshCw, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -17,7 +18,23 @@ export function SmartAddAction({
   day: number;
   disabled: boolean;
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [returnSearch, setReturnSearch] = useState('');
+  const [createdHotspotId, setCreatedHotspotId] = useState<number>();
+  const restore = (location.state as { dviSmartAddRestore?: {
+    planId: number; routeId: number; searchQuery: string; hotspotName?: string; createdId?: number;
+  }} | null)?.dviSmartAddRestore;
+  useEffect(() => {
+    if (!restore || restore.planId !== workflow.plan || restore.routeId !== route) return;
+    setReturnSearch(restore.hotspotName || restore.searchQuery || '');
+    setCreatedHotspotId(restore.createdId);
+    setOpen(true);
+    const state = { ...(location.state ?? {}) };
+    delete state.dviSmartAddRestore;
+    navigate(location.pathname + location.search, { replace: true, state });
+  }, [restore, workflow.plan, route, location.pathname, location.search, location.state, navigate]);
   const close = () => setOpen(false);
   const addButton = useRef<HTMLButtonElement>(null);
   function restoreFocus(event: Event) {
@@ -33,7 +50,7 @@ export function SmartAddAction({
         ref={addButton}
         data-smart-add-launcher
         disabled={disabled || workflow.busy}
-        onClick={() => setOpen(true)}
+        onClick={() => { setReturnSearch(''); setCreatedHotspotId(undefined); setOpen(true); }}
       >
         <Sparkles className="mr-2 h-4 w-4" />
         AI Smart Add
@@ -64,6 +81,9 @@ export function SmartAddAction({
                 day={day}
                 close={close}
                 workflow={workflow}
+                initialWorkspace
+                initialSearch={returnSearch}
+                createdHotspotId={createdHotspotId}
               />
             </DialogContent>
           ) : (

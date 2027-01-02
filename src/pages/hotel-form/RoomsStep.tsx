@@ -1,5 +1,7 @@
 // FILE: src/pages/hotel-form/RoomsStep.tsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { getAuthenticatedRoleId } from "@/services/accessControl";
+import { USER_ROLES } from "@/constants/systemRoles";
 import { CheckCircle2, X } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { RoomForm } from "./HotelForm";
@@ -117,6 +119,12 @@ export default function RoomsStep({
   onNext: () => void;
 }) {
   const qc = useQueryClient();
+  // OPERATION_HOTEL_DRAFT_PROTECTION: preserve edits during background refresh for Operation staff.
+  const preserveOperationDraft = getAuthenticatedRoleId() === USER_ROLES.OPERATION;
+  const operationDraftQueryOptions = preserveOperationDraft
+    ? { refetchOnWindowFocus: false, refetchOnReconnect: false }
+    : {};
+  const dirtyHotelIdRef = useRef<string | null>(null);
   const [rows, setRows] = useState<RoomForm[]>([]);
   const initialRowsRef = useRef<any[]>([]);
   const [validationError, setValidationError] = useState<string>("");
@@ -176,13 +184,13 @@ export default function RoomsStep({
 
   /* ========= GST Percentages ========= */
   const { data: gstPercentsRaw = [] } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["gstPercentages-room"],
     queryFn: () =>
       api
         .apiGetFirst([
+          "/api/v1/hotels/meta/gst/percentages",
           "/api/v1/meta/gst/percentages",
-          "/api/v1/gst/percentages",
-          "/api/v1/meta/gst/percents",
         ])
         .catch(() => [
           { id: 4, name: "5%", value: 5 },
@@ -237,6 +245,7 @@ export default function RoomsStep({
   }, [hotelId]);
 
   const { data: roomTypesRaw = [] } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-room-types", hid, useStaticOnly],
     enabled: !useStaticOnly,
     queryFn: async () => {
@@ -280,6 +289,7 @@ export default function RoomsStep({
 
   /* ========= Inbuilt Amenities ========= */
   const { data: inbuiltAmenities = [] } = useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["inbuilt-amenities-room"],
     queryFn: () =>
       api
@@ -312,6 +322,7 @@ export default function RoomsStep({
 
   /* ========= Load existing rooms ========= */
   useQuery({
+    ...operationDraftQueryOptions,
     queryKey: ["hotel-rooms", hotelId],
     enabled: !!hotelId,
     queryFn: async () => {
@@ -396,6 +407,7 @@ export default function RoomsStep({
       });
 
       const effectiveRows = mapped.length ? mapped : [defaultRow];
+      if (preserveOperationDraft && dirtyHotelIdRef.current === hotelId) return mapped;
       setRows(effectiveRows);
       initialRowsRef.current = effectiveRows.map((r) => comparableRow(r));
       return mapped;
@@ -404,6 +416,7 @@ export default function RoomsStep({
 
   /* ========= Handlers ========= */
   const handleChange = (i: number, field: keyof RoomForm, value: any) => {
+    if (preserveOperationDraft) dirtyHotelIdRef.current = hotelId;
     setValidationError("");
     setStatusMessage("");
     setStatusKind("");
@@ -416,7 +429,8 @@ export default function RoomsStep({
     });
   };
 
-  const addRow = () =>
+  const addRow = () => {
+    if (preserveOperationDraft) dirtyHotelIdRef.current = hotelId;
     setRows((p) => {
       const nextIndex = p.length;
       const refCode = generateRoomRefCode(hotelId ?? "", nextIndex);
@@ -425,6 +439,7 @@ export default function RoomsStep({
         { ...(defaultRow as any), room_ref_code: refCode } as RoomForm,
       ];
     });
+  };
 
   const getPersistedRoomId = (row: any): number | null => {
     const raw = row?.room_ID ?? row?.room_id;
@@ -433,6 +448,7 @@ export default function RoomsStep({
   };
 
   const removeRowLocal = (target: { index: number; roomId: number | null }) => {
+    if (preserveOperationDraft && !target.roomId) dirtyHotelIdRef.current = hotelId;
     setRows((prev) => {
       let next: RoomForm[];
 
