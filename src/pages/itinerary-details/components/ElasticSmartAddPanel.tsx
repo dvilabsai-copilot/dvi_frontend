@@ -19,7 +19,7 @@ import { ProposedRouteMap } from './ProposedRouteMap';
 import { routeMap } from '../utils/elasticRouteMap';
 import { ElasticExactReview, DayRouteSummary, MapBoundary } from './ElasticExactReview';
 import { SavedMap } from './SmartAddTimeline';
-import { elasticSmartAdd } from '@/services/elasticSmartAdd';
+import { elasticSmartAdd, type ElasticOpen } from '@/services/elasticSmartAdd';
 import type {
   ElasticConfirmInput,
   ElasticReviewResponse,
@@ -94,12 +94,12 @@ function SmartAddLoadingSkeleton({ catalogue = false }: { catalogue?: boolean })
 }
 
 export function ElasticSmartAddPanel(props: Omit<import("react").ComponentProps<typeof ElasticSmartAddDayPanel>, 'onSelectDay'>) {
-  const [active, setActive] = useState({ route: props.route, day: props.day });
+  const [active, setActive] = useState({ route: props.route, day: props.day, workspace: props.initialWorkspace, firstVisit: true });
   return <ElasticSmartAddDayPanel key={`${props.plan}/${active.route}`} {...props}
-    route={active.route} day={active.day}
-    initialSearch={active.route === props.route ? props.initialSearch : ''}
-    createdHotspotId={active.route === props.route ? props.createdHotspotId : undefined}
-    onSelectDay={(route, day) => setActive({ route, day })} />;
+    route={active.route} day={active.day} initialWorkspace={active.workspace}
+    initialSearch={active.firstVisit ? props.initialSearch : ''}
+    createdHotspotId={active.firstVisit ? props.createdHotspotId : undefined}
+    onSelectDay={(route, day) => setActive({ route, day, workspace: true, firstVisit: false })} />;
 }
 
 function ElasticSmartAddDayPanel({
@@ -242,7 +242,8 @@ function ElasticSmartAddDayPanel({
     if (!selectedPreview || !option || option.status === 'provisional' || !canInspect) return;
     const { draftId, version, stateHash, previewId } = selectedPreview;
     const { optionId } = option;
-    setCombinedReviewWorkspace(true);
+    // Full-plan reviews use the existing preview and its route, even after browsing manual day tabs.
+    if (!combinedReviewWorkspace) showTimelineDay({routeId: route, day});
     automaticReviewKey.current = previewId + "/" + optionId;
     const controller = new AbortController();
     reviewRead.current?.abort();
@@ -361,6 +362,53 @@ function ElasticSmartAddDayPanel({
   const pickRead = useRef<AbortController>();
   const [mapInitially, setMapInitially] = useState(false);
   const [combinedReviewWorkspace, setCombinedReviewWorkspace] = useState(initialWorkspace);
+  function showTimelineDay(target: { routeId: number; day: number }) {
+    if (target.routeId !== route && onSelectDay) {
+      onSelectDay(target.routeId, target.day);
+      return;
+    }
+    setVisible(target.routeId);
+    setBaselineMap(false);
+    setCombinedReviewWorkspace(true);
+  }
+  // The review can still cover a whole stay. The left catalogue in this workspace
+  // is independently scoped to the selected saved route, including server paging.
+  const separateCatalogue = combinedReviewWorkspace && editor.mode === 'stay';
+  const routeCatalogueKey = separateCatalogue && editor.draft && !editor.loading && !editor.pending && !editor.error
+    ? JSON.stringify([plan, route, editor.draft.id, editor.draft.version, editor.draft.stateHash, editor.search, editor.offset])
+    : '';
+  const [routeCatalogueResult, setRouteCatalogueResult] = useState<{key: string; result?: ElasticOpen; error?: string}>();
+  const [routeCatalogueRetry, setRouteCatalogueRetry] = useState(0);
+  useEffect(() => {
+    if (!routeCatalogueKey) return;
+    const controller = new AbortController();
+    const [planId, routeId, id, version, stateHash, search, offset] = JSON.parse(routeCatalogueKey);
+    elasticSmartAdd.open(planId, routeId, {mode: 'day', resumeId: id, search, offset}, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return;
+        if (result.mode !== 'day' || result.draft.id !== id || result.draft.version !== version || result.draft.stateHash !== stateHash)
+          throw new Error('The draft changed. Refresh to check hotspots for this day.');
+        setRouteCatalogueResult({key: routeCatalogueKey, result});
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setRouteCatalogueResult({key: routeCatalogueKey,
+          error: error instanceof Error ? error.message : 'Unable to load hotspots for this day.'});
+      });
+    return () => controller.abort();
+  }, [routeCatalogueKey, routeCatalogueRetry]);
+  const routeCatalogue = routeCatalogueResult?.key === routeCatalogueKey ? routeCatalogueResult : undefined;
+  const catalogueOpen = separateCatalogue ? routeCatalogue?.result : open?.mode === editor.mode ? open : undefined;
+  const catalogueBlocked = blocked || !catalogueOpen;
+  const catalogueItems = (catalogueOpen?.catalogue ?? []).flatMap(item => {
+    if (!combinedReviewWorkspace) return [item];
+    const availability = item.availability.filter(slot => slot.routeId === route);
+    return availability.length ? [{...item, availability, requestable: availability.some(slot => slot.requestable)}] : [];
+  });
+  useEffect(() => {
+    if (!separateCatalogue || !catalogueOpen) return;
+    setNames(old => ({...old, ...Object.fromEntries(catalogueOpen.catalogue.map(item => [item.id, item.name]))}));
+    setPhotos(old => ({...old, ...Object.fromEntries(catalogueOpen.catalogue.filter(item => item.gallery[0]).map(item => [item.id, item.gallery[0]]))}));
+  }, [separateCatalogue, catalogueOpen]);
   const automaticReviewKey = useRef<string>();
   const [photos, setPhotos] = useState<Record<number, string>>({});
   const reviewButton = useRef<HTMLButtonElement>(null);
@@ -384,21 +432,25 @@ function ElasticSmartAddDayPanel({
     const assigned = editor.draft?.placements?.[id];
     return assigned ? assigned === route : open.scopedRequestIds.includes(id) || open.catalogue.some(venue => venue.id === id);
   });
-  const otherDays = pendingIds.length - newIds.length;
+  const catalogueNewIds = separateCatalogue ? pendingIds.filter(id => {
+    const assigned = editor.draft?.placements?.[id];
+    return assigned ? assigned === route : catalogueOpen?.scopedRequestIds?.includes(id) || catalogueItems.some(item => item.id === id);
+  }) : newIds;
+  const otherDays = pendingIds.length - catalogueNewIds.length;
   const capacity = (open?.selectionLimit ?? 0) - pendingIds.length;
   useEffect(() => {
     setPicking(false);
     return () => pickRead.current?.abort();
   }, [proof?.stateHash, editor.mode]);
   async function pick(count: number, search?: string) {
-    if (!proof || blocked || editor.pending || pickRead.current) return;
+    if (!proof || catalogueBlocked || editor.pending || pickRead.current) return;
     const { draftId, ...version } = proof;
     const request = new AbortController();
     pickRead.current = request;
     setPicking(true);
     setPickMessage('');
     try {
-      const result = await elasticSmartAdd.quickPick(plan, route, draftId, { ...version, count, mode: editor.mode, search }, request.signal);
+      const result = await elasticSmartAdd.quickPick(plan, route, draftId, { ...version, count, mode: combinedReviewWorkspace ? 'day' : editor.mode, search }, request.signal);
       if (request.signal.aborted) return;
       if (result.version !== version.version || result.stateHash !== version.stateHash) throw new Error('The selection changed. Check it again.');
       if (result.venueIds.length) editor.edit(result.venueIds.map(venueId => ({ type: 'add', venueId })));
@@ -454,6 +506,8 @@ function ElasticSmartAddDayPanel({
   const fitIds = fitCurrent ? newIds.filter(id => !fitOption?.included.includes(id) &&
     (fitOption?.omitted.includes(id) || selectedPreview?.reasons.some(r => r.venueId === id))) : [];
   const schedulingConflict = !!fitCurrent && (!!selectedPreview?.blockers?.length || fitIds.length > 0);
+  const otherDayConflicts = separateCatalogue && catalogueOpen
+    ? fitIds.filter(id => !catalogueNewIds.includes(id)) : [];
   const resolvingDisabled = blocked || editor.pending || reviewing || planner.checking || !!previewExpired;
   const canCheckNight = !!nightProof && visible === route && checkedNight !== 'checking' && !workflow.busy && !reviewing;
   const requestExtraNight = () => {
@@ -540,7 +594,7 @@ function ElasticSmartAddDayPanel({
     automaticReviewKey.current = undefined;
     planner.adoptOptimization(replacementResult, optionId);
   };
-  const renderPlaceConflict = (id: number) => {
+  const renderPlaceConflict = (id: number, otherDay = false) => {
     if (!combinedReviewWorkspace || !fitIds.includes(id)) return null;
     const reason = fitOption?.omissionReasons?.find(r => r.venueId === id)?.reason ??
       selectedPreview?.reasons.find(r => r.venueId === id)?.reason ?? 'The selected route cannot include this request.';
@@ -555,8 +609,10 @@ function ElasticSmartAddDayPanel({
       <div className="sa-conflict-message" role="status"><div>
         <strong>{name(id)} cannot fit the current plan.</strong>
         <p>{explanation}</p>
-        <p>Your saved itinerary is unchanged. Review a verified replacement, check an extra night, or remove this request.</p>
-        {editor.draft?.keepAll ? <Button type="button" size="sm" variant="outline" disabled={resolvingDisabled || !open?.manualEditing} onClick={() => editor.edit([{type: 'keep-all', value: false}])}>Check possible replacements</Button> : <div className="space-y-2">
+        <p>{otherDay
+          ? 'Switch to the requested day to review alternatives, or remove this request.'
+          : 'Your saved itinerary is unchanged. Review a verified replacement, check an extra night, or remove this request.'}</p>
+        {!otherDay && (editor.draft?.keepAll ? <Button type="button" size="sm" variant="outline" disabled={resolvingDisabled || !open?.manualEditing} onClick={() => editor.edit([{type: 'keep-all', value: false}])}>Check possible replacements</Button> : <div className="space-y-2">
           {replacementChoices(id).filter((option, index, all) => all.findIndex(other => other.removed[0].rowId === option.removed[0].rowId) === index).map(option => {
             const removal = option.removed[0];
             const added = option.days.find(d => d.routeId === visible)?.stops.find(stop => stop.kind === 'visit' && stop.venueId === id);
@@ -571,23 +627,24 @@ function ElasticSmartAddDayPanel({
             replacementKey && !replacementResult ? <p role="status">Checking possible replacements…</p> :
             replacementResult && !replacementChoices(id).length ? <p>No verified single-place replacement found. {replacementResult.coverage !== 'complete' && 'The search was limited.'}</p> : null}
           {replacementResult && Date.parse(replacementResult.expiresAt) <= Date.now() && <Button type="button" variant="link" onClick={() => setReplacementAttempt(n => n + 1)}>Refresh replacements</Button>}
-        </div>}
+        </div>)}
         <div className="flex flex-wrap gap-2">
-          {canCheckNight && <Button type="button" size="sm" className="sa-primary" onClick={requestExtraNight}>Check extra night</Button>}
+          {!otherDay && canCheckNight && <Button type="button" size="sm" className="sa-primary" onClick={requestExtraNight}>Check extra night</Button>}
           <Button type="button" size="sm" variant="outline" disabled={resolvingDisabled} onClick={() => editor.edit([{type: 'remove', venueId: id}])}>Remove request</Button>
         </div>
       </div></div>
     </section>;
   };
+  const draftWarnings = open?.warnings.map(w => <p role="status" className="sa-notice" key={w}>{w}</p>);
   const catalogue = open ? (
             <aside className="sa-left" aria-label="Hotspot catalogue">
               <div className="sa-tools">
 
                 <div className="sa-catalogue-counts"><strong>
-                  {open.counts.remaining} remaining · {open.counts.selectable} available to check
+                  {catalogueOpen ? catalogueOpen.counts.remaining + ' remaining · ' + catalogueOpen.counts.selectable + ' available to check' : 'Loading day hotspots…'}
                 </strong>
                 <p>
-                  {newIds.length} of {open.selectionLimit} new places requested
+                  {catalogueNewIds.length} of {open.selectionLimit} new places requested
                 </p>
                 {otherDays > 0 && <p>{otherDays} {otherDays === 1 ? 'request' : 'requests'} for other days</p>}</div>
                 <label className="sa-search">
@@ -605,19 +662,19 @@ function ElasticSmartAddDayPanel({
                 <div className="sa-line">
                   {([3, 5] as const).map(count => (
                     <Button size="sm" key={count} variant="outline" className={count === 3 ? 'sa-primary' : undefined}
-                      disabled={blocked || !open.counts.selectable || capacity <= 0 || editor.pending || picking}
+                      disabled={catalogueBlocked || !catalogueOpen?.counts.selectable || capacity <= 0 || editor.pending || picking}
                       onClick={() => void pick(count)}>Pick {count}</Button>
                   ))}
                   <Button size="sm" variant="outline"
-                    disabled={blocked || !open.counts.selectable || capacity <= 0 || editor.pending || picking}
+                    disabled={catalogueBlocked || !catalogueOpen?.counts.selectable || capacity <= 0 || editor.pending || picking}
                     onClick={() => void pick(open.selectionLimit, editor.search)}>
                     Select up to {open.selectionLimit}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={blocked || !newIds.length || picking}
-                    onClick={() => editor.edit(newIds.map((venueId) => ({ type: 'remove', venueId })))}
+                    disabled={catalogueBlocked || !catalogueNewIds.length || picking}
+                    onClick={() => editor.edit(catalogueNewIds.map((venueId) => ({ type: 'remove', venueId })))}
                   >
                     Clear
                   </Button>
@@ -628,15 +685,16 @@ function ElasticSmartAddDayPanel({
                 <p>Available to check means a visit can be requested. A route still needs to fit the opening hours, road times and saved commitments.</p>
               </details>
               {(picking || pickMessage) && <p role="status">{picking ? 'Checking groups of places…' : pickMessage}</p>}
-              {open.catalogue.map(item => (
+              {separateCatalogue && !catalogueOpen && (routeCatalogue?.error ? <p role="alert">{routeCatalogue.error} <Button type="button" size="sm" variant="outline" onClick={() => { setRouteCatalogueResult(undefined); editor.refreshPreviewDraft(); setRouteCatalogueRetry(n => n + 1); }}>Retry</Button></p> : <SmartAddLoadingSkeleton catalogue />)}
+              {catalogueItems.map(item => (
                 <div key={item.id} className="sa-place-entry" data-place-id={item.id}>
                   <Venue
                   key={item.id}
                   item={item}
                   {...elasticCatalogueCheckbox({
-                    selected: selected.includes(item.id), newRequest: newIds.includes(item.id),
+                    selected: selected.includes(item.id), newRequest: catalogueNewIds.includes(item.id),
                     confirmed: confirmed.includes(item.id), savedInScope: labels.existing.includes(item.id),
-                    keepAll: !!editor.draft?.keepAll, blocked: blocked || picking,
+                    keepAll: !!editor.draft?.keepAll, blocked: catalogueBlocked || picking,
                     requestable: item.requestable, capacity,
                   })}
                   toggle={() => editor.toggle(item.id)}
@@ -644,14 +702,14 @@ function ElasticSmartAddDayPanel({
                   {renderPlaceConflict(item.id)}
                 </div>
               ))}
-              {combinedReviewWorkspace && fitIds.some(id => !open.catalogue.some(item => item.id === id)) &&
+              {combinedReviewWorkspace && fitIds.some(id => catalogueNewIds.includes(id) && !catalogueItems.some(item => item.id === id)) &&
                 <section className="sa-offpage-issues" aria-label="Selected places outside this list">
-                  {fitIds.filter(id => !open.catalogue.some(item => item.id === id)).map(id =>
+                  {fitIds.filter(id => catalogueNewIds.includes(id) && !catalogueItems.some(item => item.id === id)).map(id =>
                     <div key={id} data-place-id={id}>{renderPlaceConflict(id)}</div>)}
                 </section>}
 
-              {!open.catalogue.length && <p>No places found.</p>}
-              {!open.catalogue.length && !editor.loading && (
+              {catalogueOpen && !catalogueItems.length && <p>No places found.</p>}
+              {catalogueOpen && !catalogueItems.length && !editor.loading && (
                 <Button type="button" variant="outline" disabled={blocked || editor.pending}
                   onClick={() => navigate('/hotspots/new', { state: { dviSmartAddReturn: {
                     returnTo: location.pathname + location.search, planId: plan, routeId: route,
@@ -660,22 +718,22 @@ function ElasticSmartAddDayPanel({
                   <Plus className="mr-2 h-4 w-4" /> Add Hotspot
                 </Button>
               )}
-              {createdHotspotId && !editor.loading && !open.catalogue.some(item => item.id === createdHotspotId) && (
+              {catalogueOpen && createdHotspotId && !editor.loading && !catalogueItems.some(item => item.id === createdHotspotId) && (
                 <p role="status">The saved hotspot is not available for this day yet. Check its location and opening hours, then reopen Smart Add.</p>
               )}
-              {open.paging.total > open.paging.limit && (
+              {catalogueOpen && catalogueOpen.paging.total > catalogueOpen.paging.limit && (
                 <div className="sa-line">
                   <Button
                     variant="outline"
                     disabled={!editor.offset || blocked || editor.pending}
-                    onClick={() => editor.setOffset(Math.max(0, editor.offset - open.paging.limit))}
+                    onClick={() => editor.setOffset(Math.max(0, editor.offset - catalogueOpen.paging.limit))}
                   >
                     Previous page
                   </Button>
                   <Button
                     variant="outline"
-                    disabled={blocked || editor.pending || editor.offset + open.paging.limit >= open.paging.total}
-                    onClick={() => editor.setOffset(editor.offset + open.paging.limit)}
+                    disabled={blocked || editor.pending || editor.offset + catalogueOpen.paging.limit >= catalogueOpen.paging.total}
+                    onClick={() => editor.setOffset(editor.offset + catalogueOpen.paging.limit)}
                   >
                     Add More Places
                   </Button>
@@ -792,7 +850,7 @@ function ElasticSmartAddDayPanel({
           </header>
 
           <nav className="sa-opt-days" aria-label="Review days">
-            {(workflow.itineraryDays?.length ? workflow.itineraryDays : days.length ? days : exact?.days ?? selectedOption?.days ?? []).map(d => <Button key={d.routeId} variant="outline" aria-pressed={visible === d.routeId} disabled={Boolean(editor.pending || editor.discarding || reviewing || workflow.busy)} onClick={() => { if (d.routeId !== route && onSelectDay) { onSelectDay(d.routeId, d.day); return; } setVisible(d.routeId); setBaselineMap(false); }}><span className="sa-day-heading"><strong>Day {d.day}</strong><small>{dateLabel(d.date?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1'))}</small></span><small>{d.pickup} → {d.destination}</small></Button>)}
+            {(workflow.itineraryDays?.length ? workflow.itineraryDays : days.length ? days : exact?.days ?? selectedOption?.days ?? []).map(d => <Button key={d.routeId} variant="outline" aria-label={'Day ' + d.day + ' · ' + (dateLabel(d.date?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1')) ?? '') + ' · ' + d.pickup + ' → ' + d.destination} aria-pressed={visible === d.routeId} disabled={Boolean(editor.pending || editor.discarding || reviewing || workflow.busy)} onClick={() => showTimelineDay(d)}><span className="sa-day-heading"><strong>Day {d.day}</strong><small>{dateLabel(d.date?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1'))}</small></span><small>{d.pickup} → {d.destination}</small></Button>)}
           </nav>
           <div className="sa-combined-body">
             {catalogue ?? (
@@ -802,6 +860,13 @@ function ElasticSmartAddDayPanel({
             )}
 
             <div className="sa-combined-main">
+              {draftWarnings}
+              {otherDayConflicts.length > 0 && (
+                <section className="sa-notice" aria-label="Conflicts on other days">
+                  <strong>Resolve these requests on other days before applying the plan.</strong>
+                  {otherDayConflicts.map(id => <div key={id}>{renderPlaceConflict(id, true)}</div>)}
+                </section>
+              )}
 {checkedNight === 'checking' && <p role="status">Checking revised dates, opening hours and travel times…</p>}
 {checkedNight && checkedNight !== 'checking' && 'reason' in checkedNight && <p role="alert" className="text-sm text-red-800">{checkedNight.reason}</p>}
 
@@ -1051,11 +1116,7 @@ function ElasticSmartAddDayPanel({
                   ))}
                 </nav>
               )}
-              {open.warnings.map((w) => (
-                <p className="sa-notice" key={w}>
-                  {w}
-                </p>
-              ))}
+              {!combinedReviewWorkspace && draftWarnings}
               {current?.protectedBy.map((w) => (
                 <p className="sa-notice" key={w}>
                   {w}
@@ -1404,7 +1465,8 @@ function ElasticSmartAddDayPanel({
                   ' requested'
                 : newIds.length + ' requested'}
           </strong>
-          <Button type="button" variant="outline" disabled={editor.pending || workflow.busy} onClick={() => { setCombinedReviewWorkspace(true); }}>Back to timeline</Button>
+          <Button type="button" variant="outline" disabled={editor.pending || editor.discarding || reviewing || picking || workflow.busy}
+            onClick={() => showTimelineDay(current ?? { routeId: route, day })}>Back to timeline</Button>
           <Button
             variant="ghost"
             disabled={!canReview && !(nightProof && availableNight?.maps?.length)}
