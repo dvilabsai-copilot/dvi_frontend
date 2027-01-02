@@ -7,10 +7,17 @@ import { clock } from '../utils/smartAddTime';
 const minute = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
   ? Number(value.slice(0,2)) * 60 + Number(value.slice(3)) : NaN;
 
-export function TimelineClockEditor({ routeId, name, requests, onCheck, close }: {
+type ClockProps = {
   routeId: number; name: string; requests: TimelineEditRequest[];
   onCheck: (actions: ElasticAction[]) => void; close: () => void;
-}) {
+};
+
+export function TimelineClockEditor(props: ClockProps) {
+  const key = JSON.stringify([props.routeId, props.name, props.requests.map(r => [r.ref, r.field, r.value, r.offset, r.minutes])]);
+  return <ClockFields key={key} {...props} />;
+}
+
+function ClockFields({ routeId, name, requests, onCheck, close }: ClockProps) {
   const [values, setValues] = useState(() => requests.map(request => request.minutes ? String(request.value) : clock(request.value)));
   const [error, setError] = useState('');
   const parsed = requests.map((request,i) => request.minutes ? (values[i].trim() ? Number(values[i]) : NaN) : minute(values[i]));

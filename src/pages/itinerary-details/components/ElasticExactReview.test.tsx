@@ -1,5 +1,5 @@
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ElasticExactReview } from './ElasticExactReview';
 import type { ElasticReviewResponse } from '@/services/elasticSmartAddContract';
@@ -133,4 +133,22 @@ it('requires approval for the named omission as well as the saved visit change',
   expect(apply).toBeEnabled();
   fireEvent.click(apply);
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ approvals: required }));
+});
+
+
+it('locks rapid confirmation and retries a failed save with the same mutation ID', async () => {
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<void>((_, fail) => { reject = fail; });
+  const confirm = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+  render(<Dialog open><DialogContent><ElasticExactReview review={review} confirm={confirm} dismiss={vi.fn()} busy={false} /></DialogContent></Dialog>);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply this plan' }));
+  const button = screen.getByRole('button', { name: 'Confirm and apply' });
+  act(() => { fireEvent.click(button); fireEvent.click(button); });
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(button).toBeDisabled();
+  await act(async () => { reject(new Error('Save failed')); });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[1][0]).toEqual(confirm.mock.calls[0][0]);
 });

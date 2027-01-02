@@ -1,3 +1,4 @@
+import { TimelineClockEditor } from './TimelineClockEditor';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Timeline } from './SmartPlan';
@@ -76,4 +77,19 @@ it('offers the same clock in exact review but never on an expired review',()=>{
   expect(confirm).not.toHaveBeenCalled();
   view.rerender(renderReview(true));
   expect(screen.queryByRole('button',{name:'Change time for Museum'})).toBeNull();
+});
+
+
+it('resets unsaved clock inputs when route or verified timing changes', () => {
+  const check = vi.fn(), close = vi.fn();
+  const props = { routeId: 22, name: 'Museum', requests: [{ ref: 'h10', field: 'visit-start' as const, value: 510 }], onCheck: check, close };
+  const view = render(<TimelineClockEditor {...props} />);
+  fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '08:45' } });
+  view.rerender(<TimelineClockEditor {...props} routeId={23} />);
+  expect(screen.getByLabelText('Start time')).toHaveValue('08:30');
+  fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '08:45' } });
+  view.rerender(<TimelineClockEditor {...props} routeId={23} requests={[{ ...props.requests[0], value: 540 }]} />);
+  expect(screen.getByLabelText('Start time')).toHaveValue('09:00');
+  expect(screen.getByRole('button', { name: 'Check revised time' })).toBeDisabled();
+  expect(check).not.toHaveBeenCalled();
 });

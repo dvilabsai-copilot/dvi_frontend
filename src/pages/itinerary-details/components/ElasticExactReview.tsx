@@ -127,11 +127,11 @@ export function ElasticExactReview({
   review,
   confirm,
   dismiss,
-  busy,
+  busy: parentBusy,
   manual,
   labels,
   option,
-  error,
+  error: parentError,
   onOptimizeRoute,
   onTimelineActions,
   timingEditor,
@@ -166,6 +166,11 @@ export function ElasticExactReview({
   dismiss: () => void;
   busy: boolean;
 }) {
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string>();
+  const submissionLock = useRef(false);
+  const busy = parentBusy || submitting;
+  const error = parentError || submitError;
   const [expired, setExpired] = useState(Date.parse(review.expiresAt) <= Date.now());
   const [index, setIndex] = useState(0);
   const [lineEdit, setLineEdit] = useState<TimelineEditRequest>();
@@ -179,7 +184,7 @@ export function ElasticExactReview({
   useEffect(() => {
     if (!embedded) title.current?.focus();
   }, []);
-  const mutation = useRef<string>();
+  const mutation = useRef<{ key: string; id: string }>();
   useEffect(() => {
     const timer = window.setTimeout(
       () => setExpired(true),
@@ -187,16 +192,27 @@ export function ElasticExactReview({
     );
     return () => window.clearTimeout(timer);
   }, [review.expiresAt]);
-  const submit = () => {
-    if (busy || expired || Date.parse(review.expiresAt) <= Date.now()) return;
-    mutation.current ??= crypto.randomUUID();
-    void confirm({
-      confirmed: true,
-      version: review.version,
-      fingerprint: review.fingerprint,
-      mutationId: mutation.current,
-      approvals: [...review.required],
-    });
+  const submit = async () => {
+    if (submissionLock.current || busy || expired || Date.parse(review.expiresAt) <= Date.now()) return;
+    submissionLock.current = true;
+    setSubmitting(true);
+    setSubmitError(undefined);
+    try {
+      const key = JSON.stringify([review.reviewId, review.version, review.fingerprint]);
+      if (mutation.current?.key !== key) mutation.current = { key, id: crypto.randomUUID() };
+      await confirm({
+        confirmed: true,
+        version: review.version,
+        fingerprint: review.fingerprint,
+        mutationId: mutation.current.id,
+        approvals: [...review.required],
+      });
+    } catch (failure) {
+      setSubmitError(failure instanceof Error ? failure.message : 'Unable to save the plan. Please retry.');
+    } finally {
+      submissionLock.current = false;
+      setSubmitting(false);
+    }
   };
   const day = activeRouteId == null ? review.days[index] : review.days.find(d => d.routeId === activeRouteId);
   useEffect(() => { setLineEdit(undefined); }, [day?.routeId]);
