@@ -7,7 +7,6 @@ import {
   dateLabel,
   duration,
   source,
-  visitTime,
   visits,
   type Labels,
   type PlanOption,
@@ -138,6 +137,8 @@ export function ElasticExactReview({
   timingEditor,
   onDiscardDraft,
   actionHost,
+  timelineActionHost,
+  selectedHotelName,
   embedded = false,
   activeRouteId,
   close,
@@ -155,6 +156,8 @@ export function ElasticExactReview({
   timingEditor?: (routeId: number) => ReactNode;
   onDiscardDraft?: () => void;
   actionHost?: HTMLElement | null;
+  timelineActionHost?: HTMLElement | null;
+  selectedHotelName?: string;
   embedded?: boolean;
   activeRouteId?: number;
   close?: () => void;
@@ -163,7 +166,6 @@ export function ElasticExactReview({
   dismiss: () => void;
   busy: boolean;
 }) {
-  const [accepted, setAccepted] = useState<number[]>([]);
   const [expired, setExpired] = useState(Date.parse(review.expiresAt) <= Date.now());
   const [index, setIndex] = useState(0);
   const [lineEdit, setLineEdit] = useState<TimelineEditRequest>();
@@ -186,19 +188,19 @@ export function ElasticExactReview({
     return () => window.clearTimeout(timer);
   }, [review.expiresAt]);
   const submit = () => {
-    if (busy || expired || accepted.length !== review.required.length) return;
+    if (busy || expired || Date.parse(review.expiresAt) <= Date.now()) return;
     mutation.current ??= crypto.randomUUID();
     void confirm({
       confirmed: true,
       version: review.version,
       fingerprint: review.fingerprint,
       mutationId: mutation.current,
-      approvals: review.required.filter((_, index) => accepted.includes(index)),
+      approvals: [...review.required],
     });
   };
   const day = activeRouteId == null ? review.days[index] : review.days.find(d => d.routeId === activeRouteId);
   useEffect(() => { setLineEdit(undefined); }, [day?.routeId]);
-  const canEditLine = Boolean(day?.timelineEditable && onTimelineActions && !busy);
+  const canEditLine = (Boolean(day?.timelineEditable && onTimelineActions && !busy)) && !expired;
   function openLineEdit(request: TimelineEditRequest) {
     setLineEdit(request);
     setLineValue(request.minutes ? String(request.value) : clock(request.value));
@@ -244,7 +246,7 @@ export function ElasticExactReview({
       <div className="sa-scroll">
         {day && (
           <>
-            <DayRouteSummary day={{...day, destination: day.stops.find(stop => stop.kind === 'end')?.name ?? day.destination}} count={visits(day).length} km={day.roadKm} driving={day.roadMinutes} verified detail={`${total} places across ${review.days.length} reviewed ${review.days.length === 1 ? 'day' : 'days'}`} note={option?.legacyRetiming ? 'Saved visit rescheduled' : option?.timeChanges.length ? 'Adjusted hours' : option?.omitted.length ? 'Partial plan' : 'Selected route'}/>
+            {!timelineActionHost && <DayRouteSummary day={{...day, destination: day.stops.find(stop => stop.kind === 'end')?.name ?? day.destination}} count={visits(day).length} km={day.roadKm} driving={day.roadMinutes} verified detail={`${total} places across ${review.days.length} reviewed ${review.days.length === 1 ? 'day' : 'days'}`} note={option?.legacyRetiming ? 'Saved visit rescheduled' : option?.timeChanges.length ? 'Adjusted hours' : option?.omitted.length ? 'Partial plan' : 'Selected route'}/>}
             {activeRouteId == null && review.days.length > 1 && (
               <nav className="sa-line">
                 {review.days.map((d, i) => (
@@ -293,14 +295,12 @@ export function ElasticExactReview({
                   );
                 })}
               </section>}
-              <section className="sa-card">
-                <div className="sa-line">
+              <section className="sa-card sa-final-timeline">
+                <div className="sa-line sa-final-timeline-heading">
                   <h3>Finalized Timeline</h3>
-                  <span>
-                    Visits {duration(visitTime(day))} · Drive {duration(day.roadMinutes)} · {day.roadKm.toFixed(2)}{' '}
-                    km
-                  </span>
-                  {onOptimizeRoute && (
+                  {selectedHotelName && <strong className="sa-day-hotel" aria-label="Selected day hotel">{selectedHotelName}</strong>}
+                  {timelineActionHost ? createPortal(<>
+                    {onOptimizeRoute && (
                     <Button type="button" className="ml-auto shrink-0" variant="outline"
                       disabled={busy || expired} onClick={onOptimizeRoute}>
                       <Sparkles size={16} /> Optimize Route
@@ -313,11 +313,7 @@ export function ElasticExactReview({
                     Show map for Day {day.day}
                   </Button>
                   )}
-                </div>
-
-                {canEditLine && (
-                  <div className="sa-line mt-2 mb-2">
-                    <Button variant="outline" size="sm" disabled={!!day.lunchRequired && !!day.lunch}
+                    {canEditLine && <><Button variant="outline" size="sm" disabled={!!day.lunchRequired && !!day.lunch}
                       title={day.lunchRequired ? 'This route requires a protected lunch break' : undefined}
                       onClick={() => onTimelineActions?.([{ type: 'timeline', routeId: day.routeId,
                         ref: 'lunch', field: 'lunch', value: day.lunch ? 0 : 1 }])}>
@@ -325,7 +321,33 @@ export function ElasticExactReview({
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => onTimelineActions?.([{ type: 'timeline-clear', routeId: day.routeId }])}>
                       Reset timeline edits
+                    </Button></>}
+                  </>, timelineActionHost) : <>{onOptimizeRoute && (
+                    <Button type="button" className="ml-auto shrink-0" variant="outline"
+                      disabled={busy || expired} onClick={onOptimizeRoute}>
+                      <Sparkles size={16} /> Optimize Route
                     </Button>
+                  )}
+                  {map && (
+                    <Button ref={mapTrigger} type="button" className={onOptimizeRoute ? "shrink-0" : "ml-auto shrink-0"} variant="outline"
+                    aria-haspopup="dialog" aria-expanded={mapId === day.routeId}
+                    onClick={() => setMapId(day.routeId)}>
+                    Show map for Day {day.day}
+                  </Button>
+                  )}</>}
+                </div>
+
+                {canEditLine && (!timelineActionHost || day.lunchRequired) && (
+                  <div className="sa-line mt-2 mb-2">
+                    {!timelineActionHost && <><Button variant="outline" size="sm" disabled={!!day.lunchRequired && !!day.lunch}
+                      title={day.lunchRequired ? 'This route requires a protected lunch break' : undefined}
+                      onClick={() => onTimelineActions?.([{ type: 'timeline', routeId: day.routeId,
+                        ref: 'lunch', field: 'lunch', value: day.lunch ? 0 : 1 }])}>
+                      {day.lunch ? 'Remove lunch break' : 'Add lunch break'}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => onTimelineActions?.([{ type: 'timeline-clear', routeId: day.routeId }])}>
+                      Reset timeline edits
+                    </Button></>}
                     {day.lunchRequired && <small>Lunch required for this route</small>}
                   </div>
                 )}
@@ -353,7 +375,9 @@ export function ElasticExactReview({
                   onEditDeparture={timingControl && !busy && !expired
                     ? () => setShowDayTiming(value => !value)
                     : undefined}
-                 onTimelineEdit={canEditLine ? openLineEdit : undefined} />
+                 onTimelineEdit={canEditLine ? openLineEdit : undefined}
+                  onTimingActions={canEditLine && !expired ? onTimelineActions : undefined}
+                  departureEditor={canEditLine && !expired ? timingControl : undefined} />
 
                 {showDayTiming && timingControl && (
                   <div className="mt-3 rounded-lg border bg-white p-3">
@@ -406,7 +430,7 @@ export function ElasticExactReview({
             onPointerDownOutside={event => { if (busy) event.preventDefault(); }}
             onCloseAutoFocus={event => { if (applyTrigger.current?.isConnected) { event.preventDefault(); applyTrigger.current.focus({ preventScroll: true }); } }}>
             <DialogTitle>Confirm plan changes</DialogTitle>
-            <DialogDescription>Review the required approvals before saving the itinerary.</DialogDescription>
+            <DialogDescription>Review the changes below. Confirm and apply approves all displayed changes.</DialogDescription>
             <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain text-sm">
 
 
@@ -438,21 +462,11 @@ export function ElasticExactReview({
                 )}
             </p>
           )}
-          {review.required.map((item, index) => (
-            <label key={index} className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                disabled={expired || busy}
-                checked={accepted.includes(index)}
-                onChange={(event) =>
-                  setAccepted((previous) =>
-                    event.target.checked ? [...previous, index] : previous.filter((id) => id !== index),
-                  )
-                }
-              />
-              {approvalLabel(item, review, option, labels)}
-            </label>
-          ))}
+          {review.required.map((item, index) => {
+            if (item.type === 'REMOVE' && option?.removed.some(visit => visit.rowId === item.rowId)) return null;
+            if (item.type === 'PRICE' && review.price) return null;
+            return <p key={index}>{approvalLabel(item, review, option, labels)?.replace(/^Approve /, 'Review: ')}</p>;
+          })}
           {expired && (
             <p role="alert" className="text-sm text-red-800">
               Review expired. Return to the preview to check the current route again.
@@ -463,7 +477,7 @@ export function ElasticExactReview({
             </div>
             <div className="flex shrink-0 justify-end gap-2 border-t pt-3">
               <Button type="button" variant="outline" disabled={busy} onClick={() => setApprovalOpen(false)}>Cancel</Button>
-              <Button type="button" disabled={busy || expired || !day || accepted.length !== review.required.length}
+              <Button type="button" disabled={busy || expired || !day}
                 className="bg-violet-700 text-white hover:bg-violet-800" onClick={submit}>
                 {busy ? 'Saving…' : 'Confirm and apply'}
               </Button>

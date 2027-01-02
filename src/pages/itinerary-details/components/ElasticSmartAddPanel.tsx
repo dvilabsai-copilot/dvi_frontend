@@ -1,4 +1,5 @@
-import { roadTotal as savedRoadTotal } from '../utils/smartAddTime';
+import type { ElasticAction } from '@/services/elasticSmartAddContract';
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Sparkles, X, BedDouble, CalendarDays, Clock3, ChevronRight, PlusCircle, Plus, Map as MapIcon, Search } from 'lucide-react';
@@ -17,7 +18,7 @@ import { clock } from '../utils/smartAddTime';
 import { useElasticPreview } from '../hooks/useElasticPreview';
 import { ProposedRouteMap } from './ProposedRouteMap';
 import { routeMap } from '../utils/elasticRouteMap';
-import { ElasticExactReview, DayRouteSummary, MapBoundary } from './ElasticExactReview';
+import { ElasticExactReview, MapBoundary } from './ElasticExactReview';
 import { SavedMap } from './SmartAddTimeline';
 import { elasticSmartAdd, type ElasticOpen } from '@/services/elasticSmartAdd';
 import type {
@@ -124,6 +125,7 @@ function ElasticSmartAddDayPanel({
   onSelectDay?: (route: number, day: number) => void;
 }) {
   const [actionHost, setActionHost] = useState<HTMLDivElement | null>(null);
+  const [timelineActionHost, setTimelineActionHost] = useState<HTMLDivElement | null>(null);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -422,6 +424,10 @@ function ElasticSmartAddDayPanel({
       }));
   }, [open]);
   const days = open?.beforeDays ?? [];
+  const selectedHotelName = workflow.itineraryDayDetails
+    ?.find(detail => Number(detail.id) === visible)
+    ?.segments?.find(segment => segment.type === 'checkin' && segment.hotelName?.trim() && !/^(hotel|no hotels? available|not available|--|nil)$/i.test(segment.hotelName.trim()));
+  const dayHotelName = selectedHotelName?.type === 'checkin' ? selectedHotelName.hotelName.trim() : undefined;
   const saved = days.flatMap((d) => d.controls);
   const anchor = days.find((d) => d.routeId === route);
   const date = dateLabel(anchor?.date) ?? 'Day ' + day;
@@ -509,6 +515,25 @@ function ElasticSmartAddDayPanel({
   const otherDayConflicts = separateCatalogue && catalogueOpen
     ? fitIds.filter(id => !catalogueNewIds.includes(id)) : [];
   const resolvingDisabled = blocked || editor.pending || reviewing || planner.checking || !!previewExpired;
+  // The conflict view still holds a current, server-verified route option. A timing
+  // change is a new draft mutation, never an approval or a direct itinerary save.
+  const canEditTimeline = Boolean(open?.manualEditing && editor.draft && fitCurrent && baselineDay?.timelineEditable &&
+    !resolvingDisabled && !showingRetained && !nightSelection &&
+    days.some(d => d.routeId === visible && !d.protectedBy.length));
+  const editTimeline = (actions: ElasticAction[]) => {
+    if (!canEditTimeline) return;
+    reviewRead.current?.abort(); setReview(undefined); setReviewError('');
+    automaticReviewKey.current = undefined;
+    editor.edit(actions);
+  };
+  const renderDepartureEditor = (routeId: number) => {
+    const timingDay = days.find(d => d.routeId === routeId);
+    if (!canEditTimeline || !editor.draft || !timingDay?.bounds || timingDay.protectedBy.length) return null;
+    const bounds = timingDay.bounds;
+    if (!(bounds.earliest < timingDay.start || (bounds.latestStart ?? timingDay.start) > timingDay.start || bounds.latest > timingDay.deadline)) return null;
+    return <ManualControls draft={editor.draft} days={[timingDay]} labels={labels} hoursOnly edit={editTimeline}/>;
+  };
+
   const canCheckNight = !!nightProof && visible === route && checkedNight !== 'checking' && !workflow.busy && !reviewing;
   const requestExtraNight = () => {
     if (!canCheckNight) return;
@@ -636,6 +661,22 @@ function ElasticSmartAddDayPanel({
     </section>;
   };
   const draftWarnings = open?.warnings.map(w => <p role="status" className="sa-notice" key={w}>{w}</p>);
+  const catalogueSearch = (<label className="sa-search">
+                  <Search size={16} />
+                  <input
+                    type="search"
+                    aria-label="Search hotspots"
+                    placeholder="Search hotspots"
+                    maxLength={80}
+                    value={editor.search}
+                    onChange={(e) => editor.setSearch(e.target.value)}
+                    disabled={editor.pending}
+                  />
+                </label>);
+  const catalogueAvailability = (<details className="sa-availability" open={availability} onToggle={e => setAvailability(e.currentTarget.open)}>
+                <summary>Opening hours &amp; availability</summary>
+                <p>Available to check means a visit can be requested. A route still needs to fit the opening hours, road times and saved commitments.</p>
+              </details>);
   const catalogue = open ? (
             <aside className="sa-left" aria-label="Hotspot catalogue">
               <div className="sa-tools">
@@ -647,18 +688,7 @@ function ElasticSmartAddDayPanel({
                   {catalogueNewIds.length} of {open.selectionLimit} new places requested
                 </p>
                 {otherDays > 0 && <p>{otherDays} {otherDays === 1 ? 'request' : 'requests'} for other days</p>}</div>
-                <label className="sa-search">
-                  <Search size={16} />
-                  <input
-                    type="search"
-                    aria-label="Search hotspots"
-                    placeholder="Search hotspots"
-                    maxLength={80}
-                    value={editor.search}
-                    onChange={(e) => editor.setSearch(e.target.value)}
-                    disabled={editor.pending}
-                  />
-                </label>
+                {!combinedReviewWorkspace && catalogueSearch}
                 <div className="sa-line">
                   {([3, 5] as const).map(count => (
                     <Button size="sm" key={count} variant="outline" className={count === 3 ? 'sa-primary' : undefined}
@@ -680,10 +710,10 @@ function ElasticSmartAddDayPanel({
                   </Button>
                 </div>
               </div>
-              <details className="sa-availability" open={availability} onToggle={e => setAvailability(e.currentTarget.open)}>
-                <summary>Opening hours &amp; availability</summary>
-                <p>Available to check means a visit can be requested. A route still needs to fit the opening hours, road times and saved commitments.</p>
-              </details>
+              {combinedReviewWorkspace ? <div className="sa-catalogue-toolbar">
+                {catalogueAvailability}
+                {catalogueSearch}
+              </div> : catalogueAvailability}
               {(picking || pickMessage) && <p role="status">{picking ? 'Checking groups of places…' : pickMessage}</p>}
               {separateCatalogue && !catalogueOpen && (routeCatalogue?.error ? <p role="alert">{routeCatalogue.error} <Button type="button" size="sm" variant="outline" onClick={() => { setRouteCatalogueResult(undefined); editor.refreshPreviewDraft(); setRouteCatalogueRetry(n => n + 1); }}>Retry</Button></p> : <SmartAddLoadingSkeleton catalogue />)}
               {catalogueItems.map(item => (
@@ -806,11 +836,12 @@ function ElasticSmartAddDayPanel({
           <header className="sa-head">
             <div>
               <DialogTitle>Review &amp; Optimize Plan</DialogTitle>
-              <DialogDescription>
+              <DialogDescription className="sr-only">
                 Add, remove or rearrange places. Review feasibility before applying.
               </DialogDescription>
             </div>
 
+            <div className="sa-timeline-header-actions" role="group" aria-label="Timeline actions" ref={setTimelineActionHost}/>
             <Button type="button" className="sa-opt-primary" data-header-extra-night disabled={!canCheckNight} onClick={requestExtraNight}>{checkedNight === 'checking' ? 'Checking routes…' : 'Add 1 Night'}</Button>
             <div className="sa-header-action-host" ref={setActionHost}/>
             {!(exact && exact.days.some(d => d.routeId === visible) && !schedulingConflict) && <div className="sa-header-actions">
@@ -881,37 +912,12 @@ function ElasticSmartAddDayPanel({
                   removableRequestIds={pendingIds.filter(id => !labels.existing.includes(id))}
                   onRemoveRequest={!blocked && !editor.pending && !reviewing && !planner.checking && !previewExpired ? (id: number) => { if (blocked || editor.pending || reviewing || planner.checking || previewExpired || !pendingIds.includes(id)) return; reviewRead.current?.abort(); setReview(undefined); editor.edit([{type: 'remove', venueId: id}]); } : undefined}
                   onOptimizeRoute={!blocked && !editor.pending && !reviewing && !planner.checking && !previewExpired ? optimizeRoute : undefined}
-                  onTimelineActions={actions => { reviewRead.current?.abort(); setReview(undefined); editor.edit(actions); }}
-                  timingEditor={(routeId) => {
-                    const day = days.find(d => d.routeId === routeId);
-
-                    if (
-                      !open?.manualEditing ||
-                      !editor.draft ||
-                      !day?.bounds ||
-                      day.protectedBy.length
-                    ) return null;
-
-                    return (
-                      <fieldset disabled={
-                        blocked || editor.pending || reviewing || workflow.busy
-                      }>
-                        <ManualControls
-                          draft={editor.draft}
-                          days={[day]}
-                          labels={labels}
-                          hoursOnly
-                          edit={actions => {
-                            reviewRead.current?.abort();
-                            setReview(undefined);
-                            editor.edit(actions);
-                          }}
-                        />
-                      </fieldset>
-                    );
-                  }}
+                  onTimelineActions={canEditTimeline ? editTimeline : undefined}
+                  timingEditor={renderDepartureEditor}
                   embedded
                   actionHost={actionHost}
+                  timelineActionHost={timelineActionHost}
+                  selectedHotelName={dayHotelName}
                   activeRouteId={visible}
                   key={exact.reviewId}
                   review={exact}
@@ -966,27 +972,35 @@ function ElasticSmartAddDayPanel({
                       </p>
                     )}
 
-                    {savedFallback && <DayRouteSummary day={savedFallback} count={savedFallback.timeline.filter(row => row.kind === 'Visit').length} km={savedRoadTotal(savedFallback,'km')} driving={savedRoadTotal(savedFallback,'road')} verified={false} note="Saved itinerary"/>}
-                    <div className="sa-card">
-                      <div className="sa-line"><h3>Finalized Timeline</h3>
-                        {savedFallback && <><span>Visits {duration(savedFallback.timeline.filter(row => row.kind === 'Visit').reduce((sum,row)=>sum+Math.max(0,row.end-row.start),0))} · Drive {savedRoadTotal(savedFallback,'road') == null ? '—' : duration(savedRoadTotal(savedFallback,'road')!)} · {savedRoadTotal(savedFallback,'km')?.toFixed(2) ?? '—'} km</span>
-                          <Button type="button" className="ml-auto shrink-0" variant="outline" disabled={blocked || reviewing || planner.checking || editor.pending || !!savedFallback.protectedBy.length} onClick={() => { automaticReviewKey.current = undefined; planner.retry(); }}><Sparkles size={16}/> Optimize Route</Button>
-                          <Button type="button" className="shrink-0" variant="outline" onClick={() => setBaselineMap(true)}>Show map for Day {savedFallback.day}</Button></>}
+                    <div className="sa-card sa-final-timeline">
+                      <div className="sa-line sa-final-timeline-heading"><h3>Finalized Timeline</h3>
 
-                        {displayDay && <><span>Drive {duration(displayDay.roadMinutes)} · {displayDay.roadKm.toFixed(2)} km</span>
-                          <Button variant="outline" disabled={!baseline || showingRetained || blocked || reviewing || planner.checking || !!previewExpired || schedulingConflict} onClick={optimizeRoute}> <Sparkles size={16}/> Optimize Route</Button>
+                        {dayHotelName && <strong className="sa-day-hotel" aria-label="Selected day hotel">{dayHotelName}</strong>}
+                      </div>
+                      {timelineActionHost && createPortal(<>
+                        {savedFallback && <><Button type="button" className="ml-auto shrink-0" variant="outline" disabled={blocked || reviewing || planner.checking || editor.pending || !!savedFallback.protectedBy.length} onClick={() => { automaticReviewKey.current = undefined; planner.retry(); }}><Sparkles size={16}/> Optimize Route</Button>
+                          <Button type="button" className="shrink-0" variant="outline" onClick={() => setBaselineMap(true)}>Show map for Day {savedFallback.day}</Button></>}
+                        {displayDay && <><Button variant="outline" disabled={!baseline || showingRetained || blocked || reviewing || planner.checking || !!previewExpired || schedulingConflict} onClick={optimizeRoute}> <Sparkles size={16}/> Optimize Route</Button>
                           <Button variant="outline" onClick={event => {
                             if (!showingRetained && !exact && selectedPreview && selectedOption && selectedOption.status !== 'provisional' && !previewExpired && (selectedOption.removed.length || selectedOption.moves.length || selectedOption.timeChanges.length || selectedOption.included.some(id => !labels.existing.includes(id)))) {
                               setRouteMapRequest({kind: 'option', optionId: selectedOption.optionId, proof: {draftId: selectedPreview.draftId, previewId: selectedPreview.previewId, version: selectedPreview.version, stateHash: selectedPreview.stateHash}, included: selectedOption.included, title: 'Route map · Day ' + displayDay.day, trigger: event.currentTarget, initialRoute: displayDay.routeId});
                             } else setBaselineMap(true);
                           }}>Show map for Day {displayDay.day}</Button></>}
-                      </div>
-                      {displayDay && <><p role="status">{showingRetained ? 'Last verified route · current requests are not included until verified.' : 'Route preview · changes require verification before applying.'}</p><Timeline
+                        {savedFallback && <Button variant="outline" size="sm" disabled title="Verify route before editing lunch">{savedFallback.timeline.some(row => /lunch/i.test(row.kind+' '+row.name)) ? 'Remove lunch break' : 'Add lunch break'}</Button>}
+                        {Boolean(editor.draft?.timeline?.length) ? <Button variant="outline" disabled={editor.pending || blocked}
+                      onClick={() => editor.edit([{ type: 'timeline-clear', routeId: null }])}>
+                      Reset timeline edits
+                    </Button> : savedFallback && <Button variant="outline" size="sm" disabled>Reset timeline edits</Button>}
+                      </>, timelineActionHost)}
+                      {displayDay && <>{showingRetained && <p role="status">Last verified route · current requests are not included until verified.</p>}<Timeline
                   removals={!showingRetained ? selectedOption?.removed : undefined}
                   removalNames={labels.names}
                   savedDay={days.find(d => d.routeId === displayDay.routeId)}
                   removableIds={pendingIds.filter(id => !labels.existing.includes(id))}
-                  onRemoveRequest={!showingRetained && !blocked && !editor.pending && !reviewing && !planner.checking && !previewExpired ? (id: number) => { if (blocked || editor.pending || reviewing || planner.checking || previewExpired || !pendingIds.includes(id)) return; reviewRead.current?.abort(); setReview(undefined); editor.edit([{type: 'remove', venueId: id}]); } : undefined} day={displayDay} newlyAddedIds={showingRetained ? displayDay.stops.filter(stop => stop.kind === 'visit' && stop.venueId != null && !labels.existing.includes(stop.venueId)).map(stop => stop.venueId!) : selectedOption?.included.filter(id => !labels.existing.includes(id))}/></>}
+                  onRemoveRequest={!showingRetained && !blocked && !editor.pending && !reviewing && !planner.checking && !previewExpired ? (id: number) => { if (blocked || editor.pending || reviewing || planner.checking || previewExpired || !pendingIds.includes(id)) return; reviewRead.current?.abort(); setReview(undefined); editor.edit([{type: 'remove', venueId: id}]); } : undefined} day={displayDay} newlyAddedIds={showingRetained ? displayDay.stops.filter(stop => stop.kind === 'visit' && stop.venueId != null && !labels.existing.includes(stop.venueId)).map(stop => stop.venueId!) : selectedOption?.included.filter(id => !labels.existing.includes(id))}
+                  onTimingActions={canEditTimeline ? editTimeline : undefined}
+                  departureEditor={renderDepartureEditor(displayDay.routeId)}
+                  key={visible + ':' + (proof?.stateHash ?? '') + ':' + (selectedOption?.optionId ?? '')}/></>}
                       {baselineMap && displayDay && <Dialog open onOpenChange={setBaselineMap}><DialogContent hideClose data-smart-add-fullscreen-map className="z-[1111] flex h-[94dvh] w-[96vw] max-w-none flex-col gap-3 overflow-hidden rounded-xl p-4 sm:p-5" overlayClassName="z-[1110] bg-black/55"><div className="flex shrink-0 items-center justify-between border-b pb-3"><div><DialogTitle>Route map · Day {displayDay.day}</DialogTitle><DialogDescription>{showingRetained ? 'Last verified route' : 'Route preview'}</DialogDescription></div><Button type="button" variant="outline" onClick={() => setBaselineMap(false)}>Close map ✕</Button></div><div className="min-h-0 flex-1 overflow-auto overscroll-contain"><MapBoundary key={displayDay.routeId}>{(() => {
                         const verified = showingRetained ? retained : exact;
                         const map = routeMap(displayDay, verified?.maps?.find(item => item.routeId === displayDay.routeId)?.legs);
@@ -997,18 +1011,12 @@ function ElasticSmartAddDayPanel({
                 {Boolean(editor.draft?.timeline?.length) && (
                   <div className="sa-notice" role="status">
                     The edited timings require a new verified route.
-                    <Button variant="outline" disabled={editor.pending || blocked}
-                      onClick={() => editor.edit([{ type: 'timeline-clear', routeId: null }])}>
-                      Reset timeline edits
-                    </Button>
                   </div>
                 )}
 
                       {savedFallback && <>
-                        <p role="status">Saved itinerary · no new route has been verified. Your existing visits are unchanged.</p>
-                        <div className="sa-line mt-2 mb-2"><Button variant="outline" size="sm" disabled title="Verify route before editing lunch">{savedFallback.timeline.some(row => /lunch/i.test(row.kind+' '+row.name)) ? 'Remove lunch break' : 'Add lunch break'}</Button><Button variant="outline" size="sm" disabled>Reset timeline edits</Button></div>
                         {baselineMap && <Dialog open onOpenChange={setBaselineMap}><DialogContent hideClose data-smart-add-fullscreen-map overlayClassName="z-[1110] bg-black/55" className="z-[1111] flex h-[94dvh] w-[96vw] max-w-none flex-col gap-3 overflow-hidden rounded-xl p-4 sm:p-5"><div className="flex shrink-0 items-center justify-between gap-3 border-b pb-3"><div><DialogTitle>Route map · Day {savedFallback.day}</DialogTitle><DialogDescription>Saved route</DialogDescription></div><Button type="button" variant="outline" onClick={()=>setBaselineMap(false)}>Close map ✕</Button></div><div className="min-h-0 flex-1 overflow-auto overscroll-contain"><MapBoundary key={savedFallback.routeId}><SavedMap key={savedFallback.routeId} plan={plan} route={savedFallback.routeId} initiallyShown hideToggle/></MapBoundary></div></DialogContent></Dialog>}
-                        <SavedTimeline day={savedFallback}/>
+                        <SavedTimeline day={savedFallback} hideVerificationNotice/>
                         {savedFallback.protectedBy.map((reason,i) => <p key={i} className="sa-notice">{reason}</p>)}
                       </>}
                       {!displayDay && !savedFallback && (planner.checking || reviewing || editor.pending || editor.loading
