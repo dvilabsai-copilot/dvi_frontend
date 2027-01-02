@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowRight, Car, Landmark, MapPin, Utensils, Clock3, Sparkles, X } from 'lucide-react';
 import { hotspotService } from '@/services/hotspotService';
-import type { ElasticPreviewDay, ElasticTimelineField, ElasticRemoval } from '@/services/elasticSmartAddContract';
+import type { ElasticPreviewDay, ElasticTimelineField, ElasticRemoval, ElasticAction } from '@/services/elasticSmartAddContract';
 import './smart-timeline-compact.css';
+import { TimelineClockEditor } from './TimelineClockEditor';
 import { clock } from '../utils/smartAddTime';
 import type { StayDay } from '@/services/smartAdd';
 import {
@@ -168,6 +169,9 @@ type RailRow = {
   key: string; start?: number; end?: number; name: string; kind: RailKind;
   time?: ReactNode; detail?: string; change?: 'new' | 'removed';
   remove?: () => void;
+  clockEdits?: TimelineEditRequest[];
+  clockEditor?: ReactNode;
+  clockName?: string;
 };
 function rowKind(kind: string, name: string): RailKind {
   if (/^(start|end|visit)$/i.test(kind)) return kind.toLowerCase() as RailKind;
@@ -176,7 +180,11 @@ function rowKind(kind: string, name: string): RailKind {
   if (/wait/i.test(kind + ' ' + name)) return 'wait';
   return 'other';
 }
-function CompactRail({ rows, label }: { rows: RailRow[]; label: string }) {
+function CompactRail({ rows, label, routeId, onTimingActions }: {
+  rows: RailRow[]; label: string; routeId?: number; onTimingActions?: (actions: ElasticAction[]) => void;
+}) {
+  const [openClock, setOpenClock] = useState<string>();
+  const closeClock = () => setOpenClock(undefined);
   const icons = { start: MapPin, end: MapPin, visit: Landmark, transfer: Car, meal: Utensils, wait: Clock3, other: Clock3 };
   return <div className="sa-timeline-compact">
     <div className="sa-timeline-columns" aria-hidden="true">
@@ -186,8 +194,14 @@ function CompactRail({ rows, label }: { rows: RailRow[]; label: string }) {
       {rows.map(row => {
         const Icon = icons[row.kind];
         const hasDuration = row.start != null && row.end != null && row.end > row.start;
+        const editable = row.change !== 'removed' && Boolean(row.clockEditor || (routeId != null && onTimingActions && row.clockEdits?.length));
+        const name = row.clockName ?? row.name;
+        const opened = editable && openClock === row.key;
+        const display = row.time ?? (row.start == null ? 'Not recorded' : clock(row.start) + (hasDuration ? '–' + clock(row.end!) : ''));
         return <li key={row.key} className="sa-timeline-row" data-kind={row.kind} data-change={row.change}>
-          <time>{row.time ?? (row.start == null ? 'Not recorded' : clock(row.start) + (hasDuration ? '–' + clock(row.end!) : ''))}</time>
+          <time>{editable ? <button type="button" className="sa-row-clock" aria-label={'Change time for ' + name}
+            title={'Change time for ' + name} aria-expanded={opened}
+            onClick={() => setOpenClock(opened ? undefined : row.key)}><span>{display}</span><Clock3 size={15} aria-hidden/></button> : display}</time>
           <div className="sa-timeline-activity">
             {row.change === 'new' ? <Sparkles size={17} aria-hidden/> : <Icon size={17} aria-hidden/>}
             <div className="sa-timeline-name">
@@ -200,16 +214,24 @@ function CompactRail({ rows, label }: { rows: RailRow[]; label: string }) {
             <span>{hasDuration ? duration(row.end! - row.start!) : '—'}</span>
             {row.remove && <button type="button" className="sa-timeline-remove" aria-label={'Remove new request ' + row.name} title="Remove request and check route again" onClick={row.remove}><X size={16}/></button>}
           </div>
+          {opened && <div className="sa-row-clock-panel">
+            <strong>{name}</strong>
+            {row.clockEditor ? <>{row.clockEditor}<button type="button" className="sa-row-clock-close" onClick={closeClock}>Close timing editor</button></>
+              : routeId != null && onTimingActions && row.clockEdits && <TimelineClockEditor routeId={routeId} name={name}
+                requests={row.clockEdits} onCheck={onTimingActions} close={closeClock}/>}
+          </div>}
         </li>;
       })}
     </ol>
   </div>;
 }
 
-export function Timeline({ day, onEditDeparture, onTimelineEdit, newlyAddedIds, removals = [], removalNames, savedDay, removableIds = [], onRemoveRequest }: {
+export function Timeline({ day, onEditDeparture, onTimelineEdit, onTimingActions, departureEditor, newlyAddedIds, removals = [], removalNames, savedDay, removableIds = [], onRemoveRequest }: {
   day: ElasticPreviewDay;
   onEditDeparture?: () => void;
   onTimelineEdit?: (edit: TimelineEditRequest) => void;
+  onTimingActions?: (actions: ElasticAction[]) => void;
+  departureEditor?: ReactNode;
   newlyAddedIds?: number[];
   removals?: ElasticRemoval[];
   removalNames?: Record<number, string>;
@@ -218,8 +240,11 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, newlyAddedIds, 
   onRemoveRequest?: (id: number) => void;
 }) {
   const rows: RailRow[] = [];
+  const canClock = Boolean(day.timelineEditable && onTimingActions);
+  const visitRef = (ref?: string) => !!ref && /^h[1-9][0-9]{0,9}$/.test(ref);
+  const legRef = (ref?: string) => visitRef(ref) || !!ref && /^(end|via[1-9][0-9]{0,3}|lunch:[a-z0-9-]{1,100})$/.test(ref);
   function cell(display: string, request?: TimelineEditRequest) {
-    return request && onTimelineEdit ? (
+    return request && onTimelineEdit && !canClock ? (
       <button type="button" className="sa-timeline-edit" title={request.label}
         aria-label={request.label} onClick={() => onTimelineEdit(request)}>{display}</button>
     ) : display;
@@ -230,6 +255,8 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, newlyAddedIds, 
     const wait = (a: number, b: number, editable: boolean, suffix: string) => {
       if (b <= a) return;
       rows.push({ key: key + suffix, start: a, end: b, kind: 'wait', name: 'Waiting',
+        clockName: 'Waiting before ' + (day.stops.find(stop => stop.ref === ref)?.name ?? 'next stop'),
+        clockEdits: canClock && editable && ref && legRef(ref) ? [{ref,field,value:b-a,minutes:true,label:'Edit waiting duration (minutes)'}] : undefined,
         time: cell(clock(a) + '–' + clock(b), editable && ref ? {
           ref, field, value: b-a, minutes: true, label: 'Edit waiting duration (minutes)',
         } : undefined) });
@@ -240,18 +267,24 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, newlyAddedIds, 
     wait(lunch.end,end,false,'after-lunch');
   }
   rows.push({ key: 'start', start: day.start, end: day.start, kind:'start', name:'Start · ' + (day.pickup ?? 'Pickup'),
-    time: onEditDeparture ? <button type="button" className="sa-timeline-edit" onClick={onEditDeparture}>{clock(day.start)} ✎</button> : undefined });
+    clockEditor: canClock ? departureEditor : undefined, clockName: 'Day departure',
+    time: !canClock && onEditDeparture ? <button type="button" className="sa-timeline-edit" onClick={onEditDeparture}>{clock(day.start)} ✎</button> : undefined });
   day.stops.forEach((s,i) => {
     const ref = s.ref;
     const key = 'stop-' + i;
     const measured = s.roadMinutes;
-    const arrivalEdit = ref && measured !== undefined ? {
+    const arrivalEdit = ref && typeof measured === 'number' && Number.isFinite(measured) && measured >= 0 ? {
       ref, field: 'drive-buffer' as const, value:s.arrive, offset:s.departPrevious+measured,
       label: 'Edit scheduled arrival (travel buffer only)',
     } : undefined;
     gap(day.stops[i-1]?.end ?? day.start,s.departPrevious,ref,'wait-drive',key+'-a');
     if (s.arrive > s.departPrevious || s.km > 0) rows.push({
       key:key+'-drive', start:s.departPrevious, end:s.arrive, kind:'transfer', name:'Transfer ('+s.km.toFixed(2)+' km)',
+      clockName:'Transfer to '+s.name,
+      clockEdits: canClock && ref && legRef(ref) ? [
+        {ref,field:'drive-start',value:s.departPrevious,label:'Edit drive departure to '+s.name},
+        ...(arrivalEdit ? [arrivalEdit] : []),
+      ] : undefined,
       time:<>{cell(clock(s.departPrevious),ref ? {ref,field:'drive-start',value:s.departPrevious,label:'Edit drive departure to '+s.name}:undefined)}–{cell(clock(s.arrive),arrivalEdit)}</>,
       detail: measured != null && s.arrive-s.departPrevious>measured
         ? duration(measured)+' drive + '+duration(s.arrive-s.departPrevious-measured)+' buffer' : undefined,
@@ -262,6 +295,10 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, newlyAddedIds, 
     const isNew = kind === 'visit' && id != null && newlyAddedIds?.includes(id);
     rows.push({
       key, start:s.start, end:s.end, kind, name:(s.kind==='end'?'End · ':'')+s.name,
+      clockEdits: canClock && ref && visitRef(ref) && s.editableVisit && kind === 'visit' ? [
+        {ref,field:'visit-start',value:s.start,label:'Edit start of '+s.name},
+        {ref,field:'visit-duration',value:s.end,offset:s.start,label:'Edit end of '+s.name},
+      ] : canClock && s.kind === 'end' && arrivalEdit && legRef(ref) ? [arrivalEdit] : undefined,
       time:<>{cell(clock(s.start),ref && s.editableVisit ? {ref,field:'visit-start',value:s.start,label:'Edit start of '+s.name}:
         s.kind==='end' ? arrivalEdit : undefined)}{s.end>s.start && <>–{cell(clock(s.end),ref && s.editableVisit ? {
           ref,field:'visit-duration',value:s.end,offset:s.start,label:'Edit end of '+s.name,
@@ -288,11 +325,11 @@ export function Timeline({ day, onEditDeparture, onTimelineEdit, newlyAddedIds, 
     const at = originalStart == null ? -1 : rows.findIndex(existing => existing.start != null && existing.start > originalStart);
     if (at < 0) rows.push(row); else rows.splice(at,0,row);
   }
-  return <CompactRail rows={rows} label={'Proposed timeline for Day '+day.day}/>;
+  return <CompactRail key={day.routeId} rows={rows} label={'Proposed timeline for Day '+day.day} routeId={day.routeId} onTimingActions={canClock ? onTimingActions : undefined}/>;
 }
 
 /** Saved rows are displayed as recorded, not converted into verified route legs. */
-export function SavedTimeline({ day }: { day: StayDay }) {
+export function SavedTimeline({ day, hideVerificationNotice = false }: { day: StayDay; hideVerificationNotice?: boolean }) {
   const rows: RailRow[] = [{key:'start',start:day.start,end:day.start,kind:'start',name:'Start · '+day.pickup}];
   [...day.timeline].sort((a,b)=>a.start-b.start||a.end-b.end).forEach((row,i)=>{
     const kind = rowKind(row.kind,row.name);
@@ -301,7 +338,7 @@ export function SavedTimeline({ day }: { day: StayDay }) {
   });
   rows.push({key:'end',start:day.arrival??undefined,end:day.arrival??undefined,kind:'end',name:'End · '+day.destination});
   return <>
-    <p className="sa-notice">Saved · verification pending</p>
+    {!hideVerificationNotice && <p className="sa-notice">Saved · verification pending</p>}
     <CompactRail rows={rows} label={'Saved timeline for Day '+day.day}/>
     {day.warnings.map((warning,i)=><p key={i} className="sa-notice">{warning}</p>)}
   </>;

@@ -26,4 +26,16 @@ jobs:
           src/pages/CreateItinerary/helpers/useTransportTripRouting.test.ts
       - name: Operation hotel regression tests
         run: npx --no-install vitest run src/pages/hotel-form/OperationHotelDraftProtection.test.tsx
+      - name: Smart Add regression tests
+        run: >-
+          node node_modules/vitest/vitest.mjs run
+          src/pages/itinerary-details/components/ElasticExactReview.test.tsx
+          src/pages/itinerary-details/components/TimelineClockEditor.test.tsx
+          src/pages/itinerary-details/components/SmartAddCatalogueHotelHeader.test.tsx
+          src/pages/itinerary-details/components/SmartHotspotTiming.test.tsx
+          src/pages/itinerary-details/components/SmartAddDayCatalogue.test.tsx
+          src/pages/itinerary-details/components/SmartTimelineWorkflow.test.tsx
+          src/pages/itinerary-details/components/ElasticSmartAddPanel.test.tsx
+          src/pages/itinerary-details/components/SmartPlan.test.tsx
+          src/pages/itinerary-details/components/SmartNight.test.tsx
       - run: npm run build
