@@ -1,10 +1,19 @@
 // Display-only: never recalculate tolls or allocate an unexplained difference.
+export interface TollPlazaPreview {
+  from: string;
+  to: string;
+  reason: string;
+  estimatedTotal: number | null;
+  plazas: Array<{ name: string; charge: number | null; note: string }>;
+}
+
 export interface TollDayInput {
   date?: string;
   dayLabel?: string;
   route?: string;
   tollCharges?: number | string | null;
   tollBreakupText?: string[];
+  tollPlazaPreviews?: TollPlazaPreview[];
 }
 
 export interface TollBreakdownInput {
@@ -53,6 +62,7 @@ export function buildVehicleTollBreakdown(vehicle: TollBreakdownInput) {
       route: day.route?.trim() || "",
       paise,
       legs: detailMatches ? legs : [],
+      plazaPreviews: Array.isArray(day.tollPlazaPreviews) ? day.tollPlazaPreviews : [],
     };
   });
   const knownPaise = days.reduce((sum, day) => sum + (day.paise ?? 0), 0);

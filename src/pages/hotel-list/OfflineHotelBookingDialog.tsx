@@ -678,6 +678,8 @@ function GroupBookingDialog({
   const leadGuestDisabled = leadGuestInputDisabled || savingLeadGuest;
   const salutationOptions = [...new Set<string>([...LEAD_GUEST_SALUTATIONS, integrated ? (panel?.leadGuest.salutation ?? "") : savedLeadGuest.salutation].filter(Boolean))];
   const leadGuestValid = Boolean(leadGuest.name.trim() && leadGuest.salutation);
+  const voucherGuest = integrated ? panel?.leadGuest : leadGuest;
+  const voucherGuestValid = Boolean(voucherGuest?.salutation?.trim() && voucherGuest?.name?.trim() && voucherGuest?.contactNo?.trim());
 
   // Keep the existing itinerary-level API and validation. Only save changed, valid data.
   useEffect(() => {
@@ -1075,7 +1077,8 @@ function GroupBookingDialog({
 <div className={styles.headerVoucher}>{groupType != null && stays.length > 0 && (
                 <AllVoucherMenu
                   planId={planId} groupType={groupType}
-                  disabled={freshLoading || Boolean(freshError || loadError) || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || packageBusy || packageBlocked || Boolean(Object.keys(drafts).length) || (integrated && (!panel?.ready || Boolean(panel?.guestError) || panel?.guestPending))}
+                  guestDetailsValid={voucherGuestValid}
+                  disabled={loadingLeadGuest || Boolean(leadGuestLoadError || leadGuestSaveError || saveError) || freshLoading || Boolean(freshError || loadError) || !bookings || saving || sending || savingLeadGuest || leadGuestDirty || packageBusy || packageBlocked || Boolean(Object.keys(drafts).length) || (integrated && (!panel?.ready || Boolean(panel?.guestError) || panel?.guestPending))}
                 />
               )}</div>
             </div>

@@ -107,10 +107,10 @@ const StagingItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
   const timings = (
 <div className={compactAdmin ? "flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-1 whitespace-nowrap rounded-full border border-[#e5d9f2] bg-white px-2 py-0.5 shadow-sm" : "order-4 flex min-h-8 w-fit flex-wrap items-center gap-3 rounded-full border border-[#e5d9f2] bg-white px-4 shadow-sm lg:col-start-3 lg:row-start-2 lg:justify-self-center"}>
           <Clock className={compactAdmin ? "h-4 w-4 shrink-0 text-[#d546ab]" : "h-5 w-5 shrink-0 text-[#d546ab]"} />
-          <Popover open={routeTimeReadOnly || day.dayNumber === lastDayNumber ? false : undefined}>
+          <Popover open={routeTimeReadOnly || isRebuilding ? false : undefined}>
             <PopoverTrigger asChild>
               <button
-                type="button" disabled={routeTimeReadOnly || day.dayNumber === lastDayNumber}
+                type="button" disabled={routeTimeReadOnly || isRebuilding}
                 className={compactAdmin ? "whitespace-nowrap text-xs font-semibold text-[#242133] hover:text-[#d546ab]" : "whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"}
               >
                 <span className={compactAdmin ? "mr-1 text-[11px] font-medium text-[#625a70]" : "mr-1 text-xs font-medium text-[#625a70]"}>Day Start</span>

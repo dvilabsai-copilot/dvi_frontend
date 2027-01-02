@@ -128,10 +128,10 @@ export const ItineraryDayHeader: React.FC<ItineraryDayHeaderProps> = ({
       <div className="contents">
         <div className="order-3 flex min-h-8 w-fit flex-wrap items-center gap-1.5 rounded-full border border-[#e5d9f2] bg-white px-2 shadow-sm xl:col-start-3 xl:row-start-1 xl:justify-self-center dvi-day-times">
           <Clock className="h-5 w-5 shrink-0 text-[#d546ab]" />
-          <Popover open={routeTimeReadOnly || day.dayNumber === lastDayNumber ? false : undefined}>
+          <Popover open={routeTimeReadOnly || isRebuilding ? false : undefined}>
             <PopoverTrigger asChild>
               <button
-                type="button" disabled={routeTimeReadOnly || day.dayNumber === lastDayNumber}
+                type="button" disabled={routeTimeReadOnly || isRebuilding}
                 className="whitespace-nowrap text-sm font-semibold text-[#242133] hover:text-[#d546ab]"
               >
                 <span className="mr-1 text-xs font-medium text-[#625a70]">Day Start</span>
