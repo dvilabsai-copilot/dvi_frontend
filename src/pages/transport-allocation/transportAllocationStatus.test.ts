@@ -82,10 +82,10 @@ describe("Transport Allocation API warning summary", () => {
 // This supplements the pure unit tests; browser QA remains necessary for appearance.
 import { readFileSync } from "node:fs";
 describe("Expired booking presentation safety", () => {
-  it("keeps the booking ID and badge sharp, with a hover-to-read detail blur", () => {
+  it("keeps all expired booking details sharp and readable", () => {
     const source = readFileSync("src/pages/transport-allocation/TransportAllocationTable.tsx", "utf8");
-    expect(source).toContain('const expiredDetailCell = blurExpired');
-    expect(source).toContain('blur-[0.7px] hover:blur-0 focus-within:blur-0');
+    expect(source).toContain('const expiredDetailCell = "";');
+    expect(source).not.toContain('blur-[0.7px] hover:blur-0 focus-within:blur-0');
     expect(source).not.toContain('blur-[0.9px] opacity-95');
     expect(source).toContain('EXPIRED');
   });

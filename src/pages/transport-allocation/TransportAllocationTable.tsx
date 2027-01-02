@@ -217,7 +217,7 @@ const response =
   await ItineraryService.getConfirmedItineraries({
     draw,
     start,
-    length: 10,
+    length: 50,
   });
 
     if (!Array.isArray(response?.data)) {
@@ -1963,7 +1963,7 @@ const nextRecipient =
   selectedRecipients[recipientIndex];
 const cell = "px-4 py-4 align-top text-sm text-[#4a4260]";
 // DVI_PR1195_FOLLOWUP_RETRY_READABLE_TESTED_20261203: only secondary details are softly blurred; booking ID/badge stay sharp.
-const expiredDetailCell = blurExpired ? "blur-[0.7px] hover:blur-0 focus-within:blur-0 transition-[filter] duration-150" : "";
+const expiredDetailCell = "";
 
 const routeDetails = buildRouteDetails(row);
 function createWhatsAppMessage(
@@ -2001,6 +2001,27 @@ function createWhatsAppMessage(
     travelStartDate === travelEndDate
       ? travelStartDate
       : `${travelStartDate} - ${travelEndDate}`;
+
+
+  const getFlightDetails = (
+    field: "arrival_flight_details" | "departure_flight_details",
+  ) =>
+    Array.from(
+      new Set(
+        (row.dailyDays ?? [])
+          .map(day => String(day[field] ?? "").trim())
+          .filter(value =>
+            value &&
+            !/^(?:n\/?a|none|null|undefined|not available|not configured|-+)$/i.test(value)
+          ),
+      ),
+    ).join(" / ");
+
+  const arrivalFlightDetails =
+    getFlightDetails("arrival_flight_details");
+
+  const departureFlightDetails =
+    getFlightDetails("departure_flight_details");
 
   const reportingTime =
     arrivalTime || "Time unavailable";
@@ -2070,6 +2091,12 @@ function createWhatsAppMessage(
     `▪️ Guest Name: ${guestName}`,
     `▪️ Booking Reference: ${bookingReference}`,
     `▪️ Travel Date: ${travelDate}`,
+    ...(arrivalFlightDetails
+      ? [`\u25AA Arrival Flight: ${arrivalFlightDetails}`]
+      : []),
+    ...(departureFlightDetails
+      ? [`\u25AA Departure Flight: ${departureFlightDetails}`]
+      : []),
     `▪️ Reporting Time: ${reportingTime}`,
     `▪️ Pickup Location: ${pickupLocation}`,
     `▪️ Drop Location: ${dropLocation}`,
@@ -2148,7 +2175,7 @@ return (
     <tr
       data-expired-booking={blurExpired ? "true" : undefined}
       title={blurExpired ? "Expired booking — departure date has passed" : undefined}
-      className={`border-b border-[#eeeaf2] ${blurExpired ? "bg-slate-100/80 hover:bg-slate-100/95 opacity-95" : "hover:bg-[#fdfbff]"}`}
+      className={`border-b border-[#eeeaf2] ${blurExpired ? "bg-slate-50 hover:bg-slate-100" : "hover:bg-[#fdfbff]"}`}
     >
 
       {/* 1. BOOKING ID */}
@@ -3085,7 +3112,7 @@ useEffect(() => {
     setLoading(true);
     setError("");
     setProgress({ done: 0, total: 0 });
-    setRows([]);
+
     setPage(1);
 
     (async () => {
@@ -3124,8 +3151,18 @@ useEffect(() => {
           total: bookings.length,
         });
 
+        const orderedBookings = target
+          ? [
+              target,
+              ...bookings.filter(
+                booking =>
+                  Number(booking.itinerary_plan_ID) !== requestedPlan,
+              ),
+            ]
+          : bookings;
+
         const result: BookingRow[] =
-          new Array(bookings.length);
+          new Array(orderedBookings.length);
 
         let cursor = 0;
         let done = 0;
@@ -3133,7 +3170,7 @@ useEffect(() => {
         await Promise.all(
           Array.from(
             {
-              length: Math.min(4, bookings.length),
+              length: Math.min(8, bookings.length),
             },
             async () => {
               while (
@@ -3143,7 +3180,7 @@ useEffect(() => {
                 const i = cursor++;
 
                 result[i] = await readBookingRow(
-                  bookings[i],
+                  orderedBookings[i],
                 );
 
                 if (active) {
@@ -3151,6 +3188,8 @@ useEffect(() => {
                     done: ++done,
                     total: bookings.length,
                   });
+
+
                 }
               }
             },
@@ -3552,6 +3591,8 @@ useEffect(() => {
           )
         )}
 
+
+
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
 
@@ -3577,20 +3618,7 @@ useEffect(() => {
             </thead>
 
             <tbody>
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="p-10 text-center text-sm text-[#817889]"
-                  >
-                    Loading confirmed bookings…
-
-                    {progress.total
-                      ? ` ${progress.done} / ${progress.total}`
-                      : ""}
-                  </td>
-                </tr>
-              ) : error ? (
+              {loading && !filtered.length && !error ? null : error ? (
                 <tr>
                   <td
                     colSpan={7}
@@ -3619,10 +3647,11 @@ useEffect(() => {
                       onReload={reloadRow}
                       onSavingChange={changeBusy}
                       locked={
-                        busy &&
+                        loading ||
+                        (busy &&
                         !busyRows.includes(
                           Number(row.booking.itinerary_plan_ID),
-                        )
+                        ))
                       }
                     />
                   ))
