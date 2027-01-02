@@ -242,7 +242,8 @@ function ElasticSmartAddDayPanel({
     if (!selectedPreview || !option || option.status === 'provisional' || !canInspect) return;
     const { draftId, version, stateHash, previewId } = selectedPreview;
     const { optionId } = option;
-    setCombinedReviewWorkspace(true);
+    // Full-plan reviews use the existing preview and its route, even after browsing manual day tabs.
+    if (!combinedReviewWorkspace) showTimelineDay({routeId: route, day});
     automaticReviewKey.current = previewId + "/" + optionId;
     const controller = new AbortController();
     reviewRead.current?.abort();
@@ -361,6 +362,15 @@ function ElasticSmartAddDayPanel({
   const pickRead = useRef<AbortController>();
   const [mapInitially, setMapInitially] = useState(false);
   const [combinedReviewWorkspace, setCombinedReviewWorkspace] = useState(initialWorkspace);
+  function showTimelineDay(target: { routeId: number; day: number }) {
+    if (target.routeId !== route && onSelectDay) {
+      onSelectDay(target.routeId, target.day);
+      return;
+    }
+    setVisible(target.routeId);
+    setBaselineMap(false);
+    setCombinedReviewWorkspace(true);
+  }
   // The review can still cover a whole stay. The left catalogue in this workspace
   // is independently scoped to the selected saved route, including server paging.
   const separateCatalogue = combinedReviewWorkspace && editor.mode === 'stay';
@@ -496,6 +506,8 @@ function ElasticSmartAddDayPanel({
   const fitIds = fitCurrent ? newIds.filter(id => !fitOption?.included.includes(id) &&
     (fitOption?.omitted.includes(id) || selectedPreview?.reasons.some(r => r.venueId === id))) : [];
   const schedulingConflict = !!fitCurrent && (!!selectedPreview?.blockers?.length || fitIds.length > 0);
+  const otherDayConflicts = separateCatalogue && catalogueOpen
+    ? fitIds.filter(id => !catalogueNewIds.includes(id)) : [];
   const resolvingDisabled = blocked || editor.pending || reviewing || planner.checking || !!previewExpired;
   const canCheckNight = !!nightProof && visible === route && checkedNight !== 'checking' && !workflow.busy && !reviewing;
   const requestExtraNight = () => {
@@ -582,7 +594,7 @@ function ElasticSmartAddDayPanel({
     automaticReviewKey.current = undefined;
     planner.adoptOptimization(replacementResult, optionId);
   };
-  const renderPlaceConflict = (id: number) => {
+  const renderPlaceConflict = (id: number, otherDay = false) => {
     if (!combinedReviewWorkspace || !fitIds.includes(id)) return null;
     const reason = fitOption?.omissionReasons?.find(r => r.venueId === id)?.reason ??
       selectedPreview?.reasons.find(r => r.venueId === id)?.reason ?? 'The selected route cannot include this request.';
@@ -597,8 +609,10 @@ function ElasticSmartAddDayPanel({
       <div className="sa-conflict-message" role="status"><div>
         <strong>{name(id)} cannot fit the current plan.</strong>
         <p>{explanation}</p>
-        <p>Your saved itinerary is unchanged. Review a verified replacement, check an extra night, or remove this request.</p>
-        {editor.draft?.keepAll ? <Button type="button" size="sm" variant="outline" disabled={resolvingDisabled || !open?.manualEditing} onClick={() => editor.edit([{type: 'keep-all', value: false}])}>Check possible replacements</Button> : <div className="space-y-2">
+        <p>{otherDay
+          ? 'Switch to the requested day to review alternatives, or remove this request.'
+          : 'Your saved itinerary is unchanged. Review a verified replacement, check an extra night, or remove this request.'}</p>
+        {!otherDay && (editor.draft?.keepAll ? <Button type="button" size="sm" variant="outline" disabled={resolvingDisabled || !open?.manualEditing} onClick={() => editor.edit([{type: 'keep-all', value: false}])}>Check possible replacements</Button> : <div className="space-y-2">
           {replacementChoices(id).filter((option, index, all) => all.findIndex(other => other.removed[0].rowId === option.removed[0].rowId) === index).map(option => {
             const removal = option.removed[0];
             const added = option.days.find(d => d.routeId === visible)?.stops.find(stop => stop.kind === 'visit' && stop.venueId === id);
@@ -613,14 +627,15 @@ function ElasticSmartAddDayPanel({
             replacementKey && !replacementResult ? <p role="status">Checking possible replacements…</p> :
             replacementResult && !replacementChoices(id).length ? <p>No verified single-place replacement found. {replacementResult.coverage !== 'complete' && 'The search was limited.'}</p> : null}
           {replacementResult && Date.parse(replacementResult.expiresAt) <= Date.now() && <Button type="button" variant="link" onClick={() => setReplacementAttempt(n => n + 1)}>Refresh replacements</Button>}
-        </div>}
+        </div>)}
         <div className="flex flex-wrap gap-2">
-          {canCheckNight && <Button type="button" size="sm" className="sa-primary" onClick={requestExtraNight}>Check extra night</Button>}
+          {!otherDay && canCheckNight && <Button type="button" size="sm" className="sa-primary" onClick={requestExtraNight}>Check extra night</Button>}
           <Button type="button" size="sm" variant="outline" disabled={resolvingDisabled} onClick={() => editor.edit([{type: 'remove', venueId: id}])}>Remove request</Button>
         </div>
       </div></div>
     </section>;
   };
+  const draftWarnings = open?.warnings.map(w => <p role="status" className="sa-notice" key={w}>{w}</p>);
   const catalogue = open ? (
             <aside className="sa-left" aria-label="Hotspot catalogue">
               <div className="sa-tools">
@@ -835,7 +850,7 @@ function ElasticSmartAddDayPanel({
           </header>
 
           <nav className="sa-opt-days" aria-label="Review days">
-            {(workflow.itineraryDays?.length ? workflow.itineraryDays : days.length ? days : exact?.days ?? selectedOption?.days ?? []).map(d => <Button key={d.routeId} variant="outline" aria-label={'Day ' + d.day + ' · ' + (dateLabel(d.date?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1')) ?? '') + ' · ' + d.pickup + ' → ' + d.destination} aria-pressed={visible === d.routeId} disabled={Boolean(editor.pending || editor.discarding || reviewing || workflow.busy)} onClick={() => { if (d.routeId !== route && onSelectDay) { onSelectDay(d.routeId, d.day); return; } setVisible(d.routeId); setBaselineMap(false); }}><span className="sa-day-heading"><strong>Day {d.day}</strong><small>{dateLabel(d.date?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1'))}</small></span><small>{d.pickup} → {d.destination}</small></Button>)}
+            {(workflow.itineraryDays?.length ? workflow.itineraryDays : days.length ? days : exact?.days ?? selectedOption?.days ?? []).map(d => <Button key={d.routeId} variant="outline" aria-label={'Day ' + d.day + ' · ' + (dateLabel(d.date?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1')) ?? '') + ' · ' + d.pickup + ' → ' + d.destination} aria-pressed={visible === d.routeId} disabled={Boolean(editor.pending || editor.discarding || reviewing || workflow.busy)} onClick={() => showTimelineDay(d)}><span className="sa-day-heading"><strong>Day {d.day}</strong><small>{dateLabel(d.date?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1'))}</small></span><small>{d.pickup} → {d.destination}</small></Button>)}
           </nav>
           <div className="sa-combined-body">
             {catalogue ?? (
@@ -845,6 +860,13 @@ function ElasticSmartAddDayPanel({
             )}
 
             <div className="sa-combined-main">
+              {draftWarnings}
+              {otherDayConflicts.length > 0 && (
+                <section className="sa-notice" aria-label="Conflicts on other days">
+                  <strong>Resolve these requests on other days before applying the plan.</strong>
+                  {otherDayConflicts.map(id => <div key={id}>{renderPlaceConflict(id, true)}</div>)}
+                </section>
+              )}
 {checkedNight === 'checking' && <p role="status">Checking revised dates, opening hours and travel times…</p>}
 {checkedNight && checkedNight !== 'checking' && 'reason' in checkedNight && <p role="alert" className="text-sm text-red-800">{checkedNight.reason}</p>}
 
@@ -1094,11 +1116,7 @@ function ElasticSmartAddDayPanel({
                   ))}
                 </nav>
               )}
-              {open.warnings.map((w) => (
-                <p className="sa-notice" key={w}>
-                  {w}
-                </p>
-              ))}
+              {!combinedReviewWorkspace && draftWarnings}
               {current?.protectedBy.map((w) => (
                 <p className="sa-notice" key={w}>
                   {w}
@@ -1447,7 +1465,8 @@ function ElasticSmartAddDayPanel({
                   ' requested'
                 : newIds.length + ' requested'}
           </strong>
-          <Button type="button" variant="outline" disabled={editor.pending || workflow.busy} onClick={() => { setCombinedReviewWorkspace(true); }}>Back to timeline</Button>
+          <Button type="button" variant="outline" disabled={editor.pending || editor.discarding || reviewing || picking || workflow.busy}
+            onClick={() => showTimelineDay(current ?? { routeId: route, day })}>Back to timeline</Button>
           <Button
             variant="ghost"
             disabled={!canReview && !(nightProof && availableNight?.maps?.length)}

@@ -23,7 +23,7 @@ beforeEach(()=>{
   });
   vi.mocked(elasticSmartAdd.preview).mockImplementation(async (_plan,_route,_id,input)=>({draftId:'draft',version:input.version,stateHash:input.stateHash,previewId:'preview',mode:input.mode,source:'rules',coverage:'complete',requestedIds:[],recommendedOptionId:null,options:[],expiresAt:expiry(),reasons:[],checks:{states:1,evaluated:1,cached:0}}));
 });
-function show(){const commitElastic=vi.fn();render(<MemoryRouter><Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={2} initialWorkspace close={vi.fn()} workflow={{plan:12,busy:false,commit:vi.fn(),commitElastic,elasticUsage:true,itineraryDays:days}}/></DialogContent></Dialog></MemoryRouter>);return commitElastic;}
+function show(){const commitElastic=vi.fn();render(<MemoryRouter><Dialog open><DialogContent><ElasticSmartAddPanel plan={12} route={22} day={2} initialWorkspace close={vi.fn()} workflow={{plan:12,busy:false,undo:undefined,commit:vi.fn(),commitElastic,elasticUsage:true,itineraryDays:days}}/></DialogContent></Dialog></MemoryRouter>);return commitElastic;}
 function left(){return within(screen.getByRole('complementary',{name:'Hotspot catalogue'}));}
 it('loads only each clicked route, resets search, and does not save',async()=>{
   const commit=show();
@@ -96,7 +96,7 @@ it('supports every day in an arbitrary longer itinerary including arrival, repea
   // Mixed remembered modes must not affect catalogue isolation.
   for(const d of trip.filter(d=>d.day%2===0)) sessionStorage.setItem('dvi-smart-add-scope:987:'+d.routeId,'stay');
   render(<MemoryRouter><Dialog open><DialogContent><ElasticSmartAddPanel plan={987} route={trip[0].routeId} day={1}
-    initialWorkspace initialSearch="Eligible" close={vi.fn()} workflow={{plan:987,busy:false,commit:vi.fn(),commitElastic,
+    initialWorkspace initialSearch="Eligible" close={vi.fn()} workflow={{plan:987,busy:false,undo:undefined,commit:vi.fn(),commitElastic,
     elasticUsage:true,itineraryDays:trip}}/></DialogContent></Dialog></MemoryRouter>);
   const nav=()=>within(screen.getByRole('navigation',{name:'Review days'}));
   expect(nav().getAllByRole('button')).toHaveLength(trip.length);
@@ -129,7 +129,7 @@ it('scopes server paging and quick pick to an individual day even in a whole-sta
       counts:{remaining:2,selectable:2,requested:0},paging:{total:2,offset:input.offset??0,limit:1}};
     return opened;
   });
-  vi.mocked(elasticSmartAdd.quickPick).mockResolvedValue({draftId:draft.id,version:draft.version,stateHash:draft.stateHash,venueIds:[]});
+  vi.mocked(elasticSmartAdd.quickPick).mockResolvedValue({version:draft.version,stateHash:draft.stateHash,venueIds:[]});
   show(); await screen.findByRole('checkbox',{name:'Munnar garden'});
   fireEvent.click(screen.getByRole('button',{name:/Day 3.*Munnar.*Thekkady/}));
   await screen.findByRole('checkbox',{name:'Transfer route waterfall'});
@@ -143,3 +143,60 @@ it('scopes server paging and quick pick to an individual day even in a whole-sta
   expect(await screen.findByRole('checkbox',{name:'Transfer route waterfall'})).toBeVisible();
   expect(left().queryByText('Transfer second page')).toBeNull();
 },15000);
+
+it('returns from manual editing to the selected day and uses that route for quick pick', async () => {
+  sessionStorage.setItem('dvi-smart-add-scope:12:22', 'stay');
+  vi.mocked(elasticSmartAdd.quickPick).mockResolvedValue({version: 1, stateHash: 'hash', venueIds: []});
+  const commit = show();
+  await screen.findByRole('checkbox', {name: 'Munnar garden'});
+  fireEvent.click(screen.getByRole('button', {name: 'Edit manually'}));
+  fireEvent.click(screen.getByRole('button', {name: /^Day 3 ·/}));
+  fireEvent.click(screen.getByRole('button', {name: 'Back to timeline'}));
+  await screen.findByRole('checkbox', {name: 'Transfer route waterfall'});
+  const nav = within(screen.getByRole('navigation', {name: 'Review days'}));
+  expect(nav.getByRole('button', {name: /^Day 3/})).toHaveAttribute('aria-pressed', 'true');
+  expect(left().getAllByRole('checkbox')).toHaveLength(1);
+  fireEvent.click(left().getByRole('button', {name: 'Pick 3'}));
+  await waitFor(() => expect(elasticSmartAdd.quickPick).toHaveBeenCalledWith(12, 23, draft.id,
+    expect.objectContaining({mode: 'day'}), expect.any(AbortSignal)));
+  expect(commit).not.toHaveBeenCalled();
+  expect(elasticSmartAdd.events).not.toHaveBeenCalled();
+}, 15000);
+
+it('explains a whole-stay conflict outside the selected day and allows removing just that request', async () => {
+  sessionStorage.setItem('dvi-smart-add-scope:12:22', 'stay');
+  const open = vi.mocked(elasticSmartAdd.open).getMockImplementation()!;
+  const preview = vi.mocked(elasticSmartAdd.preview).getMockImplementation()!;
+  vi.mocked(elasticSmartAdd.open).mockImplementation(async (...args) => {
+    const result = await open(...args);
+    return {...result, requestedVenues: [{id: 11, name: 'Transfer route waterfall'}],
+      draft: {...draft, requests: [{venueId: 11, sequence: 1}]}, scopedRequestIds: result.mode === 'stay' ? [11] : []};
+  });
+  vi.mocked(elasticSmartAdd.preview).mockImplementation(async (...args) => ({
+    ...await preview(...args), requestedIds: [11],
+    reasons: [{venueId: 11, code: 'NO_FIT', reason: 'No measured route fits.'}],
+  }));
+  vi.mocked(elasticSmartAdd.events).mockResolvedValue({...draft, version: 2, stateHash: 'next'});
+  const commit = show();
+  const issues = await screen.findByRole('region', {name: 'Conflicts on other days'}, {timeout: 5000});
+  expect(within(issues).getByText('Transfer route waterfall cannot fit the current plan.')).toBeVisible();
+  expect(left().queryByText(/Transfer route waterfall/)).toBeNull();
+  expect(left().getByRole('button', {name: 'Clear'})).toBeDisabled();
+  expect(screen.getByRole('button', {name: 'Apply this plan'})).toBeDisabled();
+  fireEvent.click(within(issues).getByRole('button', {name: 'Remove request'}));
+  await waitFor(() => expect(elasticSmartAdd.events).toHaveBeenCalledWith(12, 22, draft.id,
+    expect.objectContaining({actions: [{type: 'remove', venueId: 11}]})));
+  expect(commit).not.toHaveBeenCalled();
+}, 15000);
+
+it('shows the draft repair warning in the timeline and manual editor without duplicating it', async () => {
+  const open = vi.mocked(elasticSmartAdd.open).getMockImplementation()!;
+  const warning = 'Smart Add removed Old Fort from the draft because no Hotspot Master route matched. The saved itinerary is unchanged.';
+  vi.mocked(elasticSmartAdd.open).mockImplementation(async (...args) => ({...await open(...args), warnings: [warning]}));
+  show();
+  expect(await screen.findByText(warning)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Edit manually'}));
+  expect(screen.getByText(warning)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Back to timeline'}));
+  expect(screen.getByText(warning)).toBeVisible();
+});
